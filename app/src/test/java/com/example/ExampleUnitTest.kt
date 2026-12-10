@@ -88,4 +88,15 @@ class ExampleUnitTest {
             assertFalse(repo.isObstacleAt(apple.pos.x, apple.pos.y))
         }
     }
+
+    @Test
+    fun differentSeeds_generateDistinctWorlds() {
+        val repo = WorldRepository(seed = 1001L)
+        val firstRunBiomes = (-150..150 step 30).map { x -> repo.getTile(x, 60).dominantBiome }
+
+        repo.resetForNewRun(seed = 987654321L)
+        val secondRunBiomes = (-150..150 step 30).map { x -> repo.getTile(x, 60).dominantBiome }
+
+        assertNotEquals(firstRunBiomes, secondRunBiomes)
+    }
 }

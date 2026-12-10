@@ -55,7 +55,7 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
         val nonStarter = allBiomes.filter { it != BiomeType.GREEN_PLAINS }.toMutableList()
         // Deterministic shuffle using seed so all 11 biomes are guaranteed in rings 1 & 2 around spawn
         for (i in nonStarter.lastIndex downTo 1) {
-            val j = (abs(WorldNoise.hash2D(i, 77, seed + 1337L)) % (i + 1)).toInt()
+            val j = ((WorldNoise.hash2D(i, 77, seed + 1337L) and Long.MAX_VALUE) % (i + 1)).toInt()
             val tmp = nonStarter[i]
             nonStarter[i] = nonStarter[j]
             nonStarter[j] = tmp
@@ -77,11 +77,11 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
             return if (ringIdx < 6) {
                 ringBiomes[(8 + ringIdx) % ringBiomes.size]
             } else {
-                val h = abs(WorldNoise.hash2D(cellX, cellY, seed + 701L))
+                val h = WorldNoise.hash2D(cellX, cellY, seed + 701L) and Long.MAX_VALUE
                 allBiomes[(h % allBiomes.size).toInt()]
             }
         }
-        val h = abs(WorldNoise.hash2D(cellX, cellY, seed + 701L))
+        val h = WorldNoise.hash2D(cellX, cellY, seed + 701L) and Long.MAX_VALUE
         return allBiomes[(h % allBiomes.size).toInt()]
     }
 

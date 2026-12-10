@@ -25,7 +25,6 @@ import com.example.model.SnakeSkin
 import com.example.model.SpeedEffectType
 import com.example.model.WorldBannerEvent
 import com.example.model.packPos
-import com.example.world.FIXED_WORLD_SEED
 import com.example.world.TileData
 import com.example.world.WorldRepository
 import kotlinx.coroutines.Job
@@ -155,8 +154,12 @@ class SnakeGameViewModel(
         )
     }
 
+    private fun nextRandomSeed(): Long {
+        return random.nextLong() xor System.nanoTime()
+    }
+
     private fun prepareWorldForPreview() {
-        worldRepo.resetForNewRun(FIXED_WORLD_SEED)
+        worldRepo.resetForNewRun(nextRandomSeed())
         worldRepo.ensureChunksAround(0, 0, 2)
         worldRepo.markExploredAround(0, 0, 9)
         syncSnakeBodySet()
@@ -181,7 +184,7 @@ class SnakeGameViewModel(
 
     fun startNewGame() {
         soundEngine.playUiClick()
-        worldRepo.resetForNewRun(FIXED_WORLD_SEED)
+        worldRepo.resetForNewRun(nextRandomSeed())
         worldRepo.ensureChunksAround(0, 0, 2)
         worldRepo.markExploredAround(0, 0, 9)
 
