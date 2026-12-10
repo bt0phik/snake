@@ -3,8 +3,8 @@ package com.example.model
 enum class ScreenRoute {
     MAIN_MENU,
     GAME,
+    SURVIVAL,
     SKINS,
-    COLLECTION,
     CODEX,
     SETTINGS
 }

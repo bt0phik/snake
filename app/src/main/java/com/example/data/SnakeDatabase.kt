@@ -97,6 +97,13 @@ data class PlayerProgressEntity(
     )
 }
 
+@Entity(tableName = "survival_state")
+data class SurvivalStateEntity(
+    @PrimaryKey val id: Int = 1,
+    val level: Int = 1,
+    val stateJson: String = ""
+)
+
 @Dao
 interface ProgressDao {
     @Query("SELECT * FROM player_progress WHERE id = 1")
@@ -109,9 +116,26 @@ interface ProgressDao {
     suspend fun upsertProgress(entity: PlayerProgressEntity)
 }
 
-@Database(entities = [PlayerProgressEntity::class], version = 2, exportSchema = false)
+@Dao
+interface SurvivalDao {
+    @Query("SELECT * FROM survival_state WHERE id = 1")
+    suspend fun getSurvivalOnce(): SurvivalStateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSurvival(entity: SurvivalStateEntity)
+
+    @Query("DELETE FROM survival_state")
+    suspend fun clearSurvival()
+}
+
+@Database(
+    entities = [PlayerProgressEntity::class, SurvivalStateEntity::class],
+    version = 3,
+    exportSchema = false
+)
 abstract class SnakeDatabase : RoomDatabase() {
     abstract fun progressDao(): ProgressDao
+    abstract fun survivalDao(): SurvivalDao
 
     companion object {
         @Volatile
@@ -123,6 +147,14 @@ abstract class SnakeDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS survival_state (id INTEGER NOT NULL PRIMARY KEY, level INTEGER NOT NULL DEFAULT 1, stateJson TEXT NOT NULL DEFAULT '')"
+                )
+            }
+        }
+
         fun getInstance(context: Context): SnakeDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -130,7 +162,7 @@ abstract class SnakeDatabase : RoomDatabase() {
                     SnakeDatabase::class.java,
                     "snake_world.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

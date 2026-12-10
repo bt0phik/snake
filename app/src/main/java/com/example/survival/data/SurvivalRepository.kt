@@ -1,0 +1,341 @@
+package com.example.survival.data
+
+import com.example.data.SurvivalDao
+import com.example.data.SurvivalStateEntity
+import com.example.model.BiomeType
+import com.example.model.Direction
+import com.example.model.GridPos
+import com.example.survival.model.CreatureKind
+import com.example.survival.model.InventorySlot
+import com.example.survival.model.PlacedStructure
+import com.example.survival.model.ResourceNode
+import com.example.survival.model.ResourceNodeType
+import com.example.survival.model.SkillBranch
+import com.example.survival.model.SurvivalItemType
+import com.example.survival.model.WorldCreature
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class SurvivalSaveData(
+    val seed: Long,
+    val segments: List<GridPos>,
+    val direction: Direction,
+    val isUnderground: Boolean,
+    val hunger: Float,
+    val energy: Float,
+    val coins: Int,
+    val level: Int,
+    val xp: Int,
+    val skillPoints: Int,
+    val skillLevels: Map<SkillBranch, Int>,
+    val timeOfDaySec: Float,
+    val inventory: List<InventorySlot>,
+    val baseStorage: List<InventorySlot>,
+    val structures: List<PlacedStructure>,
+    val modifiedNodes: List<ResourceNode>,
+    val dynamicNodes: List<ResourceNode>,
+    val tamedCreatures: List<WorldCreature>,
+    val unlockedBiomes: Set<String>,
+    val unlockedRecipes: Set<String>,
+    val questProgress: Map<String, Int>,
+    val completedQuests: Set<String>
+)
+
+class SurvivalRepository(private val dao: SurvivalDao) {
+
+    suspend fun getSavedSummary(): Pair<Boolean, Int> {
+        val entity = dao.getSurvivalOnce()
+        return if (entity == null || entity.stateJson.isBlank()) {
+            false to 1
+        } else {
+            true to entity.level.coerceAtLeast(1)
+        }
+    }
+
+    suspend fun load(): SurvivalSaveData? {
+        val entity = dao.getSurvivalOnce() ?: return null
+        if (entity.stateJson.isBlank()) return null
+        return runCatching { decodeJson(entity.stateJson) }.getOrNull()
+    }
+
+    suspend fun save(data: SurvivalSaveData) {
+        val json = encodeJson(data)
+        dao.upsertSurvival(
+            SurvivalStateEntity(
+                id = 1,
+                level = data.level.coerceAtLeast(1),
+                stateJson = json
+            )
+        )
+    }
+
+    suspend fun clear() {
+        dao.clearSurvival()
+    }
+
+    private fun encodeJson(data: SurvivalSaveData): String {
+        val root = JSONObject()
+        root.put("seed", data.seed)
+        root.put("dir", data.direction.name)
+        root.put("ug", data.isUnderground)
+        root.put("hunger", data.hunger.toDouble())
+        root.put("energy", data.energy.toDouble())
+        root.put("coins", data.coins)
+        root.put("level", data.level)
+        root.put("xp", data.xp)
+        root.put("sp", data.skillPoints)
+        root.put("tod", data.timeOfDaySec.toDouble())
+
+        val segArr = JSONArray()
+        data.segments.forEach { s ->
+            segArr.put(JSONObject().apply { put("x", s.x); put("y", s.y) })
+        }
+        root.put("segs", segArr)
+
+        val skillsObj = JSONObject()
+        data.skillLevels.forEach { (k, v) -> skillsObj.put(k.id, v) }
+        root.put("skills", skillsObj)
+
+        root.put("inv", encodeSlots(data.inventory))
+        root.put("store", encodeSlots(data.baseStorage))
+
+        val structArr = JSONArray()
+        data.structures.forEach { st ->
+            structArr.put(JSONObject().apply {
+                put("id", st.id)
+                put("gx", st.gx)
+                put("gy", st.gy)
+                put("ug", st.isUnderground)
+                put("type", st.type.id)
+                put("rot", st.rotation)
+            })
+        }
+        root.put("structs", structArr)
+
+        root.put("modNodes", encodeNodes(data.modifiedNodes))
+        root.put("dynNodes", encodeNodes(data.dynamicNodes))
+
+        val petsArr = JSONArray()
+        data.tamedCreatures.forEach { cr ->
+            petsArr.put(JSONObject().apply {
+                put("id", cr.id)
+                put("kind", cr.kind.name)
+                put("x", cr.x.toDouble())
+                put("y", cr.y.toDouble())
+                put("prod", cr.hasProduce)
+                put("ug", cr.isUnderground)
+            })
+        }
+        root.put("pets", petsArr)
+
+        root.put("biomes", JSONArray(data.unlockedBiomes.toList()))
+        root.put("recipes", JSONArray(data.unlockedRecipes.toList()))
+        root.put("compQuests", JSONArray(data.completedQuests.toList()))
+
+        val qpObj = JSONObject()
+        data.questProgress.forEach { (k, v) -> qpObj.put(k, v) }
+        root.put("qp", qpObj)
+
+        return root.toString()
+    }
+
+    private fun encodeSlots(slots: List<InventorySlot>): JSONArray {
+        val arr = JSONArray()
+        slots.forEach { sl ->
+            val o = JSONObject()
+            if (sl.item != null && sl.count > 0) {
+                o.put("id", sl.item.id)
+                o.put("c", sl.count)
+            }
+            arr.put(o)
+        }
+        return arr
+    }
+
+    private fun encodeNodes(nodes: List<ResourceNode>): JSONArray {
+        val arr = JSONArray()
+        nodes.forEach { n ->
+            arr.put(JSONObject().apply {
+                put("id", n.id)
+                put("gx", n.gx)
+                put("gy", n.gy)
+                put("ug", n.isUnderground)
+                put("t", n.type.name)
+                n.subtypeItem?.let { put("sub", it.id) }
+                put("reg", n.regrowthRemainingSec.toDouble())
+                put("loot", n.looted)
+            })
+        }
+        return arr
+    }
+
+    private fun decodeJson(raw: String): SurvivalSaveData {
+        val root = JSONObject(raw)
+        val seed = root.getLong("seed")
+        val dir = runCatching { Direction.valueOf(root.getString("dir")) }.getOrDefault(Direction.RIGHT)
+        val isUg = root.optBoolean("ug", false)
+        val hunger = root.optDouble("hunger", 100.0).toFloat()
+        val energy = root.optDouble("energy", 100.0).toFloat()
+        val coins = root.optInt("coins", 15)
+        val level = root.optInt("level", 1)
+        val xp = root.optInt("xp", 0)
+        val sp = root.optInt("sp", 0)
+        val tod = root.optDouble("tod", 15.0).toFloat()
+
+        val segArr = root.getJSONArray("segs")
+        val segs = ArrayList<GridPos>(segArr.length())
+        for (i in 0 until segArr.length()) {
+            val o = segArr.getJSONObject(i)
+            segs.add(GridPos(o.getInt("x"), o.getInt("y")))
+        }
+
+        val skills = mutableMapOf<SkillBranch, Int>()
+        val skillsObj = root.optJSONObject("skills")
+        if (skillsObj != null) {
+            SkillBranch.entries.forEach { b ->
+                val v = skillsObj.optInt(b.id, 0)
+                if (v > 0) skills[b] = v
+            }
+        }
+
+        val inv = decodeSlots(root.optJSONArray("inv"))
+        val store = decodeSlots(root.optJSONArray("store"))
+
+        val structs = mutableListOf<PlacedStructure>()
+        val sArr = root.optJSONArray("structs")
+        if (sArr != null) {
+            for (i in 0 until sArr.length()) {
+                val o = sArr.getJSONObject(i)
+                val item = SurvivalItemType.fromId(o.getString("type")) ?: continue
+                structs.add(
+                    PlacedStructure(
+                        id = o.getString("id"),
+                        gx = o.getInt("gx"),
+                        gy = o.getInt("gy"),
+                        isUnderground = o.optBoolean("ug", false),
+                        type = item,
+                        rotation = o.optInt("rot", 0)
+                    )
+                )
+            }
+        }
+
+        val modNodes = decodeNodes(root.optJSONArray("modNodes"))
+        val dynNodes = decodeNodes(root.optJSONArray("dynNodes"))
+
+        val pets = mutableListOf<WorldCreature>()
+        val pArr = root.optJSONArray("pets")
+        if (pArr != null) {
+            for (i in 0 until pArr.length()) {
+                val o = pArr.getJSONObject(i)
+                val kind = runCatching { CreatureKind.valueOf(o.getString("kind")) }.getOrNull() ?: continue
+                pets.add(
+                    WorldCreature(
+                        id = o.getString("id"),
+                        kind = kind,
+                        x = o.getDouble("x").toFloat(),
+                        y = o.getDouble("y").toFloat(),
+                        vx = 0f,
+                        vy = 0f,
+                        tamed = true,
+                        hasProduce = o.optBoolean("prod", false),
+                        isUnderground = o.optBoolean("ug", false)
+                    )
+                )
+            }
+        }
+
+        val biomes = mutableSetOf(BiomeType.GREEN_PLAINS.id)
+        val bArr = root.optJSONArray("biomes")
+        if (bArr != null) {
+            for (i in 0 until bArr.length()) biomes.add(bArr.getString(i))
+        }
+
+        val recipes = mutableSetOf<String>()
+        val rArr = root.optJSONArray("recipes")
+        if (rArr != null) {
+            for (i in 0 until rArr.length()) recipes.add(rArr.getString(i))
+        }
+
+        val compQuests = mutableSetOf<String>()
+        val qArr = root.optJSONArray("compQuests")
+        if (qArr != null) {
+            for (i in 0 until qArr.length()) compQuests.add(qArr.getString(i))
+        }
+
+        val qp = mutableMapOf<String, Int>()
+        val qpObj = root.optJSONObject("qp")
+        if (qpObj != null) {
+            val keys = qpObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                qp[k] = qpObj.optInt(k, 0)
+            }
+        }
+
+        return SurvivalSaveData(
+            seed = seed,
+            segments = segs.ifEmpty { listOf(GridPos(0, 0), GridPos(-1, 0), GridPos(-2, 0), GridPos(-3, 0)) },
+            direction = dir,
+            isUnderground = isUg,
+            hunger = hunger,
+            energy = energy,
+            coins = coins,
+            level = level,
+            xp = xp,
+            skillPoints = sp,
+            skillLevels = skills,
+            timeOfDaySec = tod,
+            inventory = inv,
+            baseStorage = store,
+            structures = structs,
+            modifiedNodes = modNodes,
+            dynamicNodes = dynNodes,
+            tamedCreatures = pets,
+            unlockedBiomes = biomes,
+            unlockedRecipes = recipes,
+            questProgress = qp,
+            completedQuests = compQuests
+        )
+    }
+
+    private fun decodeSlots(arr: JSONArray?): List<InventorySlot> {
+        if (arr == null) return emptyList()
+        val list = ArrayList<InventorySlot>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i)
+            val id = o?.optString("id", "") ?: ""
+            val c = o?.optInt("c", 0) ?: 0
+            val item = if (id.isNotEmpty()) SurvivalItemType.fromId(id) else null
+            if (item != null && c > 0) {
+                list.add(InventorySlot(item, c))
+            } else {
+                list.add(InventorySlot())
+            }
+        }
+        return list
+    }
+
+    private fun decodeNodes(arr: JSONArray?): List<ResourceNode> {
+        if (arr == null) return emptyList()
+        val list = ArrayList<ResourceNode>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val type = runCatching { ResourceNodeType.valueOf(o.getString("t")) }.getOrNull() ?: continue
+            val sub = o.optString("sub", "").let { if (it.isNotEmpty()) SurvivalItemType.fromId(it) else null }
+            list.add(
+                ResourceNode(
+                    id = o.getString("id"),
+                    gx = o.getInt("gx"),
+                    gy = o.getInt("gy"),
+                    isUnderground = o.optBoolean("ug", false),
+                    type = type,
+                    subtypeItem = sub,
+                    regrowthRemainingSec = o.optDouble("reg", 0.0).toFloat(),
+                    looted = o.optBoolean("loot", false)
+                )
+            )
+        }
+        return list
+    }
+}

@@ -13,7 +13,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -37,15 +39,21 @@ import com.example.model.Direction
 import com.example.model.GameStatus
 import com.example.model.ScreenRoute
 import com.example.model.SnakeSkin
+import com.example.survival.SurvivalViewModel
+import com.example.survival.data.SurvivalRepository
+import com.example.survival.model.ItemCategory
+import com.example.survival.model.SurvivalPanel
 import com.example.ui.components.HudOverlay
 import com.example.ui.components.WorldCanvas
 import com.example.ui.screens.CodexScreen
-import com.example.ui.screens.CollectionScreen
 import com.example.ui.screens.GameOverOverlay
 import com.example.ui.screens.MainMenuScreen
 import com.example.ui.screens.PauseOverlay
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SkinsScreen
+import com.example.ui.survival.SurvivalCanvas
+import com.example.ui.survival.SurvivalHud
+import com.example.ui.survival.SurvivalMenuOverlayHost
 import com.example.ui.theme.SnakeWorldTheme
 
 class MainActivity : ComponentActivity() {
@@ -66,25 +74,52 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 )
-                SnakeWorldApp(viewModel = viewModel)
+                val survivalViewModel: SurvivalViewModel = viewModel(
+                    factory = viewModelFactory {
+                        initializer {
+                            val app = checkNotNull(this[APPLICATION_KEY]) {
+                                "APPLICATION_KEY missing from CreationExtras"
+                            }
+                            val db = SnakeDatabase.getInstance(app)
+                            SurvivalViewModel(survivalRepo = SurvivalRepository(db.survivalDao()))
+                        }
+                    }
+                )
+                SnakeWorldApp(
+                    viewModel = viewModel,
+                    survivalViewModel = survivalViewModel
+                )
             }
         }
     }
 }
 
 @Composable
-fun SnakeWorldApp(viewModel: SnakeGameViewModel) {
+fun SnakeWorldApp(
+    viewModel: SnakeGameViewModel,
+    survivalViewModel: SurvivalViewModel
+) {
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val renderState by viewModel.renderState.collectAsStateWithLifecycle()
     val progress by viewModel.playerProgress.collectAsStateWithLifecycle()
     val audioSettings by viewModel.audioSettings.collectAsStateWithLifecycle()
 
+    val survivalState by survivalViewModel.renderState.collectAsStateWithLifecycle()
+    val survivalParticles by survivalViewModel.particles.collectAsStateWithLifecycle()
+    val survivalHasSave by survivalViewModel.hasSave.collectAsStateWithLifecycle()
+    val survivalLevel by survivalViewModel.savedLevel.collectAsStateWithLifecycle()
+
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, currentScreen) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> viewModel.onAppForegroundChanged(true)
-                Lifecycle.Event.ON_PAUSE -> viewModel.onAppForegroundChanged(false)
+                Lifecycle.Event.ON_PAUSE -> {
+                    viewModel.onAppForegroundChanged(false)
+                    if (currentScreen == ScreenRoute.SURVIVAL && survivalState.isActive && !survivalState.isPaused) {
+                        survivalViewModel.setPaused(true)
+                    }
+                }
                 else -> Unit
             }
         }
@@ -104,13 +139,18 @@ fun SnakeWorldApp(viewModel: SnakeGameViewModel) {
                 MainMenuScreen(
                     progress = progress,
                     currentGameStatus = renderState.status,
+                    survivalLevel = survivalLevel,
+                    survivalHasSave = survivalHasSave,
                     onPlayClick = { viewModel.startNewGame() },
                     onResumeClick = {
                         viewModel.navigateTo(ScreenRoute.GAME)
                         viewModel.resumeGame()
                     },
+                    onSurvivalClick = {
+                        survivalViewModel.startOrContinueSurvival(forceNewWorld = false)
+                        viewModel.navigateTo(ScreenRoute.SURVIVAL)
+                    },
                     onSkinsClick = { viewModel.navigateTo(ScreenRoute.SKINS) },
-                    onCollectionClick = { viewModel.navigateTo(ScreenRoute.COLLECTION) },
                     onCodexClick = { viewModel.navigateTo(ScreenRoute.CODEX) },
                     onSettingsClick = { viewModel.navigateTo(ScreenRoute.SETTINGS) }
                 )
@@ -215,17 +255,138 @@ fun SnakeWorldApp(viewModel: SnakeGameViewModel) {
                 }
             }
 
+            ScreenRoute.SURVIVAL -> {
+                val activeSkin = SnakeSkin.fromId(progress.selectedSkinId)
+                val focusRequester = remember { FocusRequester() }
+                var initialInventoryCat by remember { mutableStateOf<ItemCategory?>(null) }
+                var showMapModal by remember { mutableStateOf(false) }
+
+                LaunchedEffect(Unit) {
+                    runCatching { focusRequester.requestFocus() }
+                }
+
+                BackHandler {
+                    when {
+                        showMapModal -> showMapModal = false
+                        survivalState.openPanel != SurvivalPanel.NONE -> survivalViewModel.openPanel(SurvivalPanel.NONE)
+                        survivalState.buildModeItem != null -> survivalViewModel.exitBuildMode()
+                        survivalState.isPaused -> survivalViewModel.setPaused(false)
+                        else -> survivalViewModel.setPaused(true)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .focusRequester(focusRequester)
+                        .focusable()
+                        .onPreviewKeyEvent { keyEvent ->
+                            if (keyEvent.type == KeyEventType.KeyDown) {
+                                when (keyEvent.key) {
+                                    Key.DirectionUp, Key.W -> {
+                                        survivalViewModel.onDirectionInput(Direction.UP)
+                                        true
+                                    }
+                                    Key.DirectionDown, Key.S -> {
+                                        survivalViewModel.onDirectionInput(Direction.DOWN)
+                                        true
+                                    }
+                                    Key.DirectionLeft, Key.A -> {
+                                        survivalViewModel.onDirectionInput(Direction.LEFT)
+                                        true
+                                    }
+                                    Key.DirectionRight, Key.D -> {
+                                        survivalViewModel.onDirectionInput(Direction.RIGHT)
+                                        true
+                                    }
+                                    Key.Spacebar -> {
+                                        survivalViewModel.toggleStop()
+                                        true
+                                    }
+                                    Key.R -> {
+                                        survivalViewModel.toggleReverse()
+                                        true
+                                    }
+                                    Key.E -> {
+                                        survivalViewModel.performContextAction()
+                                        true
+                                    }
+                                    Key.Escape -> {
+                                        survivalViewModel.setPaused(!survivalState.isPaused)
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            } else {
+                                false
+                            }
+                        }
+                ) {
+                    SurvivalCanvas(
+                        renderState = survivalState,
+                        particles = survivalParticles,
+                        skin = activeSkin,
+                        getTileArgb = survivalViewModel::getTileArgb,
+                        onDirectionSwipe = survivalViewModel::onDirectionInput
+                    )
+
+                    SurvivalHud(
+                        state = survivalState,
+                        onToggleHideHud = survivalViewModel::toggleHideHud,
+                        onPauseClick = { survivalViewModel.setPaused(true) },
+                        onToggleStop = survivalViewModel::toggleStop,
+                        onToggleReverse = survivalViewModel::toggleReverse,
+                        onToggleCreep = survivalViewModel::toggleCreepSlow,
+                        onDirectionClick = survivalViewModel::onDirectionInput,
+                        onContextAction = survivalViewModel::performContextAction,
+                        onOpenPanel = { panel ->
+                            initialInventoryCat = null
+                            survivalViewModel.openPanel(panel)
+                        },
+                        onOpenBuildTab = {
+                            if (survivalState.buildModeItem != null) {
+                                survivalViewModel.exitBuildMode()
+                            } else {
+                                initialInventoryCat = ItemCategory.DECOR
+                                survivalViewModel.openPanel(SurvivalPanel.INVENTORY)
+                            }
+                        },
+                        onOpenMapModal = { showMapModal = true },
+                        onRotateBuild = survivalViewModel::rotateBuild,
+                        onPlaceBuild = survivalViewModel::placeBuilding,
+                        onDismantleBuild = survivalViewModel::dismantleStructureInFront,
+                        onExitBuild = survivalViewModel::exitBuildMode
+                    )
+
+                    SurvivalMenuOverlayHost(
+                        state = survivalState,
+                        initialInventoryCategory = initialInventoryCat,
+                        showMapDialog = showMapModal,
+                        onDismissMapDialog = { showMapModal = false },
+                        onClosePanel = { survivalViewModel.openPanel(SurvivalPanel.NONE) },
+                        onResumeFromPause = { survivalViewModel.setPaused(false) },
+                        onNewSurvivalWorld = { survivalViewModel.startOrContinueSurvival(forceNewWorld = true) },
+                        onExitSurvivalToMenu = {
+                            survivalViewModel.pauseAndExit()
+                            viewModel.navigateTo(ScreenRoute.MAIN_MENU)
+                        },
+                        onUseSlot = survivalViewModel::useOrEquipSlot,
+                        onDropSlot = survivalViewModel::dropSlot,
+                        onSwapSlots = survivalViewModel::swapSlots,
+                        onSortInventory = survivalViewModel::sortInventory,
+                        onTransferToStorage = survivalViewModel::transferToStorage,
+                        onWithdrawFromStorage = survivalViewModel::withdrawFromStorage,
+                        onCraftRecipe = survivalViewModel::craftRecipe,
+                        onUpgradeSkill = survivalViewModel::upgradeSkill,
+                        onExecuteTrade = survivalViewModel::executeTrade
+                    )
+                }
+            }
+
             ScreenRoute.SKINS -> {
                 SkinsScreen(
                     progress = progress,
                     onSelectSkin = viewModel::selectSkin,
-                    onBackClick = { viewModel.navigateTo(ScreenRoute.MAIN_MENU) }
-                )
-            }
-
-            ScreenRoute.COLLECTION -> {
-                CollectionScreen(
-                    progress = progress,
                     onBackClick = { viewModel.navigateTo(ScreenRoute.MAIN_MENU) }
                 )
             }
