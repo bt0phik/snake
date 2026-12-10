@@ -1,0 +1,75 @@
+package com.example.model
+
+enum class ScreenRoute {
+    MAIN_MENU,
+    GAME,
+    SKINS,
+    CODEX,
+    SETTINGS
+}
+
+enum class GameStatus {
+    IDLE,
+    PLAYING,
+    PAUSED,
+    GAME_OVER
+}
+
+enum class SpeedEffectType {
+    NONE,
+    SPEED_BOOST,
+    SLOW_DOWN
+}
+
+data class ActiveEffects(
+    val speedEffect: SpeedEffectType = SpeedEffectType.NONE,
+    val speedRemainingSec: Float = 0f,
+    val rainbowRemainingSec: Float = 0f
+)
+
+data class WorldBannerEvent(
+    val id: Long,
+    val title: String,
+    val subtitle: String,
+    val accentHex: Long
+)
+
+data class RunSummary(
+    val score: Int = 0,
+    val length: Int = 4,
+    val applesCollected: Int = 0,
+    val newRecord: Boolean = false,
+    val crashReasonRu: String = "",
+    val biomesVisitedCount: Int = 1,
+    val secretsFoundInRun: Int = 0
+)
+
+data class AudioSettings(
+    val musicEnabled: Boolean = true,
+    val sfxEnabled: Boolean = true,
+    val musicVolume: Float = 0.55f,
+    val sfxVolume: Float = 0.75f,
+    val showTouchDpad: Boolean = true
+)
+
+data class PlayerProgress(
+    val highScore: Int = 0,
+    val totalApplesCollected: Int = 0,
+    val bestLength: Int = 4,
+    val totalRuns: Int = 0,
+    val selectedSkinId: String = SnakeSkin.MINT.id,
+    val unlockedBiomes: Set<String> = setOf(BiomeType.GREEN_PLAINS.id),
+    val appleCollectionCounts: Map<String, Int> = emptyMap(),
+    val discoveredSecrets: Set<String> = emptySet(),
+    val completedQuests: Set<String> = emptySet()
+) {
+    fun isSkinUnlocked(skin: SnakeSkin): Boolean = when (skin) {
+        SnakeSkin.MINT -> true
+        SnakeSkin.AMBER_DUNE -> totalApplesCollected >= 10
+        SnakeSkin.AMETHYST -> BiomeType.ENCHANTED_FOREST.id in unlockedBiomes
+        SnakeSkin.GLACIER -> BiomeType.ICE_LANDS.id in unlockedBiomes
+        SnakeSkin.EMBER -> BiomeType.FIRE_LANDS.id in unlockedBiomes
+        SnakeSkin.CELESTIAL -> BiomeType.SKY_ISLANDS.id in unlockedBiomes
+        SnakeSkin.PRISM -> (appleCollectionCounts[AppleType.RAINBOW.id] ?: 0) >= 1 || bestLength >= 25
+    }
+}

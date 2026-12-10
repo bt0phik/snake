@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Snake World</string>
+    <string name="cd_pause">Пауза</string>
+    <string name="cd_settings">Настройки</string>
+    <string name="cd_back">Назад</string>
+    <string name="cd_menu_art">Иллюстрация биомов Snake World</string>
+    <string name="cd_dpad_up">Вверх</string>
+    <string name="cd_dpad_down">Вниз</string>
+    <string name="cd_dpad_left">Влево</string>
+    <string name="cd_dpad_right">Вправо</string>
+</resources>

@@ -1,0 +1,793 @@
+package com.example.game
+
+import android.util.Log
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.audio.SoundEngine
+import com.example.data.FirestoreProgressRepository
+import com.example.model.ActiveEffects
+import com.example.model.AppleItem
+import com.example.model.AppleType
+import com.example.model.AudioSettings
+import com.example.model.BiomeType
+import com.example.model.Direction
+import com.example.model.FloatingParticle
+import com.example.model.GameQuests
+import com.example.model.GameStatus
+import com.example.model.GridPos
+import com.example.model.PlayerProgress
+import com.example.model.RunSummary
+import com.example.model.ScreenRoute
+import com.example.model.SecretItem
+import com.example.model.SnakeSkin
+import com.example.model.SpeedEffectType
+import com.example.model.WorldBannerEvent
+import com.example.model.packPos
+import com.example.world.TileData
+import com.example.world.WorldRepository
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.sin
+import kotlin.random.Random
+
+data class MinimapCell(
+    val dx: Int,
+    val dy: Int,
+    val colorArgb: Int
+)
+
+data class MinimapSnapshot(
+    val center: GridPos = GridPos(0, 0),
+    val radius: Int = 14,
+    val exploredCells: List<MinimapCell> = emptyList(),
+    val appleOffsets: List<Pair<GridPos, AppleType>> = emptyList(),
+    val secretOffsets: List<Pair<GridPos, Boolean>> = emptyList()
+)
+
+data class GameRenderState(
+    val status: GameStatus = GameStatus.IDLE,
+    val snakeSegments: List<GridPos> = listOf(GridPos(0, 0), GridPos(-1, 0), GridPos(-2, 0), GridPos(-3, 0)),
+    val prevSnakeSegments: List<GridPos> = listOf(GridPos(0, 0), GridPos(-1, 0), GridPos(-2, 0), GridPos(-3, 0)),
+    val direction: Direction = Direction.RIGHT,
+    val moveProgress: Float = 1f,
+    val cameraX: Float = 0f,
+    val cameraY: Float = 0f,
+    val elapsedTime: Float = 0f,
+    val score: Int = 0,
+    val length: Int = 4,
+    val applesInRun: Int = 0,
+    val currentBiome: BiomeType = BiomeType.GREEN_PLAINS,
+    val activeEffects: ActiveEffects = ActiveEffects(),
+    val apples: List<AppleItem> = emptyList(),
+    val particles: List<FloatingParticle> = emptyList(),
+    val minimap: MinimapSnapshot = MinimapSnapshot(),
+    val banner: WorldBannerEvent? = null,
+    val runSummary: RunSummary = RunSummary()
+)
+
+class SnakeGameViewModel(
+    private val progressRepo: FirestoreProgressRepository,
+    private val currentUserId: String,
+    private val currentUserDisplayName: String
+) : ViewModel() {
+
+    private val soundEngine = SoundEngine()
+    private val worldRepo = WorldRepository()
+    private val random = Random(System.currentTimeMillis())
+
+    private val _playerProgress = MutableStateFlow(PlayerProgress())
+    val playerProgress: StateFlow<PlayerProgress> = _playerProgress.asStateFlow()
+
+    private val _audioSettings = MutableStateFlow(AudioSettings())
+    val audioSettings: StateFlow<AudioSettings> = _audioSettings.asStateFlow()
+
+    private val _syncError = MutableStateFlow<String?>(null)
+    val syncError: StateFlow<String?> = _syncError.asStateFlow()
+
+    private val _currentScreen = MutableStateFlow(ScreenRoute.MAIN_MENU)
+    val currentScreen: StateFlow<ScreenRoute> = _currentScreen.asStateFlow()
+
+    private val _renderState = MutableStateFlow(GameRenderState())
+    val renderState: StateFlow<GameRenderState> = _renderState.asStateFlow()
+
+    private var gameLoopJob: Job? = null
+    private val ensureProfileJob: Job
+    private val turnQueue = ArrayDeque<Direction>(2)
+    private val snakeBodySet = HashSet<Long>(128)
+
+    private var currentDir = Direction.RIGHT
+    private var snakeSegments = mutableListOf(GridPos(0, 0), GridPos(-1, 0), GridPos(-2, 0), GridPos(-3, 0))
+    private var prevSegments = snakeSegments.toMutableList()
+    private var pendingGrowth = 0
+    private var moveProgress = 1f
+    private var cameraX = 0f
+    private var cameraY = 0f
+    private var elapsedTime = 0f
+    private var score = 0
+    private var applesInRun = 0
+    private var secretsInRun = 0
+    private var runStartHighScore = 0
+    private val visitedBiomesInRun = mutableSetOf(BiomeType.GREEN_PLAINS)
+    private var currentBiome = BiomeType.GREEN_PLAINS
+    private var activeEffects = ActiveEffects()
+    private val particles = ArrayList<FloatingParticle>(96)
+    private var bannerTimer = 0f
+    private var currentBanner: WorldBannerEvent? = null
+    private var ambientSpawnTimer = 0f
+    private var cachedMinimap = MinimapSnapshot()
+
+    init {
+        ensureProfileJob = viewModelScope.launch {
+            progressRepo.ensureUserProfile(currentUserId, currentUserDisplayName)
+                .onFailure { e ->
+                    _syncError.value = e.localizedMessage ?: "Ошибка создания профиля"
+                }
+        }
+
+        // Two-tier Flow unwrapping for Firestore real-time user progress
+        viewModelScope.launch {
+            progressRepo.observeUserProgress(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w("SnakeVM", "Error observing user progress", rootError)
+                    _syncError.value = rootError.localizedMessage ?: "Ошибка синхронизации с облаком"
+                }
+                .collect { doc ->
+                    if (doc != null) {
+                        val cloudProgress = doc.toPlayerProgress()
+                        _playerProgress.update { local ->
+                            mergeProgress(local, cloudProgress)
+                        }
+                        val cloudSettings = doc.toAudioSettings()
+                        _audioSettings.value = cloudSettings
+                        soundEngine.updateSettings(cloudSettings)
+                    }
+                }
+        }
+
+        prepareWorldForPreview()
+    }
+
+    private fun mergeProgress(local: PlayerProgress, cloud: PlayerProgress): PlayerProgress {
+        return cloud.copy(
+            highScore = maxOf(local.highScore, cloud.highScore),
+            totalApplesCollected = maxOf(local.totalApplesCollected, cloud.totalApplesCollected),
+            bestLength = maxOf(local.bestLength, cloud.bestLength),
+            totalRuns = maxOf(local.totalRuns, cloud.totalRuns),
+            unlockedBiomes = local.unlockedBiomes + cloud.unlockedBiomes,
+            discoveredSecrets = local.discoveredSecrets + cloud.discoveredSecrets,
+            completedQuests = local.completedQuests + cloud.completedQuests
+        )
+    }
+
+    fun dismissSyncError() {
+        _syncError.value = null
+    }
+
+    private fun prepareWorldForPreview() {
+        worldRepo.resetForNewRun(20261210L)
+        worldRepo.ensureChunksAround(0, 0, 2)
+        worldRepo.markExploredAround(0, 0, 7)
+        syncSnakeBodySet()
+        worldRepo.maintainApplesAround(GridPos(0, 0), snakeBodySet, random)
+        cachedMinimap = buildMinimapSnapshot(GridPos(0, 0))
+        _renderState.value = GameRenderState(
+            status = GameStatus.IDLE,
+            apples = worldRepo.getApplesSnapshot(),
+            minimap = cachedMinimap
+        )
+    }
+
+    fun navigateTo(screen: ScreenRoute) {
+        soundEngine.playUiClick()
+        if (_currentScreen.value == ScreenRoute.GAME && screen != ScreenRoute.GAME) {
+            if (_renderState.value.status == GameStatus.PLAYING) {
+                pauseGame()
+            }
+        }
+        _currentScreen.value = screen
+    }
+
+    fun startNewGame() {
+        soundEngine.playUiClick()
+        val seed = System.currentTimeMillis()
+        worldRepo.resetForNewRun(seed)
+        worldRepo.ensureChunksAround(0, 0, 2)
+        worldRepo.markExploredAround(0, 0, 7)
+
+        snakeSegments = mutableListOf(GridPos(0, 0), GridPos(-1, 0), GridPos(-2, 0), GridPos(-3, 0))
+        prevSegments = snakeSegments.toMutableList()
+        syncSnakeBodySet()
+        turnQueue.clear()
+        currentDir = Direction.RIGHT
+        pendingGrowth = 0
+        moveProgress = 0f
+        cameraX = 0f
+        cameraY = 0f
+        elapsedTime = 0f
+        score = 0
+        applesInRun = 0
+        secretsInRun = 0
+        runStartHighScore = _playerProgress.value.highScore
+        visitedBiomesInRun.clear()
+        visitedBiomesInRun.add(BiomeType.GREEN_PLAINS)
+        currentBiome = BiomeType.GREEN_PLAINS
+        activeEffects = ActiveEffects()
+        particles.clear()
+        currentBanner = null
+        bannerTimer = 0f
+
+        worldRepo.maintainApplesAround(snakeSegments.first(), snakeBodySet, random)
+        cachedMinimap = buildMinimapSnapshot(snakeSegments.first())
+
+        _currentScreen.value = ScreenRoute.GAME
+        _renderState.value = GameRenderState(
+            status = GameStatus.PLAYING,
+            snakeSegments = snakeSegments.toList(),
+            prevSnakeSegments = prevSegments.toList(),
+            direction = currentDir,
+            moveProgress = moveProgress,
+            cameraX = cameraX,
+            cameraY = cameraY,
+            score = 0,
+            length = snakeSegments.size,
+            applesInRun = 0,
+            currentBiome = currentBiome,
+            apples = worldRepo.getApplesSnapshot(),
+            minimap = cachedMinimap
+        )
+        startLoop()
+    }
+
+    fun resumeGame() {
+        soundEngine.playUiClick()
+        if (_renderState.value.status == GameStatus.PAUSED) {
+            _renderState.update { it.copy(status = GameStatus.PLAYING) }
+            startLoop()
+        }
+    }
+
+    fun pauseGame() {
+        if (_renderState.value.status == GameStatus.PLAYING) {
+            soundEngine.playUiClick()
+            gameLoopJob?.cancel()
+            gameLoopJob = null
+            _renderState.update { it.copy(status = GameStatus.PAUSED) }
+        }
+    }
+
+    fun queueDirection(newDir: Direction) {
+        if (_renderState.value.status != GameStatus.PLAYING) return
+        val lastPlanned = turnQueue.lastOrNull() ?: currentDir
+        if (newDir == lastPlanned || newDir.isOpposite(lastPlanned)) return
+        if (turnQueue.size < 2) {
+            turnQueue.addLast(newDir)
+        }
+    }
+
+    fun selectSkin(skin: SnakeSkin) {
+        if (!_playerProgress.value.isSkinUnlocked(skin)) return
+        soundEngine.playUiClick()
+        _playerProgress.update { it.copy(selectedSkinId = skin.id) }
+        viewModelScope.launch {
+            ensureProfileJob.join()
+            progressRepo.selectSkin(currentUserId, skin.id)
+                .onFailure { e -> _syncError.value = e.localizedMessage }
+        }
+    }
+
+    fun updateAudioSettings(transform: (AudioSettings) -> AudioSettings) {
+        val updated = transform(_audioSettings.value)
+        _audioSettings.value = updated
+        soundEngine.updateSettings(updated)
+        viewModelScope.launch {
+            ensureProfileJob.join()
+            progressRepo.updateAudioSettings(currentUserId, updated)
+                .onFailure { e -> _syncError.value = e.localizedMessage }
+        }
+    }
+
+    fun onAppForegroundChanged(foreground: Boolean) {
+        soundEngine.onForegroundChanged(foreground)
+        if (!foreground && _renderState.value.status == GameStatus.PLAYING) {
+            pauseGame()
+        }
+    }
+
+    fun getTileForRender(gx: Int, gy: Int): TileData = worldRepo.getTile(gx, gy)
+
+    fun getVisibleSecretsForRender(minGx: Int, maxGx: Int, minGy: Int, maxGy: Int): List<SecretItem> =
+        worldRepo.getVisibleSecrets(minGx, maxGx, minGy, maxGy)
+
+    private fun startLoop() {
+        gameLoopJob?.cancel()
+        gameLoopJob = viewModelScope.launch {
+            var lastTimeNs = System.nanoTime()
+            while (isActive && _renderState.value.status == GameStatus.PLAYING) {
+                val nowNs = System.nanoTime()
+                val rawDt = (nowNs - lastTimeNs) / 1_000_000_000f
+                lastTimeNs = nowNs
+                val dt = rawDt.coerceIn(0.001f, 0.05f)
+
+                tickSimulation(dt)
+                delay(16L)
+            }
+        }
+    }
+
+    private fun tickSimulation(dt: Float) {
+        elapsedTime += dt
+
+        var speedEff = activeEffects.speedEffect
+        var speedRem = (activeEffects.speedRemainingSec - dt).coerceAtLeast(0f)
+        if (speedRem <= 0f) {
+            speedEff = SpeedEffectType.NONE
+        }
+        val rainbowRem = (activeEffects.rainbowRemainingSec - dt).coerceAtLeast(0f)
+        activeEffects = ActiveEffects(speedEff, speedRem, rainbowRem)
+
+        if (currentBanner != null) {
+            bannerTimer -= dt
+            if (bannerTimer <= 0f) {
+                currentBanner = null
+            }
+        }
+
+        val lengthBonus = ((snakeSegments.size - 4).coerceAtLeast(0) * 0.045f).coerceAtMost(1.5f)
+        var cellsPerSec = 5.35f + lengthBonus
+        cellsPerSec *= when (activeEffects.speedEffect) {
+            SpeedEffectType.SPEED_BOOST -> 1.45f
+            SpeedEffectType.SLOW_DOWN -> 0.62f
+            SpeedEffectType.NONE -> 1.0f
+        }
+
+        moveProgress += cellsPerSec * dt
+        while (moveProgress >= 1f) {
+            moveProgress -= 1f
+            val alive = stepSnakeGrid()
+            if (!alive) return
+        }
+
+        val head = snakeSegments.first()
+        val prevHead = prevSegments.first()
+        val interpHeadX = prevHead.x + (head.x - prevHead.x) * moveProgress
+        val interpHeadY = prevHead.y + (head.y - prevHead.y) * moveProgress
+        val camLerp = 1f - exp(-9.2f * dt)
+        cameraX += (interpHeadX - cameraX) * camLerp
+        cameraY += (interpHeadY - cameraY) * camLerp
+
+        updateParticles(dt)
+        spawnAmbientParticles(dt)
+
+        _renderState.value = GameRenderState(
+            status = GameStatus.PLAYING,
+            snakeSegments = snakeSegments.toList(),
+            prevSnakeSegments = prevSegments.toList(),
+            direction = currentDir,
+            moveProgress = moveProgress,
+            cameraX = cameraX,
+            cameraY = cameraY,
+            elapsedTime = elapsedTime,
+            score = score,
+            length = snakeSegments.size,
+            applesInRun = applesInRun,
+            currentBiome = currentBiome,
+            activeEffects = activeEffects,
+            apples = worldRepo.getApplesSnapshot(),
+            particles = particles.toList(),
+            minimap = cachedMinimap,
+            banner = currentBanner,
+            runSummary = _renderState.value.runSummary
+        )
+    }
+
+    private fun stepSnakeGrid(): Boolean {
+        if (turnQueue.isNotEmpty()) {
+            val next = turnQueue.removeFirst()
+            if (!next.isOpposite(currentDir)) {
+                currentDir = next
+            }
+        }
+
+        val currentHead = snakeSegments.first()
+        val nextHead = currentHead.move(currentDir)
+
+        if (worldRepo.isObstacleAt(nextHead.x, nextHead.y)) {
+            triggerGameOver("Столкновение с препятствием")
+            return false
+        }
+
+        val checkLimit = if (pendingGrowth > 0) snakeSegments.size else snakeSegments.size - 1
+        for (i in 0 until checkLimit) {
+            if (snakeSegments[i] == nextHead) {
+                triggerGameOver("Столкновение со своим телом")
+                return false
+            }
+        }
+
+        prevSegments = snakeSegments.toMutableList()
+        snakeSegments.add(0, nextHead)
+        if (pendingGrowth > 0) {
+            pendingGrowth--
+            prevSegments.add(prevSegments.last())
+        } else {
+            snakeSegments.removeAt(snakeSegments.lastIndex)
+        }
+        syncSnakeBodySet()
+
+        worldRepo.ensureChunksAround(nextHead.x, nextHead.y, 2)
+        worldRepo.markExploredAround(nextHead.x, nextHead.y, 7)
+
+        val newBiome = worldRepo.getBiomeAt(nextHead.x, nextHead.y)
+        if (newBiome != currentBiome) {
+            currentBiome = newBiome
+            val firstTimeInRun = visitedBiomesInRun.add(newBiome)
+            val alreadyUnlocked = newBiome.id in _playerProgress.value.unlockedBiomes
+            if (!alreadyUnlocked) {
+                soundEngine.playNewBiome()
+                showBanner(
+                    title = "Новый биом: ${newBiome.titleRu}",
+                    subtitle = newBiome.subtitleRu,
+                    accent = newBiome.accentColor
+                )
+                _playerProgress.update {
+                    it.copy(unlockedBiomes = it.unlockedBiomes + newBiome.id)
+                }
+                syncUnlocksToCloud()
+            } else if (firstTimeInRun) {
+                soundEngine.playNewBiome()
+                showBanner(
+                    title = newBiome.titleRu,
+                    subtitle = newBiome.subtitleRu,
+                    accent = newBiome.accentColor
+                )
+            }
+        }
+
+        val eatenApple = worldRepo.consumeAppleAt(nextHead)
+        if (eatenApple != null) {
+            handleAppleCollected(eatenApple)
+        }
+
+        val discoveredSecret = worldRepo.checkAndDiscoverSecretNear(nextHead)
+        if (discoveredSecret != null) {
+            handleSecretDiscovered(discoveredSecret)
+        }
+
+        worldRepo.maintainApplesAround(nextHead, snakeBodySet, random)
+        cachedMinimap = buildMinimapSnapshot(nextHead)
+        evaluateProgressAndQuests()
+
+        return true
+    }
+
+    private fun handleAppleCollected(apple: AppleItem) {
+        applesInRun++
+        score += apple.type.points
+        pendingGrowth += apple.type.lengthGain
+        soundEngine.playAppleCollect(apple.type)
+
+        when (apple.type) {
+            AppleType.PURPLE -> {
+                activeEffects = activeEffects.copy(
+                    speedEffect = SpeedEffectType.SPEED_BOOST,
+                    speedRemainingSec = apple.type.durationSeconds
+                )
+            }
+            AppleType.BLUE -> {
+                activeEffects = activeEffects.copy(
+                    speedEffect = SpeedEffectType.SLOW_DOWN,
+                    speedRemainingSec = apple.type.durationSeconds
+                )
+            }
+            AppleType.RAINBOW -> {
+                activeEffects = activeEffects.copy(
+                    rainbowRemainingSec = apple.type.durationSeconds
+                )
+                showBanner(
+                    title = "Радужное яблоко!",
+                    subtitle = "+${apple.type.points} очков и призматическое сияние",
+                    accent = apple.type.primaryColor
+                )
+            }
+            else -> Unit
+        }
+
+        spawnBurstParticles(
+            wx = apple.pos.x.toFloat(),
+            wy = apple.pos.y.toFloat(),
+            color = apple.type.primaryColor,
+            count = if (apple.type == AppleType.RAINBOW) 18 else 10
+        )
+
+        val updatedHigh = maxOf(_playerProgress.value.highScore, score)
+        val updatedLen = maxOf(_playerProgress.value.bestLength, snakeSegments.size + pendingGrowth)
+        _playerProgress.update { prev ->
+            val updatedMap = prev.appleCollectionCounts.toMutableMap()
+            updatedMap[apple.type.id] = (updatedMap[apple.type.id] ?: 0) + 1
+            prev.copy(
+                highScore = updatedHigh,
+                totalApplesCollected = prev.totalApplesCollected + 1,
+                bestLength = updatedLen,
+                appleCollectionCounts = updatedMap
+            )
+        }
+
+        viewModelScope.launch {
+            ensureProfileJob.join()
+            progressRepo.recordAppleCollected(currentUserId, apple.type, updatedHigh, updatedLen)
+        }
+    }
+
+    private fun handleSecretDiscovered(secret: SecretItem) {
+        secretsInRun++
+        score += secret.type.bonusPoints
+        soundEngine.playDiscovery()
+        showBanner(
+            title = "Секрет: ${secret.type.titleRu}",
+            subtitle = "+${secret.type.bonusPoints} бонусных очков",
+            accent = secret.type.color
+        )
+        spawnBurstParticles(
+            wx = secret.pos.x.toFloat(),
+            wy = secret.pos.y.toFloat(),
+            color = secret.type.color,
+            count = 16
+        )
+
+        _playerProgress.update { prev ->
+            prev.copy(
+                highScore = maxOf(prev.highScore, score),
+                bestLength = maxOf(prev.bestLength, snakeSegments.size),
+                discoveredSecrets = prev.discoveredSecrets + secret.type.id
+            )
+        }
+        syncUnlocksToCloud()
+    }
+
+    private fun evaluateProgressAndQuests() {
+        val progress = _playerProgress.value
+        val totalApplesEst = progress.totalApplesCollected
+        val unlockedBiomesCount = (progress.unlockedBiomes + visitedBiomesInRun.map { it.id }).size
+        val rainbowCount = progress.appleCollectionCounts[AppleType.RAINBOW.id] ?: 0
+        val secretsCount = progress.discoveredSecrets.size
+        val maxLen = maxOf(progress.bestLength, snakeSegments.size)
+
+        val newlyCompleted = mutableListOf<String>()
+        for (quest in GameQuests.all) {
+            if (quest.id in progress.completedQuests) continue
+            val done = when (quest.id) {
+                "apples_10" -> totalApplesEst >= 10
+                "apples_50" -> totalApplesEst >= 50
+                "biomes_3" -> unlockedBiomesCount >= 3
+                "biomes_6" -> unlockedBiomesCount >= 6
+                "rainbow_1" -> rainbowCount >= 1
+                "secrets_3" -> secretsCount >= 3
+                "length_25" -> maxLen >= 25
+                else -> false
+            }
+            if (done) {
+                newlyCompleted.add(quest.id)
+                showBanner(
+                    title = "Задание выполнено!",
+                    subtitle = quest.titleRu,
+                    accent = Color(0xFF4F9D7A)
+                )
+            }
+        }
+
+        if (newlyCompleted.isNotEmpty()) {
+            soundEngine.playDiscovery()
+            _playerProgress.update { prev ->
+                prev.copy(completedQuests = prev.completedQuests + newlyCompleted)
+            }
+            syncUnlocksToCloud()
+        }
+    }
+
+    private fun syncUnlocksToCloud() {
+        val p = _playerProgress.value
+        viewModelScope.launch {
+            ensureProfileJob.join()
+            progressRepo.recordUnlocks(
+                userId = currentUserId,
+                unlockedBiomes = p.unlockedBiomes,
+                discoveredSecrets = p.discoveredSecrets,
+                completedQuests = p.completedQuests,
+                highScore = maxOf(p.highScore, score),
+                bestLength = maxOf(p.bestLength, snakeSegments.size)
+            )
+        }
+    }
+
+    private fun triggerGameOver(reasonRu: String) {
+        gameLoopJob?.cancel()
+        gameLoopJob = null
+        soundEngine.playGameOver()
+
+        val head = snakeSegments.first()
+        spawnBurstParticles(head.x.toFloat(), head.y.toFloat(), Color(0xFFEB5E5E), 18)
+
+        val isNewRecord = score > runStartHighScore && score > 0
+        val summary = RunSummary(
+            score = score,
+            length = snakeSegments.size,
+            applesCollected = applesInRun,
+            newRecord = isNewRecord,
+            crashReasonRu = reasonRu,
+            biomesVisitedCount = visitedBiomesInRun.size,
+            secretsFoundInRun = secretsInRun
+        )
+
+        val updatedHigh = maxOf(_playerProgress.value.highScore, score)
+        val updatedLen = maxOf(_playerProgress.value.bestLength, snakeSegments.size)
+        _playerProgress.update {
+            it.copy(
+                highScore = updatedHigh,
+                bestLength = updatedLen,
+                totalRuns = it.totalRuns + 1
+            )
+        }
+
+        viewModelScope.launch {
+            ensureProfileJob.join()
+            progressRepo.recordRunFinished(currentUserId, summary, updatedHigh, updatedLen)
+                .onFailure { e -> _syncError.value = e.localizedMessage }
+        }
+
+        _renderState.update {
+            it.copy(
+                status = GameStatus.GAME_OVER,
+                snakeSegments = snakeSegments.toList(),
+                prevSnakeSegments = prevSegments.toList(),
+                score = score,
+                length = snakeSegments.size,
+                particles = particles.toList(),
+                runSummary = summary
+            )
+        }
+    }
+
+    private fun showBanner(title: String, subtitle: String, accent: Color) {
+        currentBanner = WorldBannerEvent(
+            id = System.nanoTime(),
+            title = title,
+            subtitle = subtitle,
+            accentHex = accent.toArgb().toLong() and 0xFFFFFFFFL
+        )
+        bannerTimer = 3.2f
+    }
+
+    private fun syncSnakeBodySet() {
+        snakeBodySet.clear()
+        for (pos in snakeSegments) {
+            snakeBodySet.add(packPos(pos.x, pos.y))
+        }
+    }
+
+    private fun spawnBurstParticles(wx: Float, wy: Float, color: Color, count: Int) {
+        if (particles.size > 110) return
+        for (i in 0 until count) {
+            val angle = random.nextFloat() * 6.283185f
+            val speed = 1.4f + random.nextFloat() * 3.2f
+            particles.add(
+                FloatingParticle(
+                    worldX = wx,
+                    worldY = wy,
+                    vx = cos(angle) * speed,
+                    vy = sin(angle) * speed,
+                    radius = 0.08f + random.nextFloat() * 0.11f,
+                    color = color,
+                    alpha = 0.95f,
+                    life = 0f,
+                    maxLife = 0.45f + random.nextFloat() * 0.35f
+                )
+            )
+        }
+    }
+
+    private fun spawnAmbientParticles(dt: Float) {
+        ambientSpawnTimer += dt
+        val interval = when (currentBiome) {
+            BiomeType.ENCHANTED_FOREST, BiomeType.FIRE_LANDS, BiomeType.SKY_ISLANDS -> 0.14f
+            else -> 0.30f
+        }
+        if (ambientSpawnTimer < interval || particles.size > 75) return
+        ambientSpawnTimer = 0f
+
+        val px = cameraX + (random.nextFloat() - 0.5f) * 18f
+        val py = cameraY + (random.nextFloat() - 0.5f) * 24f
+        val (vx, vy) = when (currentBiome) {
+            BiomeType.FIRE_LANDS -> (random.nextFloat() - 0.5f) * 0.5f to -(0.9f + random.nextFloat() * 1.1f)
+            BiomeType.ICE_LANDS -> (random.nextFloat() - 0.3f) * 0.6f to (0.5f + random.nextFloat() * 0.7f)
+            BiomeType.SKY_ISLANDS -> (0.5f + random.nextFloat() * 0.7f) to (random.nextFloat() - 0.5f) * 0.3f
+            else -> (random.nextFloat() - 0.5f) * 0.4f to -(0.3f + random.nextFloat() * 0.5f)
+        }
+        particles.add(
+            FloatingParticle(
+                worldX = px,
+                worldY = py,
+                vx = vx,
+                vy = vy,
+                radius = 0.06f + random.nextFloat() * 0.09f,
+                color = currentBiome.particleColor,
+                alpha = 0.65f,
+                life = 0f,
+                maxLife = 1.8f + random.nextFloat() * 1.4f
+            )
+        )
+    }
+
+    private fun updateParticles(dt: Float) {
+        for (i in particles.lastIndex downTo 0) {
+            val p = particles[i]
+            val nextLife = p.life + dt
+            if (nextLife >= p.maxLife) {
+                particles.removeAt(i)
+            } else {
+                particles[i] = p.copy(
+                    worldX = p.worldX + p.vx * dt,
+                    worldY = p.worldY + p.vy * dt,
+                    life = nextLife
+                )
+            }
+        }
+    }
+
+    private fun buildMinimapSnapshot(head: GridPos): MinimapSnapshot {
+        val radius = 14
+        val cells = ArrayList<MinimapCell>(225)
+        for (dy in -radius..radius step 2) {
+            for (dx in -radius..radius step 2) {
+                val gx = head.x + dx
+                val gy = head.y + dy
+                if (worldRepo.isExplored(gx, gy)) {
+                    val biome = worldRepo.getBiomeAt(gx, gy)
+                    cells.add(MinimapCell(dx, dy, biome.accentColor.toArgb()))
+                }
+            }
+        }
+
+        val appleOffsets = worldRepo.getApplesSnapshot()
+            .filter { kotlin.math.abs(it.pos.x - head.x) <= radius && kotlin.math.abs(it.pos.y - head.y) <= radius }
+            .map { GridPos(it.pos.x - head.x, it.pos.y - head.y) to it.type }
+
+        val secrets = worldRepo.getVisibleSecrets(
+            head.x - radius,
+            head.x + radius,
+            head.y - radius,
+            head.y + radius
+        ).map { GridPos(it.pos.x - head.x, it.pos.y - head.y) to it.discovered }
+
+        return MinimapSnapshot(
+            center = head,
+            radius = radius,
+            exploredCells = cells,
+            appleOffsets = appleOffsets,
+            secretOffsets = secrets
+        )
+    }
+
+    override fun onCleared() {
+        gameLoopJob?.cancel()
+        soundEngine.release()
+        super.onCleared()
+    }
+}
