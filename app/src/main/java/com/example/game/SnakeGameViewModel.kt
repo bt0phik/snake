@@ -25,6 +25,7 @@ import com.example.model.SnakeSkin
 import com.example.model.SpeedEffectType
 import com.example.model.WorldBannerEvent
 import com.example.model.packPos
+import com.example.world.FIXED_WORLD_SEED
 import com.example.world.TileData
 import com.example.world.WorldRepository
 import kotlinx.coroutines.Job
@@ -43,12 +44,15 @@ import kotlin.random.Random
 data class MinimapCell(
     val dx: Int,
     val dy: Int,
-    val colorArgb: Int
+    val colorArgb: Int,
+    val visited: Boolean = false,
+    val isBorder: Boolean = false
 )
 
 data class MinimapSnapshot(
     val center: GridPos = GridPos(0, 0),
-    val radius: Int = 14,
+    val radius: Int = 34,
+    val direction: Direction = Direction.RIGHT,
     val exploredCells: List<MinimapCell> = emptyList(),
     val appleOffsets: List<Pair<GridPos, AppleType>> = emptyList(),
     val secretOffsets: List<Pair<GridPos, Boolean>> = emptyList()
@@ -152,9 +156,9 @@ class SnakeGameViewModel(
     }
 
     private fun prepareWorldForPreview() {
-        worldRepo.resetForNewRun(20261210L)
+        worldRepo.resetForNewRun(FIXED_WORLD_SEED)
         worldRepo.ensureChunksAround(0, 0, 2)
-        worldRepo.markExploredAround(0, 0, 7)
+        worldRepo.markExploredAround(0, 0, 9)
         syncSnakeBodySet()
         worldRepo.maintainApplesAround(GridPos(0, 0), snakeBodySet, random)
         cachedMinimap = buildMinimapSnapshot(GridPos(0, 0))
@@ -177,10 +181,9 @@ class SnakeGameViewModel(
 
     fun startNewGame() {
         soundEngine.playUiClick()
-        val seed = System.currentTimeMillis()
-        worldRepo.resetForNewRun(seed)
+        worldRepo.resetForNewRun(FIXED_WORLD_SEED)
         worldRepo.ensureChunksAround(0, 0, 2)
-        worldRepo.markExploredAround(0, 0, 7)
+        worldRepo.markExploredAround(0, 0, 9)
 
         snakeSegments = mutableListOf(GridPos(0, 0), GridPos(-1, 0), GridPos(-2, 0), GridPos(-3, 0))
         prevSegments = snakeSegments.toMutableList()
@@ -247,6 +250,10 @@ class SnakeGameViewModel(
         if (_renderState.value.status != GameStatus.PLAYING) return
         val lastPlanned = turnQueue.lastOrNull() ?: currentDir
         if (newDir == lastPlanned || newDir.isOpposite(lastPlanned)) return
+        // Extra neck-collision guard against immediate 180-degree reversal
+        if (turnQueue.isEmpty() && snakeSegments.size > 1 && snakeSegments[0].move(newDir) == snakeSegments[1]) {
+            return
+        }
         if (turnQueue.size < 2) {
             turnQueue.addLast(newDir)
         }
@@ -401,7 +408,7 @@ class SnakeGameViewModel(
         syncSnakeBodySet()
 
         worldRepo.ensureChunksAround(nextHead.x, nextHead.y, 2)
-        worldRepo.markExploredAround(nextHead.x, nextHead.y, 7)
+        worldRepo.markExploredAround(nextHead.x, nextHead.y, 9)
 
         val newBiome = worldRepo.getBiomeAt(nextHead.x, nextHead.y)
         if (newBiome != currentBiome) {
@@ -453,13 +460,13 @@ class SnakeGameViewModel(
         soundEngine.playAppleCollect(apple.type)
 
         when (apple.type) {
-            AppleType.PURPLE -> {
+            AppleType.PURPLE, AppleType.FIRE -> {
                 activeEffects = activeEffects.copy(
                     speedEffect = SpeedEffectType.SPEED_BOOST,
                     speedRemainingSec = apple.type.durationSeconds
                 )
             }
-            AppleType.BLUE -> {
+            AppleType.BLUE, AppleType.SWAMP -> {
                 activeEffects = activeEffects.copy(
                     speedEffect = SpeedEffectType.SLOW_DOWN,
                     speedRemainingSec = apple.type.durationSeconds
@@ -544,10 +551,13 @@ class SnakeGameViewModel(
             val done = when (quest.id) {
                 "apples_10" -> totalApplesEst >= 10
                 "apples_50" -> totalApplesEst >= 50
+                "apples_100" -> totalApplesEst >= 100
                 "biomes_3" -> unlockedBiomesCount >= 3
                 "biomes_6" -> unlockedBiomesCount >= 6
+                "biomes_12" -> unlockedBiomesCount >= 12
                 "rainbow_1" -> rainbowCount >= 1
                 "secrets_3" -> secretsCount >= 3
+                "secrets_8" -> secretsCount >= 8
                 "length_25" -> maxLen >= 25
                 else -> false
             }
@@ -672,8 +682,14 @@ class SnakeGameViewModel(
     private fun spawnAmbientParticles(dt: Float) {
         ambientSpawnTimer += dt
         val interval = when (currentBiome) {
-            BiomeType.ENCHANTED_FOREST, BiomeType.FIRE_LANDS, BiomeType.SKY_ISLANDS -> 0.14f
-            else -> 0.30f
+            BiomeType.ENCHANTED_FOREST,
+            BiomeType.FIRE_LANDS,
+            BiomeType.SKY_ISLANDS,
+            BiomeType.MUSHROOM_WASTES,
+            BiomeType.CRYSTAL_CAVES,
+            BiomeType.TOXIC_SWAMPS,
+            BiomeType.LAVENDER_FIELDS -> 0.14f
+            else -> 0.28f
         }
         if (ambientSpawnTimer < interval || particles.size > 75) return
         ambientSpawnTimer = 0f
@@ -682,9 +698,18 @@ class SnakeGameViewModel(
         val py = cameraY + (random.nextFloat() - 0.5f) * 24f
         val (vx, vy) = when (currentBiome) {
             BiomeType.FIRE_LANDS -> (random.nextFloat() - 0.5f) * 0.5f to -(0.9f + random.nextFloat() * 1.1f)
-            BiomeType.ICE_LANDS -> (random.nextFloat() - 0.3f) * 0.6f to (0.5f + random.nextFloat() * 0.7f)
+            BiomeType.ICE_LANDS, BiomeType.AUTUMN_FOREST -> (random.nextFloat() - 0.3f) * 0.6f to (0.5f + random.nextFloat() * 0.7f)
             BiomeType.SKY_ISLANDS -> (0.5f + random.nextFloat() * 0.7f) to (random.nextFloat() - 0.5f) * 0.3f
+            BiomeType.MUSHROOM_WASTES -> (random.nextFloat() - 0.5f) * 0.3f to -(0.22f + random.nextFloat() * 0.35f)
+            BiomeType.TOXIC_SWAMPS -> (random.nextFloat() - 0.5f) * 0.45f to -(0.18f + random.nextFloat() * 0.30f)
+            BiomeType.CRYSTAL_CAVES, BiomeType.LAVENDER_FIELDS -> (random.nextFloat() - 0.5f) * 0.28f to (random.nextFloat() - 0.5f) * 0.28f
+            BiomeType.DARK_WASTES -> (random.nextFloat() - 0.5f) * 0.22f to -(0.12f + random.nextFloat() * 0.22f)
             else -> (random.nextFloat() - 0.5f) * 0.4f to -(0.3f + random.nextFloat() * 0.5f)
+        }
+        val radius = when (currentBiome) {
+            BiomeType.TOXIC_SWAMPS -> 0.08f + random.nextFloat() * 0.12f
+            BiomeType.MUSHROOM_WASTES -> 0.05f + random.nextFloat() * 0.07f
+            else -> 0.06f + random.nextFloat() * 0.09f
         }
         particles.add(
             FloatingParticle(
@@ -692,11 +717,11 @@ class SnakeGameViewModel(
                 worldY = py,
                 vx = vx,
                 vy = vy,
-                radius = 0.06f + random.nextFloat() * 0.09f,
+                radius = radius,
                 color = currentBiome.particleColor,
-                alpha = 0.65f,
+                alpha = if (currentBiome == BiomeType.TOXIC_SWAMPS) 0.50f else 0.65f,
                 life = 0f,
-                maxLife = 1.8f + random.nextFloat() * 1.4f
+                maxLife = 1.8f + random.nextFloat() * 1.5f
             )
         )
     }
@@ -718,15 +743,27 @@ class SnakeGameViewModel(
     }
 
     private fun buildMinimapSnapshot(head: GridPos): MinimapSnapshot {
-        val radius = 14
-        val cells = ArrayList<MinimapCell>(225)
-        for (dy in -radius..radius step 2) {
-            for (dx in -radius..radius step 2) {
+        val radius = 34
+        val step = 2
+        val cells = ArrayList<MinimapCell>(1250)
+        for (dy in -radius..radius step step) {
+            for (dx in -radius..radius step step) {
                 val gx = head.x + dx
                 val gy = head.y + dy
                 if (worldRepo.isExplored(gx, gy)) {
-                    val biome = worldRepo.getBiomeAt(gx, gy)
-                    cells.add(MinimapCell(dx, dy, biome.accentColor.toArgb()))
+                    val tile = worldRepo.getTile(gx, gy)
+                    val biome = tile.tileBiome
+                    val isBorder = worldRepo.isExplored(gx + step, gy) && worldRepo.getTile(gx + step, gy).tileBiome != biome ||
+                        worldRepo.isExplored(gx, gy + step) && worldRepo.getTile(gx, gy + step).tileBiome != biome
+                    cells.add(
+                        MinimapCell(
+                            dx = dx,
+                            dy = dy,
+                            colorArgb = biome.accentColor.toArgb(),
+                            visited = worldRepo.isVisitedTrail(gx, gy),
+                            isBorder = isBorder
+                        )
+                    )
                 }
             }
         }
@@ -740,11 +777,14 @@ class SnakeGameViewModel(
             head.x + radius,
             head.y - radius,
             head.y + radius
-        ).map { GridPos(it.pos.x - head.x, it.pos.y - head.y) to it.discovered }
+        )
+            .filter { worldRepo.isExplored(it.pos.x, it.pos.y) }
+            .map { GridPos(it.pos.x - head.x, it.pos.y - head.y) to it.discovered }
 
         return MinimapSnapshot(
             center = head,
             radius = radius,
+            direction = currentDir,
             exploredCells = cells,
             appleOffsets = appleOffsets,
             secretOffsets = secrets

@@ -67,6 +67,61 @@ enum class SnakeSkin(
         bodyEndColor = Color(0xFFBEF5F1),
         glowColor = Color(0x6664D9D2)
     ),
+    SPORE_CAP(
+        id = "spore_cap",
+        titleRu = "Грибной бархат",
+        unlockHintRu = "Откройте Грибные пустоши",
+        headColor = Color(0xFFD95B9E),
+        bodyStartColor = Color(0xFFEC8AC0),
+        bodyEndColor = Color(0xFFFACAE4),
+        glowColor = Color(0x66EC8AC0)
+    ),
+    CRYSTAL_SHARD(
+        id = "crystal_shard",
+        titleRu = "Пещерный аквамарин",
+        unlockHintRu = "Откройте Кристальные пещеры",
+        headColor = Color(0xFF1FB8B2),
+        bodyStartColor = Color(0xFF4BE2DC),
+        bodyEndColor = Color(0xFFACF7F4),
+        glowColor = Color(0x664BE2DC)
+    ),
+    AUTUMN_LEAF(
+        id = "autumn_leaf",
+        titleRu = "Кленовый лист",
+        unlockHintRu = "Откройте Осенний лес",
+        headColor = Color(0xFFD45B2A),
+        bodyStartColor = Color(0xFFEB8442),
+        bodyEndColor = Color(0xFFF7C36A),
+        glowColor = Color(0x55EB8442)
+    ),
+    TOXIC_NEON(
+        id = "toxic_neon",
+        titleRu = "Болотный неон",
+        unlockHintRu = "Откройте Токсичные болота",
+        headColor = Color(0xFF6AB82A),
+        bodyStartColor = Color(0xFF9BE34B),
+        bodyEndColor = Color(0xFFD1F79E),
+        glowColor = Color(0x669BE34B)
+    ),
+    LAVENDER_MIST(
+        id = "lavender_mist",
+        titleRu = "Лавандовый шёпот",
+        unlockHintRu = "Откройте Лавандовые поля",
+        headColor = Color(0xFF835CD4),
+        bodyStartColor = Color(0xFFB090F0),
+        bodyEndColor = Color(0xFFE0D1FF),
+        glowColor = Color(0x66B090F0)
+    ),
+    OBSIDIAN_STAR(
+        id = "obsidian_star",
+        titleRu = "Звёздный графит",
+        unlockHintRu = "Откройте Тёмные пустоши",
+        headColor = Color(0xFF53637D),
+        bodyStartColor = Color(0xFF7D90AD),
+        bodyEndColor = Color(0xFFC4D2E6),
+        glowColor = Color(0x667D90AD),
+        eyeColor = Color(0xFF0E121A)
+    ),
     PRISM(
         id = "prism",
         titleRu = "Призматик",

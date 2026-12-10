@@ -29,7 +29,15 @@ enum class ObstacleType {
     ENCHANTED_TREE,
     ICE_CRYSTAL,
     VOLCANIC_ROCK,
-    SKY_PILLAR
+    SKY_PILLAR,
+    GIANT_MUSHROOM,
+    HUGE_CRYSTAL,
+    CAVE_FORMATION,
+    AUTUMN_TREE,
+    SWAMP_WILLOW,
+    LAVENDER_CYPRESS,
+    DEAD_TREE,
+    RUINED_STONE
 }
 
 enum class DecorType {
@@ -41,7 +49,17 @@ enum class DecorType {
     SNOW_PATCH,
     ICE_LAKE,
     EMBER_PATCH,
-    CLOUD_PATCH
+    CLOUD_PATCH,
+    GLOW_MUSHROOM,
+    GLOW_MINERAL,
+    FALLEN_LEAVES,
+    SMALL_MUSHROOM,
+    SWAMP_PUDDLE,
+    TOXIC_GLOW_PLANT,
+    LAVENDER_PATCH,
+    LAVENDER_FLOWER,
+    DARK_GLOW_PLANT,
+    ANCIENT_TILE
 }
 
 enum class SecretType(
@@ -99,6 +117,54 @@ enum class SecretType(
         color = Color(0xFF6BF2E3),
         glowColor = Color(0x99C4FFF7),
         bonusPoints = 110
+    ),
+    SPORE_SHRINE(
+        id = "spore_shrine",
+        titleRu = "Грибное святилище",
+        descriptionRu = "Старинный круг светящихся шляпок, осыпающий землю сказочными спорами.",
+        color = Color(0xFFEB75B8),
+        glowColor = Color(0x99FFC2E7),
+        bonusPoints = 95
+    ),
+    PRISM_GEODE(
+        id = "prism_geode",
+        titleRu = "Сияющая жеода",
+        descriptionRu = "Скрытая пещерная друза, переливающаяся бирюзовым светом.",
+        color = Color(0xFF42E2D8),
+        glowColor = Color(0x99A8FFF9),
+        bonusPoints = 100
+    ),
+    AMBER_ARCH(
+        id = "amber_arch",
+        titleRu = "Янтарная арка",
+        descriptionRu = "Заросшая осенним плющом каменная арка в глубине золотой рощи.",
+        color = Color(0xFFE68338),
+        glowColor = Color(0x99FFCA8A),
+        bonusPoints = 90
+    ),
+    SUNKEN_TOTEM(
+        id = "sunken_totem",
+        titleRu = "Затонувший тотем",
+        descriptionRu = "Древний знак на отмели, вокруг которого светятся болотные огни.",
+        color = Color(0xFF9EE843),
+        glowColor = Color(0x99D4FF99),
+        bonusPoints = 100
+    ),
+    LAVENDER_GAZEBO(
+        id = "lavender_gazebo",
+        titleRu = "Цветочный камень",
+        descriptionRu = "Тихий памятник в сердце лавандового моря, укрытый ароматом цветов.",
+        color = Color(0xFFA986F2),
+        glowColor = Color(0x99DECFFF),
+        bonusPoints = 90
+    ),
+    VOID_MONOLITH(
+        id = "void_monolith",
+        titleRu = "Монолит пустоты",
+        descriptionRu = "Расколотый обсидиановый осколок среди руин забытых пустошей.",
+        color = Color(0xFF8AA4CC),
+        glowColor = Color(0x99CFE0FF),
+        bonusPoints = 120
     );
 
     companion object {
@@ -155,9 +221,15 @@ object GameQuests {
         ),
         QuestDefinition(
             id = "biomes_6",
-            titleRu = "Покоритель всех земель",
-            descriptionRu = "Исследуйте все 6 биомов мира",
+            titleRu = "Исследователь континентов",
+            descriptionRu = "Откройте 6 различных биомов",
             targetCount = 6
+        ),
+        QuestDefinition(
+            id = "biomes_12",
+            titleRu = "Покоритель всех 12 земель",
+            descriptionRu = "Исследуйте все 12 биомов бесконечного мира",
+            targetCount = 12
         ),
         QuestDefinition(
             id = "rainbow_1",
@@ -173,6 +245,12 @@ object GameQuests {
             targetCount = 3
         ),
         QuestDefinition(
+            id = "secrets_8",
+            titleRu = "Летописец руин",
+            descriptionRu = "Обнаружьте 8 уникальных секретов мира",
+            targetCount = 8
+        ),
+        QuestDefinition(
             id = "length_25",
             titleRu = "Длинный след",
             descriptionRu = "Достигните длины змейки 25",
@@ -183,6 +261,12 @@ object GameQuests {
             titleRu = "Садовник бесконечности",
             descriptionRu = "Соберите 50 яблок за всё время",
             targetCount = 50
+        ),
+        QuestDefinition(
+            id = "apples_100",
+            titleRu = "Хранитель урожая",
+            descriptionRu = "Соберите 100 яблок за всё время",
+            targetCount = 100
         )
     )
 }

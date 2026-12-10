@@ -45,6 +45,16 @@ class LocalProgressRepository(private val dao: ProgressDao) {
         bestLength: Int
     ) {
         updateEntity { current ->
+            val extraMap = parseExtraApples(current.extraApplesCsv)
+            val isLegacyColumn = appleType == AppleType.RED ||
+                appleType == AppleType.GOLDEN ||
+                appleType == AppleType.PURPLE ||
+                appleType == AppleType.BLUE ||
+                appleType == AppleType.RAINBOW
+            if (!isLegacyColumn) {
+                extraMap[appleType.id] = (extraMap[appleType.id] ?: 0) + 1
+            }
+
             current.copy(
                 totalApplesCollected = current.totalApplesCollected + 1,
                 redApples = current.redApples + if (appleType == AppleType.RED) 1 else 0,
@@ -52,6 +62,7 @@ class LocalProgressRepository(private val dao: ProgressDao) {
                 purpleApples = current.purpleApples + if (appleType == AppleType.PURPLE) 1 else 0,
                 blueApples = current.blueApples + if (appleType == AppleType.BLUE) 1 else 0,
                 rainbowApples = current.rainbowApples + if (appleType == AppleType.RAINBOW) 1 else 0,
+                extraApplesCsv = serializeExtraApples(extraMap),
                 highScore = maxOf(current.highScore, highScore.coerceAtLeast(0)),
                 bestLength = maxOf(current.bestLength, bestLength.coerceAtLeast(4))
             )
@@ -116,5 +127,26 @@ class LocalProgressRepository(private val dao: ProgressDao) {
             val current = dao.getProgressOnce() ?: PlayerProgressEntity()
             dao.upsertProgress(transform(current))
         }
+    }
+
+    private fun parseExtraApples(csv: String): MutableMap<String, Int> {
+        val map = linkedMapOf<String, Int>()
+        csv.split(',').forEach { pair ->
+            val parts = pair.split(':')
+            if (parts.size == 2) {
+                val key = parts[0].trim()
+                val value = parts[1].trim().toIntOrNull() ?: 0
+                if (key.isNotEmpty() && value > 0) {
+                    map[key] = value
+                }
+            }
+        }
+        return map
+    }
+
+    private fun serializeExtraApples(map: Map<String, Int>): String {
+        return map.entries
+            .filter { it.value > 0 }
+            .joinToString(",") { "${it.key}:${it.value}" }
     }
 }

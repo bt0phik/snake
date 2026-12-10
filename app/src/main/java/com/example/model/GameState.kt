@@ -70,6 +70,12 @@ data class PlayerProgress(
         SnakeSkin.GLACIER -> BiomeType.ICE_LANDS.id in unlockedBiomes
         SnakeSkin.EMBER -> BiomeType.FIRE_LANDS.id in unlockedBiomes
         SnakeSkin.CELESTIAL -> BiomeType.SKY_ISLANDS.id in unlockedBiomes
+        SnakeSkin.SPORE_CAP -> BiomeType.MUSHROOM_WASTES.id in unlockedBiomes
+        SnakeSkin.CRYSTAL_SHARD -> BiomeType.CRYSTAL_CAVES.id in unlockedBiomes
+        SnakeSkin.AUTUMN_LEAF -> BiomeType.AUTUMN_FOREST.id in unlockedBiomes
+        SnakeSkin.TOXIC_NEON -> BiomeType.TOXIC_SWAMPS.id in unlockedBiomes
+        SnakeSkin.LAVENDER_MIST -> BiomeType.LAVENDER_FIELDS.id in unlockedBiomes
+        SnakeSkin.OBSIDIAN_STAR -> BiomeType.DARK_WASTES.id in unlockedBiomes
         SnakeSkin.PRISM -> (appleCollectionCounts[AppleType.RAINBOW.id] ?: 0) >= 1 || bestLength >= 25
     }
 }

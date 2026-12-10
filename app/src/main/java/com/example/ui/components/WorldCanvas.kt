@@ -1,7 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -13,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import com.example.game.GameRenderState
 import com.example.model.AppleItem
 import com.example.model.AppleType
@@ -22,7 +24,6 @@ import com.example.model.ObstacleType
 import com.example.model.SecretItem
 import com.example.model.SnakeSkin
 import com.example.world.TileData
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -42,30 +43,38 @@ fun WorldCanvas(
         modifier = modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                var accumX = 0f
-                var accumY = 0f
-                val threshold = 34f
-                detectDragGestures(
-                    onDragStart = {
-                        accumX = 0f
-                        accumY = 0f
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        accumX += dragAmount.x
-                        accumY += dragAmount.y
-                        if (abs(accumX) > threshold || abs(accumY) > threshold) {
-                            val dir = if (abs(accumX) > abs(accumY)) {
-                                if (accumX > 0f) Direction.RIGHT else Direction.LEFT
-                            } else {
-                                if (accumY > 0f) Direction.DOWN else Direction.UP
+                val swipeThresholdPx = 34.dp.toPx()
+                val thresholdSq = swipeThresholdPx * swipeThresholdPx
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    val pointerId = down.id
+                    val startPos = down.position
+                    var triggered = false
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        if (!change.pressed || change.isConsumed) {
+                            break
+                        }
+                        if (!triggered) {
+                            val dx = change.position.x - startPos.x
+                            val dy = change.position.y - startPos.y
+                            if (dx * dx + dy * dy >= thresholdSq) {
+                                val dir = if (abs(dx) > abs(dy)) {
+                                    if (dx > 0f) Direction.RIGHT else Direction.LEFT
+                                } else {
+                                    if (dy > 0f) Direction.DOWN else Direction.UP
+                                }
+                                onDirectionSwipe(dir)
+                                triggered = true
+                                change.consume()
                             }
-                            onDirectionSwipe(dir)
-                            accumX = 0f
-                            accumY = 0f
+                        } else {
+                            change.consume()
                         }
                     }
-                )
+                }
             }
     ) {
         val cellSize = min(size.width, size.height) / 13.5f
@@ -80,7 +89,7 @@ fun WorldCanvas(
         val minGy = floor(camY - halfH / cellSize).toInt() - 1
         val maxGy = ceil(camY + halfH / cellSize).toInt() + 1
 
-        // 1. Checkerboard tiles & flat decor
+        // 1. Crisp checkerboard tiles & flat ground decor
         for (gy in minGy..maxGy) {
             val screenY = halfH + (gy - camY) * cellSize - cellSize * 0.5f
             for (gx in minGx..maxGx) {
@@ -129,7 +138,7 @@ fun WorldCanvas(
         // 5. Snake (smoothly interpolated from tail to head)
         drawSnake(renderState, skin, halfW, halfH, cellSize)
 
-        // 6. Floating particles (biome atmosphere & bursts)
+        // 6. Floating particles (biome atmosphere & collection bursts)
         for (p in renderState.particles) {
             val px = halfW + (p.worldX - camX) * cellSize
             val py = halfH + (p.worldY - camY) * cellSize
@@ -153,9 +162,10 @@ private fun DrawScope.drawDecor(
 ) {
     val cx = left + cell * 0.5f
     val cy = top + cell * 0.5f
+    val v = tile.decorVariant
     when (tile.decor) {
         DecorType.GRASS_TUFT -> {
-            val c = Color(0xFF83BC7E).copy(alpha = 0.55f)
+            val c = Color(0xFF7CB877).copy(alpha = 0.56f)
             drawRoundRect(
                 color = c,
                 topLeft = Offset(cx - cell * 0.14f, cy - cell * 0.05f),
@@ -170,7 +180,7 @@ private fun DrawScope.drawDecor(
             )
         }
         DecorType.FLOWER -> {
-            val petalColor = if (tile.decorVariant > 0.5f) Color(0xFFFFD1DC) else Color(0xFFFFF4B8)
+            val petalColor = if (v > 0.5f) Color(0xFFFFD1DC) else Color(0xFFFFF4B8)
             val r = cell * 0.075f
             drawCircle(petalColor, r, Offset(cx - r, cy))
             drawCircle(petalColor, r, Offset(cx + r, cy))
@@ -187,7 +197,7 @@ private fun DrawScope.drawDecor(
             )
         }
         DecorType.GLOW_PLANT -> {
-            val pulse = 0.65f + 0.35f * sin(time * 2.5f + tile.decorVariant * 6f)
+            val pulse = 0.65f + 0.35f * sin(time * 2.5f + v * 6f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(Color(0xFFC594FF).copy(alpha = 0.38f * pulse), Color.Transparent),
@@ -223,7 +233,7 @@ private fun DrawScope.drawDecor(
             )
         }
         DecorType.EMBER_PATCH -> {
-            val pulse = 0.7f + 0.3f * sin(time * 3f + tile.decorVariant * 8f)
+            val pulse = 0.7f + 0.3f * sin(time * 3f + v * 8f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(Color(0xFFFF6D3B).copy(alpha = 0.42f * pulse), Color.Transparent),
@@ -238,6 +248,174 @@ private fun DrawScope.drawDecor(
         DecorType.CLOUD_PATCH -> {
             drawCircle(Color.White.copy(alpha = 0.72f), cell * 0.22f, Offset(cx - cell * 0.12f, cy))
             drawCircle(Color.White.copy(alpha = 0.72f), cell * 0.25f, Offset(cx + cell * 0.10f, cy - cell * 0.04f))
+        }
+        DecorType.GLOW_MUSHROOM -> {
+            val pulse = 0.7f + 0.3f * sin(time * 2.4f + v * 6.5f)
+            val capColor = if (v > 0.5f) Color(0xFFFF88CC) else Color(0xFFD596FF)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(capColor.copy(alpha = 0.42f * pulse), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = cell * 0.48f
+                ),
+                radius = cell * 0.48f,
+                center = Offset(cx, cy)
+            )
+            drawRoundRect(
+                color = Color(0xFFFCEEF6),
+                topLeft = Offset(cx - cell * 0.05f, cy),
+                size = Size(cell * 0.10f, cell * 0.16f),
+                cornerRadius = CornerRadius(cell * 0.04f)
+            )
+            drawRoundRect(
+                color = capColor,
+                topLeft = Offset(cx - cell * 0.15f, cy - cell * 0.12f),
+                size = Size(cell * 0.30f, cell * 0.16f),
+                cornerRadius = CornerRadius(cell * 0.10f)
+            )
+            drawCircle(Color.White.copy(alpha = 0.85f), cell * 0.03f, Offset(cx - cell * 0.05f, cy - cell * 0.06f))
+        }
+        DecorType.GLOW_MINERAL -> {
+            val pulse = 0.72f + 0.28f * sin(time * 2.8f + v * 5.2f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF56F2E8).copy(alpha = 0.40f * pulse), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = cell * 0.46f
+                ),
+                radius = cell * 0.46f,
+                center = Offset(cx, cy)
+            )
+            drawCircle(Color(0xFF42E2D8), cell * 0.10f, Offset(cx - cell * 0.06f, cy + cell * 0.03f))
+            drawCircle(Color(0xFF9EFFF9), cell * 0.07f, Offset(cx + cell * 0.08f, cy - cell * 0.05f))
+        }
+        DecorType.FALLEN_LEAVES -> {
+            val c1 = if (v > 0.5f) Color(0xFFD95829) else Color(0xFFEBA834)
+            val c2 = Color(0xFFC4432B)
+            drawRoundRect(
+                color = c1.copy(alpha = 0.82f),
+                topLeft = Offset(cx - cell * 0.22f, cy - cell * 0.14f),
+                size = Size(cell * 0.14f, cell * 0.09f),
+                cornerRadius = CornerRadius(cell * 0.05f)
+            )
+            drawRoundRect(
+                color = c2.copy(alpha = 0.78f),
+                topLeft = Offset(cx + cell * 0.04f, cy + cell * 0.06f),
+                size = Size(cell * 0.14f, cell * 0.09f),
+                cornerRadius = CornerRadius(cell * 0.05f)
+            )
+            drawRoundRect(
+                color = Color(0xFFF5BE49).copy(alpha = 0.78f),
+                topLeft = Offset(cx - cell * 0.04f, cy - cell * 0.02f),
+                size = Size(cell * 0.11f, cell * 0.08f),
+                cornerRadius = CornerRadius(cell * 0.04f)
+            )
+        }
+        DecorType.SMALL_MUSHROOM -> {
+            drawRoundRect(
+                color = Color(0xFFF3E4CE),
+                topLeft = Offset(cx - cell * 0.04f, cy + cell * 0.01f),
+                size = Size(cell * 0.08f, cell * 0.13f),
+                cornerRadius = CornerRadius(cell * 0.03f)
+            )
+            drawRoundRect(
+                color = if (v > 0.5f) Color(0xFFC95A3A) else Color(0xFFD9873E),
+                topLeft = Offset(cx - cell * 0.13f, cy - cell * 0.08f),
+                size = Size(cell * 0.26f, cell * 0.13f),
+                cornerRadius = CornerRadius(cell * 0.08f)
+            )
+        }
+        DecorType.SWAMP_PUDDLE -> {
+            val bubble = 0.55f + 0.45f * sin(time * 2.6f + v * 7f)
+            drawRoundRect(
+                color = Color(0xFF72A336).copy(alpha = 0.45f),
+                topLeft = Offset(left + cell * 0.10f, top + cell * 0.14f),
+                size = Size(cell * 0.80f, cell * 0.72f),
+                cornerRadius = CornerRadius(cell * 0.30f)
+            )
+            drawCircle(
+                color = Color(0xFFBFF564).copy(alpha = 0.55f * bubble),
+                radius = cell * (0.05f + 0.03f * bubble),
+                center = Offset(cx - cell * 0.10f, cy - cell * 0.04f)
+            )
+            drawCircle(
+                color = Color(0xFFBFF564).copy(alpha = 0.45f),
+                radius = cell * 0.04f,
+                center = Offset(cx + cell * 0.14f, cy + cell * 0.08f)
+            )
+        }
+        DecorType.TOXIC_GLOW_PLANT -> {
+            val pulse = 0.65f + 0.35f * sin(time * 2.8f + v * 5.8f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFA9F241).copy(alpha = 0.40f * pulse), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = cell * 0.46f
+                ),
+                radius = cell * 0.46f,
+                center = Offset(cx, cy)
+            )
+            drawCircle(Color(0xFFBCFA5C), cell * 0.095f, Offset(cx - cell * 0.07f, cy))
+            drawCircle(Color(0xFF83D436), cell * 0.08f, Offset(cx + cell * 0.09f, cy + cell * 0.05f))
+        }
+        DecorType.LAVENDER_PATCH -> {
+            val c1 = Color(0xFF9F7AE8).copy(alpha = 0.75f)
+            val c2 = Color(0xFFB798F5).copy(alpha = 0.82f)
+            drawRoundRect(
+                color = c1,
+                topLeft = Offset(cx - cell * 0.18f, cy - cell * 0.10f),
+                size = Size(cell * 0.08f, cell * 0.24f),
+                cornerRadius = CornerRadius(cell * 0.04f)
+            )
+            drawRoundRect(
+                color = c2,
+                topLeft = Offset(cx - cell * 0.04f, cy - cell * 0.16f),
+                size = Size(cell * 0.08f, cell * 0.28f),
+                cornerRadius = CornerRadius(cell * 0.04f)
+            )
+            drawRoundRect(
+                color = c1,
+                topLeft = Offset(cx + cell * 0.10f, cy - cell * 0.08f),
+                size = Size(cell * 0.08f, cell * 0.22f),
+                cornerRadius = CornerRadius(cell * 0.04f)
+            )
+        }
+        DecorType.LAVENDER_FLOWER -> {
+            val petal = if (v > 0.5f) Color(0xFFB18DF5) else Color(0xFFC9AEFC)
+            val r = cell * 0.075f
+            drawCircle(petal, r, Offset(cx - r, cy))
+            drawCircle(petal, r, Offset(cx + r, cy))
+            drawCircle(petal, r, Offset(cx, cy - r))
+            drawCircle(petal, r, Offset(cx, cy + r))
+            drawCircle(Color(0xFFFFE59E), r * 0.6f, Offset(cx, cy))
+        }
+        DecorType.DARK_GLOW_PLANT -> {
+            val pulse = 0.58f + 0.42f * sin(time * 2.1f + v * 6f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF8AA8D6).copy(alpha = 0.34f * pulse), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = cell * 0.44f
+                ),
+                radius = cell * 0.44f,
+                center = Offset(cx, cy)
+            )
+            drawCircle(Color(0xFFA9C3EB).copy(alpha = 0.85f), cell * 0.075f, Offset(cx - cell * 0.05f, cy))
+            drawCircle(Color(0xFF7591BC).copy(alpha = 0.80f), cell * 0.06f, Offset(cx + cell * 0.08f, cy + cell * 0.06f))
+        }
+        DecorType.ANCIENT_TILE -> {
+            drawRoundRect(
+                color = Color(0x33FFFFFF),
+                topLeft = Offset(left + cell * 0.10f, top + cell * 0.10f),
+                size = Size(cell * 0.80f, cell * 0.80f),
+                cornerRadius = CornerRadius(cell * 0.10f)
+            )
+            drawRoundRect(
+                color = Color(0x28000000),
+                topLeft = Offset(left + cell * 0.18f, top + cell * 0.18f),
+                size = Size(cell * 0.64f, cell * 0.64f),
+                cornerRadius = CornerRadius(cell * 0.06f)
+            )
         }
         DecorType.NONE -> Unit
     }
@@ -388,6 +566,186 @@ private fun DrawScope.drawObstacle(
                 cornerRadius = CornerRadius(cell * 0.10f)
             )
         }
+        ObstacleType.GIANT_MUSHROOM -> {
+            val scale = 0.88f + variant * 0.22f
+            val capColor = when {
+                variant < 0.33f -> Color(0xFFE663A8)
+                variant < 0.66f -> Color(0xFFBC6CD9)
+                else -> Color(0xFFF0788F)
+            }
+            val glow = 0.72f + 0.28f * sin(time * 2.1f + variant * 5f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(capColor.copy(alpha = 0.26f * glow), Color.Transparent),
+                    center = Offset(cx, cy - cell * 0.08f),
+                    radius = cell * 0.62f * scale
+                ),
+                radius = cell * 0.62f * scale,
+                center = Offset(cx, cy - cell * 0.08f)
+            )
+            // Stalk
+            drawRoundRect(
+                color = Color(0xFFF8EBF4),
+                topLeft = Offset(cx - cell * 0.11f * scale, cy - cell * 0.02f),
+                size = Size(cell * 0.22f * scale, cell * 0.34f * scale),
+                cornerRadius = CornerRadius(cell * 0.08f)
+            )
+            // Wide mushroom cap
+            drawRoundRect(
+                color = capColor,
+                topLeft = Offset(cx - cell * 0.38f * scale, cy - cell * 0.36f * scale),
+                size = Size(cell * 0.76f * scale, cell * 0.40f * scale),
+                cornerRadius = CornerRadius(cell * 0.24f * scale)
+            )
+            // Fairy cap spots
+            drawCircle(Color.White.copy(alpha = 0.85f), cell * 0.06f * scale, Offset(cx - cell * 0.16f * scale, cy - cell * 0.20f * scale))
+            drawCircle(Color.White.copy(alpha = 0.85f), cell * 0.05f * scale, Offset(cx + cell * 0.14f * scale, cy - cell * 0.15f * scale))
+            drawCircle(Color.White.copy(alpha = 0.80f), cell * 0.04f * scale, Offset(cx + cell * 0.02f, cy - cell * 0.26f * scale))
+        }
+        ObstacleType.HUGE_CRYSTAL -> {
+            val glow = 0.75f + 0.25f * sin(time * 2.5f + variant * 6f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF42E2D8).copy(alpha = 0.42f * glow), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = cell * 0.68f
+                ),
+                radius = cell * 0.68f,
+                center = Offset(cx, cy)
+            )
+            // Side shard
+            val leftShard = Path().apply {
+                moveTo(cx - cell * 0.24f, cy - cell * 0.22f)
+                lineTo(cx - cell * 0.06f, cy + cell * 0.02f)
+                lineTo(cx - cell * 0.14f, cy + cell * 0.30f)
+                lineTo(cx - cell * 0.34f, cy + cell * 0.18f)
+                close()
+            }
+            drawPath(leftShard, Color(0xFF28A4B8))
+
+            // Main center crystal spire
+            val spire = Path().apply {
+                moveTo(cx + cell * 0.02f, cy - cell * 0.42f)
+                lineTo(cx + cell * 0.30f, cy - cell * 0.05f)
+                lineTo(cx + cell * 0.20f, cy + cell * 0.34f)
+                lineTo(cx - cell * 0.18f, cy + cell * 0.34f)
+                lineTo(cx - cell * 0.24f, cy - cell * 0.08f)
+                close()
+            }
+            drawPath(spire, Color(0xFF4BE6DC))
+            drawCircle(Color(0xFFD6FFFC).copy(alpha = 0.80f), cell * 0.08f, Offset(cx - cell * 0.04f, cy - cell * 0.18f))
+        }
+        ObstacleType.CAVE_FORMATION -> {
+            drawRoundRect(
+                color = Color(0xFF394D63),
+                topLeft = Offset(cx - cell * 0.34f, cy - cell * 0.26f),
+                size = Size(cell * 0.68f, cell * 0.56f),
+                cornerRadius = CornerRadius(cell * 0.18f)
+            )
+            drawRoundRect(
+                color = Color(0xFF516E8A),
+                topLeft = Offset(cx - cell * 0.20f, cy - cell * 0.36f),
+                size = Size(cell * 0.38f, cell * 0.42f),
+                cornerRadius = CornerRadius(cell * 0.14f)
+            )
+            drawCircle(Color(0xFF70EFE6).copy(alpha = 0.72f), cell * 0.055f, Offset(cx + cell * 0.10f, cy + cell * 0.05f))
+        }
+        ObstacleType.AUTUMN_TREE -> {
+            val canopy = when {
+                variant < 0.35f -> Color(0xFFD9512C)
+                variant < 0.70f -> Color(0xFFE8862C)
+                else -> Color(0xFFF2B63D)
+            }
+            val highlight = if (variant < 0.35f) Color(0xFFF27B4B) else Color(0xFFFFD166)
+            drawRoundRect(
+                color = Color(0xFF7A5238),
+                topLeft = Offset(cx - cell * 0.08f, cy + cell * 0.05f),
+                size = Size(cell * 0.16f, cell * 0.26f),
+                cornerRadius = CornerRadius(cell * 0.04f)
+            )
+            drawRoundRect(
+                color = canopy,
+                topLeft = Offset(cx - cell * 0.34f, cy - cell * 0.38f),
+                size = Size(cell * 0.68f, cell * 0.60f),
+                cornerRadius = CornerRadius(cell * 0.24f)
+            )
+            drawCircle(highlight, cell * 0.15f, Offset(cx - cell * 0.10f, cy - cell * 0.16f))
+        }
+        ObstacleType.SWAMP_WILLOW -> {
+            drawRoundRect(
+                color = Color(0xFF474E2A),
+                topLeft = Offset(cx - cell * 0.09f, cy + cell * 0.04f),
+                size = Size(cell * 0.18f, cell * 0.28f),
+                cornerRadius = CornerRadius(cell * 0.05f)
+            )
+            drawRoundRect(
+                color = Color(0xFF4F7A36),
+                topLeft = Offset(cx - cell * 0.35f, cy - cell * 0.38f),
+                size = Size(cell * 0.70f, cell * 0.56f),
+                cornerRadius = CornerRadius(cell * 0.26f)
+            )
+            // Hanging willow vines
+            val vineColor = Color(0xFF7CB046).copy(alpha = 0.85f)
+            drawRoundRect(vineColor, Offset(cx - cell * 0.25f, cy - cell * 0.08f), Size(cell * 0.07f, cell * 0.28f), CornerRadius(cell * 0.03f))
+            drawRoundRect(vineColor, Offset(cx + cell * 0.18f, cy - cell * 0.06f), Size(cell * 0.07f, cell * 0.26f), CornerRadius(cell * 0.03f))
+        }
+        ObstacleType.LAVENDER_CYPRESS -> {
+            drawRoundRect(
+                color = Color(0xFF6B597A),
+                topLeft = Offset(cx - cell * 0.07f, cy + cell * 0.10f),
+                size = Size(cell * 0.14f, cell * 0.22f),
+                cornerRadius = CornerRadius(cell * 0.04f)
+            )
+            drawRoundRect(
+                color = Color(0xFF7B5EA6),
+                topLeft = Offset(cx - cell * 0.22f, cy - cell * 0.42f),
+                size = Size(cell * 0.44f, cell * 0.62f),
+                cornerRadius = CornerRadius(cell * 0.22f)
+            )
+            drawCircle(Color(0xFFA78BDB), cell * 0.12f, Offset(cx - cell * 0.04f, cy - cell * 0.20f))
+        }
+        ObstacleType.DEAD_TREE -> {
+            val bark = Color(0xFF4B4F5C)
+            drawRoundRect(
+                color = bark,
+                topLeft = Offset(cx - cell * 0.08f, cy - cell * 0.28f),
+                size = Size(cell * 0.16f, cell * 0.60f),
+                cornerRadius = CornerRadius(cell * 0.05f)
+            )
+            drawLine(
+                color = bark,
+                start = Offset(cx, cy - cell * 0.06f),
+                end = Offset(cx - cell * 0.26f, cy - cell * 0.30f),
+                strokeWidth = cell * 0.09f
+            )
+            drawLine(
+                color = bark,
+                start = Offset(cx, cy - cell * 0.12f),
+                end = Offset(cx + cell * 0.24f, cy - cell * 0.32f),
+                strokeWidth = cell * 0.08f
+            )
+            drawCircle(Color(0xFF7A8B9E).copy(alpha = 0.65f), cell * 0.05f, Offset(cx - cell * 0.26f, cy - cell * 0.30f))
+        }
+        ObstacleType.RUINED_STONE -> {
+            drawRoundRect(
+                color = Color(0xFF565E6E),
+                topLeft = Offset(cx - cell * 0.32f, cy - cell * 0.30f),
+                size = Size(cell * 0.64f, cell * 0.60f),
+                cornerRadius = CornerRadius(cell * 0.12f)
+            )
+            drawRoundRect(
+                color = Color(0xFF737E94),
+                topLeft = Offset(cx - cell * 0.24f, cy - cell * 0.22f),
+                size = Size(cell * 0.38f, cell * 0.24f),
+                cornerRadius = CornerRadius(cell * 0.08f)
+            )
+            drawLine(
+                color = Color(0xFF9AC0E8).copy(alpha = 0.7f),
+                start = Offset(cx - cell * 0.10f, cy - cell * 0.05f),
+                end = Offset(cx + cell * 0.14f, cy + cell * 0.16f),
+                strokeWidth = cell * 0.045f
+            )
+        }
         ObstacleType.NONE -> Unit
     }
 }
@@ -447,11 +805,11 @@ private fun DrawScope.drawApple(
     // Soft glow
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(mainColor.copy(alpha = if (apple.type.isRare) 0.45f else 0.26f), Color.Transparent),
+            colors = listOf(mainColor.copy(alpha = if (apple.type.isRare) 0.48f else 0.26f), Color.Transparent),
             center = Offset(cx, y),
-            radius = cell * 0.62f
+            radius = cell * 0.65f
         ),
-        radius = cell * 0.62f,
+        radius = cell * 0.65f,
         center = Offset(cx, y)
     )
 
@@ -478,9 +836,31 @@ private fun DrawScope.drawApple(
         center = Offset(cx - cell * 0.10f, y - cell * 0.10f)
     )
 
+    // Biome-exclusive subtle apple accents
+    when (apple.type) {
+        AppleType.MUSHROOM -> {
+            drawCircle(Color.White.copy(alpha = 0.85f), cell * 0.045f, Offset(cx + cell * 0.10f, y - cell * 0.08f))
+            drawCircle(Color.White.copy(alpha = 0.80f), cell * 0.035f, Offset(cx + cell * 0.04f, y + cell * 0.09f))
+        }
+        AppleType.CRYSTAL -> {
+            drawCircle(Color.White.copy(alpha = 0.92f), cell * 0.045f, Offset(cx + cell * 0.11f, y + cell * 0.08f))
+        }
+        AppleType.VOID -> {
+            drawCircle(Color(0xFFC7DCFF).copy(alpha = 0.72f), cell * 0.06f, Offset(cx, y))
+        }
+        else -> Unit
+    }
+
     // Minimalist leaf
+    val leafColor = when (apple.type) {
+        AppleType.FIRE -> Color(0xFFFFCA58)
+        AppleType.MUSHROOM -> Color(0xFFFFB8DE)
+        AppleType.CRYSTAL -> Color(0xFF9DF7F0)
+        AppleType.VOID -> Color(0xFFA7BFE0)
+        else -> Color(0xFF66BA7E)
+    }
     drawRoundRect(
-        color = Color(0xFF66BA7E),
+        color = leafColor,
         topLeft = Offset(cx + cell * 0.01f, y - cell * 0.36f),
         size = Size(cell * 0.16f, cell * 0.10f),
         cornerRadius = CornerRadius(cell * 0.05f)

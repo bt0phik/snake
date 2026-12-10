@@ -7,31 +7,40 @@ import com.example.model.GridPos
 import com.example.model.ObstacleType
 import com.example.model.SecretItem
 import com.example.model.packPos
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.round
+import kotlin.math.sin
 import kotlin.random.Random
 
 class WorldRepository(
-    seed: Long = 20261210L
+    seed: Long = FIXED_WORLD_SEED
 ) {
     private var generator = WorldGenerator(seed)
 
-    // LRU chunk cache keeping at most 72 nearby chunks in memory
-    private val chunkCache = object : LinkedHashMap<Long, WorldChunk>(80, 0.75f, true) {
+    // LRU chunk cache keeping up to 120 nearby chunks in memory so backtracking is instant
+    private val chunkCache = object : LinkedHashMap<Long, WorldChunk>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, WorldChunk>?): Boolean {
-            return size > 72
+            return size > 120
         }
     }
 
-    // Explored world cells stored at 2x2 granularity for memory-efficient minimap rendering
-    private val exploredCells = HashSet<Long>(4096)
+    // Explored world cells stored at 2x2 granularity for memory-efficient minimap fog-of-war
+    private val exploredCells = HashSet<Long>(8192)
+    // Exact trail cells (2x2 buckets) directly visited by the snake head
+    private val visitedTrailCells = HashSet<Long>(2048)
     private val discoveredSecretPositions = HashSet<Long>()
+    private val spawnedRewardGroves = HashSet<Long>()
     private val activeApples = LinkedHashMap<Long, AppleItem>()
 
-    fun resetForNewRun(seed: Long) {
+    fun resetForNewRun(seed: Long = FIXED_WORLD_SEED) {
         generator = WorldGenerator(seed)
         chunkCache.clear()
         exploredCells.clear()
+        visitedTrailCells.clear()
         discoveredSecretPositions.clear()
+        spawnedRewardGroves.clear()
         activeApples.clear()
     }
 
@@ -57,13 +66,42 @@ class WorldRepository(
         val ccy = Math.floorDiv(centerGy, CHUNK_SIZE)
         for (dy in -chunkRadius..chunkRadius) {
             for (dx in -chunkRadius..chunkRadius) {
-                getChunk(ccx + dx, ccy + dy)
+                val chunk = getChunk(ccx + dx, ccy + dy)
+                if (chunk.isRewardGrove && chunk.secret != null) {
+                    val groveKey = packPos(ccx + dx, ccy + dy)
+                    if (spawnedRewardGroves.add(groveKey)) {
+                        spawnGroveRewardApples(chunk.secret.pos, chunk.tiles[0].dominantBiome)
+                    }
+                }
             }
         }
     }
 
-    fun markExploredAround(gx: Int, gy: Int, radiusTiles: Int = 7) {
-        if (exploredCells.size > 30_000) return
+    private fun spawnGroveRewardApples(center: GridPos, biome: BiomeType) {
+        val offsets = listOf(GridPos(-1, 0), GridPos(1, 0), GridPos(0, -1), GridPos(0, 1))
+        var placed = 0
+        for (off in offsets) {
+            if (placed >= 2) break
+            val ax = center.x + off.x
+            val ay = center.y + off.y
+            val key = packPos(ax, ay)
+            if (key !in activeApples && !isObstacleAt(ax, ay)) {
+                val rareApple = generator.pickAppleTypeForBiome(biome, 0.55f + placed * 0.25f)
+                activeApples[key] = AppleItem(
+                    pos = GridPos(ax, ay),
+                    type = rareApple,
+                    phaseOffset = placed * 1.4f
+                )
+                placed++
+            }
+        }
+    }
+
+    fun markExploredAround(gx: Int, gy: Int, radiusTiles: Int = 9) {
+        if (visitedTrailCells.size < 16_000) {
+            visitedTrailCells.add(packPos(Math.floorDiv(gx, 2), Math.floorDiv(gy, 2)))
+        }
+        if (exploredCells.size > 60_000) return
         val rSq = radiusTiles * radiusTiles
         for (dy in -radiusTiles..radiusTiles) {
             for (dx in -radiusTiles..radiusTiles) {
@@ -80,6 +118,12 @@ class WorldRepository(
         val ex = Math.floorDiv(gx, 2)
         val ey = Math.floorDiv(gy, 2)
         return packPos(ex, ey) in exploredCells
+    }
+
+    fun isVisitedTrail(gx: Int, gy: Int): Boolean {
+        val ex = Math.floorDiv(gx, 2)
+        val ey = Math.floorDiv(gy, 2)
+        return packPos(ex, ey) in visitedTrailCells
     }
 
     fun exploredCount(): Int = exploredCells.size
@@ -112,8 +156,8 @@ class WorldRepository(
                 val secret = getChunk(cx, cy).secret ?: continue
                 val key = packPos(secret.pos.x, secret.pos.y)
                 if (key !in discoveredSecretPositions) {
-                    val dx = kotlin.math.abs(secret.pos.x - head.x)
-                    val dy = kotlin.math.abs(secret.pos.y - head.y)
+                    val dx = abs(secret.pos.x - head.x)
+                    val dy = abs(secret.pos.y - head.y)
                     if (dx <= 1 && dy <= 1) {
                         discoveredSecretPositions.add(key)
                         return secret.copy(discovered = true)
@@ -134,43 +178,40 @@ class WorldRepository(
         head: GridPos,
         snakeBodySet: Set<Long>,
         random: Random,
-        targetCount: Int = 22
+        targetCount: Int = 24
     ) {
-        // Despawn apples that are too far from the snake
         val iterator = activeApples.entries.iterator()
         var nearbyCount = 0
         while (iterator.hasNext()) {
             val entry = iterator.next()
             val pos = entry.value.pos
             val dist = hypot((pos.x - head.x).toFloat(), (pos.y - head.y).toFloat())
-            if (dist > 36f) {
+            if (dist > 42f) {
                 iterator.remove()
-            } else if (dist <= 12f) {
+            } else if (dist <= 13f) {
                 nearbyCount++
             }
         }
 
-        // Guarantee a couple of close apples right away for immediate reward
         var attempts = 0
         while (nearbyCount < 3 && attempts < 40) {
             attempts++
             val angle = random.nextFloat() * 6.283185f
             val r = 4f + random.nextFloat() * 7f
-            val ax = head.x + kotlin.math.round(kotlin.math.cos(angle) * r).toInt()
-            val ay = head.y + kotlin.math.round(kotlin.math.sin(angle) * r).toInt()
+            val ax = head.x + round(cos(angle) * r).toInt()
+            val ay = head.y + round(sin(angle) * r).toInt()
             if (tryPlaceApple(ax, ay, snakeBodySet, random, forceStarterVariety = activeApples.isEmpty())) {
                 nearbyCount++
             }
         }
 
-        // Fill remaining apples in wider exploration ring (8..26 tiles)
         attempts = 0
         while (activeApples.size < targetCount && attempts < 80) {
             attempts++
             val angle = random.nextFloat() * 6.283185f
-            val r = 7f + random.nextFloat() * 19f
-            val ax = head.x + kotlin.math.round(kotlin.math.cos(angle) * r).toInt()
-            val ay = head.y + kotlin.math.round(kotlin.math.sin(angle) * r).toInt()
+            val r = 7f + random.nextFloat() * 20f
+            val ax = head.x + round(cos(angle) * r).toInt()
+            val ay = head.y + round(sin(angle) * r).toInt()
             tryPlaceApple(ax, ay, snakeBodySet, random, forceStarterVariety = false)
         }
     }
@@ -190,7 +231,7 @@ class WorldRepository(
         val appleType = if (forceStarterVariety) {
             AppleType.RED
         } else {
-            generator.pickAppleTypeForBiome(tile.dominantBiome, random.nextFloat())
+            generator.pickAppleTypeForBiome(tile.tileBiome, random.nextFloat())
         }
         activeApples[key] = AppleItem(
             pos = GridPos(gx, gy),

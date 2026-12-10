@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.model.AppleType
 import com.example.model.AudioSettings
 import com.example.model.BiomeType
@@ -31,6 +33,7 @@ data class PlayerProgressEntity(
     val purpleApples: Int = 0,
     val blueApples: Int = 0,
     val rainbowApples: Int = 0,
+    val extraApplesCsv: String = "",
     val discoveredSecretsCsv: String = "",
     val completedQuestsCsv: String = "",
     val musicEnabled: Boolean = true,
@@ -46,6 +49,16 @@ data class PlayerProgressEntity(
             if (purpleApples > 0) put(AppleType.PURPLE.id, purpleApples)
             if (blueApples > 0) put(AppleType.BLUE.id, blueApples)
             if (rainbowApples > 0) put(AppleType.RAINBOW.id, rainbowApples)
+            extraApplesCsv.split(',').forEach { pair ->
+                val parts = pair.split(':')
+                if (parts.size == 2) {
+                    val key = parts[0].trim()
+                    val value = parts[1].trim().toIntOrNull() ?: 0
+                    if (key.isNotEmpty() && value > 0) {
+                        put(key, value)
+                    }
+                }
+            }
         }
         val biomes = unlockedBiomesCsv
             .split(',')
@@ -96,7 +109,7 @@ interface ProgressDao {
     suspend fun upsertProgress(entity: PlayerProgressEntity)
 }
 
-@Database(entities = [PlayerProgressEntity::class], version = 1, exportSchema = false)
+@Database(entities = [PlayerProgressEntity::class], version = 2, exportSchema = false)
 abstract class SnakeDatabase : RoomDatabase() {
     abstract fun progressDao(): ProgressDao
 
@@ -104,13 +117,22 @@ abstract class SnakeDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: SnakeDatabase? = null
 
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE player_progress ADD COLUMN extraApplesCsv TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): SnakeDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     SnakeDatabase::class.java,
                     "snake_world.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

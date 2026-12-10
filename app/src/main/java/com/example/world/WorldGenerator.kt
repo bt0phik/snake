@@ -9,117 +9,202 @@ import com.example.model.GridPos
 import com.example.model.ObstacleType
 import com.example.model.SecretItem
 import com.example.model.SecretType
-import kotlin.math.cos
-import kotlin.math.exp
+import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.sin
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 const val CHUNK_SIZE = 16
+const val FIXED_WORLD_SEED = 20261210L
 
 data class TileData(
     val gx: Int,
     val gy: Int,
     val dominantBiome: BiomeType,
-    val blendedLightArgb: Int,
-    val blendedDarkArgb: Int,
+    val tileBiome: BiomeType,
+    val lightArgb: Int,
+    val darkArgb: Int,
     val obstacle: ObstacleType,
     val decor: DecorType,
     val decorVariant: Float
 ) {
-    fun tileArgb(): Int = if (((gx + gy) and 1) == 0) blendedLightArgb else blendedDarkArgb
+    fun tileArgb(): Int = if (((gx + gy) and 1) == 0) lightArgb else darkArgb
 }
 
 class WorldChunk(
     val cx: Int,
     val cy: Int,
     val tiles: Array<TileData>,
-    val secret: SecretItem?
+    val secret: SecretItem?,
+    val isRewardGrove: Boolean
 ) {
     fun tileAt(localX: Int, localY: Int): TileData = tiles[localY * CHUNK_SIZE + localX]
 }
 
-class WorldGenerator(private val seed: Long = 20261210L) {
+class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
 
-    private val biomes = BiomeType.entries
+    private companion object {
+        // Medium-large region scale (~76 tiles across) so each biome feels substantial yet reachable
+        const val REGION_SIZE = 76f
+        // ~14-tile transition band across borders where scattered cells from the next biome appear
+        const val TRANSITION_MARGIN = 14f
+    }
 
-    fun evaluateBiomeAndColors(gx: Int, gy: Int): Triple<BiomeType, Int, Int> {
-        val dist = hypot(gx.toFloat(), gy.toFloat())
+    private val allBiomes = BiomeType.entries
+    private val ringBiomes: List<BiomeType> = buildList {
+        val nonStarter = allBiomes.filter { it != BiomeType.GREEN_PLAINS }.toMutableList()
+        // Deterministic shuffle using seed so all 11 biomes are guaranteed in rings 1 & 2 around spawn
+        for (i in nonStarter.lastIndex downTo 1) {
+            val j = (abs(WorldNoise.hash2D(i, 77, seed + 1337L)) % (i + 1)).toInt()
+            val tmp = nonStarter[i]
+            nonStarter[i] = nonStarter[j]
+            nonStarter[j] = tmp
+        }
+        addAll(nonStarter)
+    }
 
-        // Domain warping for organic curvy biome borders
-        val warpX = (WorldNoise.fbm(gx * 0.028f, gy * 0.028f, seed + 101L, 2) - 0.5f) * 20f
-        val warpY = (WorldNoise.fbm(gx * 0.028f, gy * 0.028f, seed + 211L, 2) - 0.5f) * 20f
+    private fun biomeForCell(cellX: Int, cellY: Int): BiomeType {
+        if (cellX == 0 && cellY == 0) return BiomeType.GREEN_PLAINS
+        val ring = max(abs(cellX), abs(cellY))
+        if (ring == 1) {
+            // 8 cells immediately around spawn -> first 8 distinct non-starter biomes
+            val ringIdx = ringIndex1(cellX, cellY)
+            return ringBiomes[ringIdx % ringBiomes.size]
+        }
+        if (ring == 2) {
+            // Ensure the remaining 3 biomes appear in ring 2 before repeating
+            val ringIdx = ringIndex2(cellX, cellY)
+            return if (ringIdx < 3) {
+                ringBiomes[(8 + ringIdx) % ringBiomes.size]
+            } else {
+                val h = abs(WorldNoise.hash2D(cellX, cellY, seed + 701L))
+                allBiomes[(h % allBiomes.size).toInt()]
+            }
+        }
+        val h = abs(WorldNoise.hash2D(cellX, cellY, seed + 701L))
+        return allBiomes[(h % allBiomes.size).toInt()]
+    }
+
+    private fun ringIndex1(cx: Int, cy: Int): Int = when {
+        cx == 1 && cy == 0 -> 0
+        cx == 1 && cy == 1 -> 1
+        cx == 0 && cy == 1 -> 2
+        cx == -1 && cy == 1 -> 3
+        cx == -1 && cy == 0 -> 4
+        cx == -1 && cy == -1 -> 5
+        cx == 0 && cy == -1 -> 6
+        else -> 7
+    }
+
+    private fun ringIndex2(cx: Int, cy: Int): Int {
+        // Place the 3 remaining biomes in prominent cardinal/diagonal spots in ring 2
+        return when {
+            cx == 2 && cy == 0 -> 0
+            cx == 0 && cy == 2 -> 1
+            cx == -2 && cy == 0 -> 2
+            else -> (abs(cx * 5 + cy * 3) % 8) + 3
+        }
+    }
+
+    private fun sitePosition(cellX: Int, cellY: Int): Pair<Float, Float> {
+        if (cellX == 0 && cellY == 0) return 0f to 0f
+        val jx = (WorldNoise.hashFloat01(cellX, cellY, seed + 311L) - 0.5f) * (REGION_SIZE * 0.46f)
+        val jy = (WorldNoise.hashFloat01(cellX, cellY, seed + 419L) - 0.5f) * (REGION_SIZE * 0.46f)
+        return (cellX * REGION_SIZE + jx) to (cellY * REGION_SIZE + jy)
+    }
+
+    data class BiomeEval(
+        val dominantBiome: BiomeType,
+        val tileBiome: BiomeType,
+        val lightArgb: Int,
+        val darkArgb: Int
+    )
+
+    fun evaluateBiomeAndColors(gx: Int, gy: Int): BiomeEval {
+        // Low-frequency domain warp for natural winding borders
+        val warpX = (WorldNoise.fbm(gx * 0.012f, gy * 0.012f, seed + 101L, 2) - 0.5f) * 20f
+        val warpY = (WorldNoise.fbm(gx * 0.012f, gy * 0.012f, seed + 211L, 2) - 0.5f) * 20f
         val wx = gx + warpX
         val wy = gy + warpY
 
-        val rawTemp = WorldNoise.fbm(wx * 0.021f, wy * 0.021f, seed + 307L, 3)
-        val rawAura = WorldNoise.fbm(wx * 0.021f + 47.3f, wy * 0.021f - 29.1f, seed + 503L, 3)
+        val baseCx = (wx / REGION_SIZE).roundToInt()
+        val baseCy = (wy / REGION_SIZE).roundToInt()
 
-        val temp = ((rawTemp - 0.5f) * 1.55f + 0.5f + 0.22f * sin(wx * 0.027f)).coerceIn(0f, 1f)
-        val aura = ((rawAura - 0.5f) * 1.55f + 0.5f + 0.22f * cos(wy * 0.027f)).coerceIn(0f, 1f)
+        var bestDist = Float.MAX_VALUE
+        var secondDist = Float.MAX_VALUE
+        var bestBiome = BiomeType.GREEN_PLAINS
+        var secondBiome = BiomeType.GREEN_PLAINS
 
-        val weights = FloatArray(biomes.size)
-        var weightSum = 0f
-        val sharpness = 14.5f
-
-        for (i in biomes.indices) {
-            val b = biomes[i]
-            val dt = temp - b.climateTemp
-            val da = aura - b.climateAura
-            var w = exp(-(dt * dt + da * da) * sharpness)
-
-            // Starter meadow guarantee around (0,0) with smooth transition from r=8..17
-            if (b == BiomeType.GREEN_PLAINS && dist < 17f) {
-                val t = ((17f - dist) / 9f).coerceIn(0f, 1f)
-                val smoothStarter = t * t * (3f - 2f * t)
-                w += smoothStarter * 12f
+        for (dy in -1..1) {
+            for (dx in -1..1) {
+                val cx = baseCx + dx
+                val cy = baseCy + dy
+                val (sx, sy) = sitePosition(cx, cy)
+                val dist = hypot(wx - sx, wy - sy)
+                val b = biomeForCell(cx, cy)
+                if (dist < bestDist) {
+                    secondDist = bestDist
+                    secondBiome = bestBiome
+                    bestDist = dist
+                    bestBiome = b
+                } else if (dist < secondDist) {
+                    secondDist = dist
+                    secondBiome = b
+                }
             }
-            weights[i] = w
-            weightSum += w
         }
 
-        var maxWeight = -1f
-        var dominant = BiomeType.GREEN_PLAINS
-        var lr = 0f
-        var lg = 0f
-        var lb = 0f
-        var dr = 0f
-        var dg = 0f
-        var db = 0f
-
-        for (i in biomes.indices) {
-            val nw = weights[i] / weightSum
-            val b = biomes[i]
-            if (nw > maxWeight) {
-                maxWeight = nw
-                dominant = b
-            }
-            lr += b.lightTile.red * nw
-            lg += b.lightTile.green * nw
-            lb += b.lightTile.blue * nw
-
-            dr += b.darkTile.red * nw
-            dg += b.darkTile.green * nw
-            db += b.darkTile.blue * nw
+        val edgeMargin = secondDist - bestDist
+        if (bestBiome == secondBiome || edgeMargin >= TRANSITION_MARGIN) {
+            // Pure biome interior: 100% stable two-color checkerboard
+            return BiomeEval(
+                dominantBiome = bestBiome,
+                tileBiome = bestBiome,
+                lightArgb = bestBiome.lightTile.toArgb(),
+                darkArgb = bestBiome.darkTile.toArgb()
+            )
         }
 
-        val lightArgb = Color(lr.coerceIn(0f, 1f), lg.coerceIn(0f, 1f), lb.coerceIn(0f, 1f), 1f).toArgb()
-        val darkArgb = Color(dr.coerceIn(0f, 1f), dg.coerceIn(0f, 1f), db.coerceIn(0f, 1f), 1f).toArgb()
-        return Triple(dominant, lightArgb, darkArgb)
+        // Border transition zone: gradual scattered tiles + gentle seam softening
+        val t = (edgeMargin / TRANSITION_MARGIN).coerceIn(0f, 1f)
+        val smoothT = t * t * (3f - 2f * t)
+        val keepProb = 0.5f + 0.5f * smoothT
+
+        val patchNoise = WorldNoise.valueNoise(gx * 0.34f, gy * 0.34f, seed + 811L)
+        val cellNoise = WorldNoise.hashFloat01(gx, gy, seed + 823L)
+        val scatterRoll = patchNoise * 0.38f + cellNoise * 0.62f
+
+        val tileBiome = if (scatterRoll <= keepProb) bestBiome else secondBiome
+        val oppositeBiome = if (tileBiome == bestBiome) secondBiome else bestBiome
+
+        // Subtle color softening ONLY right at the seam (t < 0.36f) while keeping crisp checkerboard
+        val seamTint = if (t < 0.36f) (1f - t / 0.36f) * 0.22f else 0f
+        val lightColor = lerpColor(tileBiome.lightTile, oppositeBiome.lightTile, seamTint)
+        val darkColor = lerpColor(tileBiome.darkTile, oppositeBiome.darkTile, seamTint)
+
+        return BiomeEval(
+            dominantBiome = bestBiome,
+            tileBiome = tileBiome,
+            lightArgb = lightColor.toArgb(),
+            darkArgb = darkColor.toArgb()
+        )
     }
 
     fun generateChunk(cx: Int, cy: Int): WorldChunk {
         val baseX = cx * CHUNK_SIZE
         val baseY = cy * CHUNK_SIZE
 
-        // Decide if this chunk hosts a world secret (never in starter chunk 0,0)
+        // Decide if this chunk hosts a unique biome secret / rare landmark grove (never in starter chunk 0,0)
         var secretPos: GridPos? = null
         var secretTypeCandidate: SecretType? = null
+        var isRewardGrove = false
         if (cx != 0 || cy != 0) {
             val secretRoll = WorldNoise.hashFloat01(cx, cy, seed + 9001L)
-            if (secretRoll < 0.22f) {
-                val sx = baseX + 4 + (WorldNoise.hashFloat01(cx, cy, seed + 9011L) * 8f).toInt().coerceIn(0, 7)
-                val sy = baseY + 4 + (WorldNoise.hashFloat01(cx, cy, seed + 9023L) * 8f).toInt().coerceIn(0, 7)
+            if (secretRoll < 0.24f) {
+                val sx = baseX + 4 + (WorldNoise.hashFloat01(cx, cy, seed + 9011L) * 7f).toInt().coerceIn(0, 7)
+                val sy = baseY + 4 + (WorldNoise.hashFloat01(cx, cy, seed + 9023L) * 7f).toInt().coerceIn(0, 7)
                 secretPos = GridPos(sx, sy)
+                isRewardGrove = WorldNoise.hashFloat01(cx, cy, seed + 9049L) < 0.45f
             }
         }
 
@@ -129,37 +214,51 @@ class WorldGenerator(private val seed: Long = 20261210L) {
             val gx = baseX + lx
             val gy = baseY + ly
 
-            val (biome, lightArgb, darkArgb) = evaluateBiomeAndColors(gx, gy)
+            val eval = evaluateBiomeAndColors(gx, gy)
             val distFromSpawn = hypot(gx.toFloat(), gy.toFloat())
-            val isSecretSpot = secretPos?.let { it.x == gx && it.y == gy } == true
+
+            val dxSecret = if (secretPos != null) abs(gx - secretPos.x) else 999
+            val dySecret = if (secretPos != null) abs(gy - secretPos.y) else 999
+            val isSecretSpot = dxSecret == 0 && dySecret == 0
+            val inSecretGrove = secretPos != null && dxSecret <= 2 && dySecret <= 2
 
             if (isSecretSpot) {
-                secretTypeCandidate = secretForBiome(biome)
+                secretTypeCandidate = secretForBiome(eval.dominantBiome)
             }
 
             val rObs = WorldNoise.hashFloat01(gx, gy, seed + 4001L)
             val rDecor = WorldNoise.hashFloat01(gx, gy, seed + 5003L)
             val rVar = WorldNoise.hashFloat01(gx, gy, seed + 6007L)
 
-            // Keep 3-tile spacing grid softly clean & spawn area obstacle-free
-            val obstacle = if (distFromSpawn < 6.5f || isSecretSpot || ((gx and 1) == 0 && (gy and 1) == 0)) {
-                ObstacleType.NONE
-            } else {
-                generateObstacle(biome, rObs, rVar)
+            val obstacle = when {
+                distFromSpawn < 7f || isSecretSpot -> ObstacleType.NONE
+                inSecretGrove -> {
+                    // Symmetrical miniature ruin pillars/structures on the 4 corners of the landmark clearing
+                    if (dxSecret == 2 && dySecret == 2) {
+                        groveCornerObstacle(eval.dominantBiome)
+                    } else {
+                        ObstacleType.NONE
+                    }
+                }
+                // Keep alternating even lattice free of obstacles so paths never dead-end
+                ((gx and 1) == 0 && (gy and 1) == 0) -> ObstacleType.NONE
+                else -> generateObstacle(eval.tileBiome, rObs, rVar)
             }
 
-            val decor = if (obstacle == ObstacleType.NONE && !isSecretSpot) {
-                generateDecor(biome, gx, gy, rDecor)
-            } else {
-                DecorType.NONE
+            val decor = when {
+                isSecretSpot -> DecorType.ANCIENT_TILE
+                inSecretGrove && obstacle == ObstacleType.NONE && (dxSecret + dySecret) <= 2 -> DecorType.ANCIENT_TILE
+                obstacle == ObstacleType.NONE -> generateDecor(eval.tileBiome, gx, gy, rDecor)
+                else -> DecorType.NONE
             }
 
             TileData(
                 gx = gx,
                 gy = gy,
-                dominantBiome = biome,
-                blendedLightArgb = lightArgb,
-                blendedDarkArgb = darkArgb,
+                dominantBiome = eval.dominantBiome,
+                tileBiome = eval.tileBiome,
+                lightArgb = eval.lightArgb,
+                darkArgb = eval.darkArgb,
                 obstacle = obstacle,
                 decor = decor,
                 decorVariant = rVar
@@ -167,27 +266,62 @@ class WorldGenerator(private val seed: Long = 20261210L) {
         }
 
         val secret = if (secretPos != null && secretTypeCandidate != null) {
-            SecretItem(pos = secretPos, type = secretTypeCandidate!!, discovered = false)
+            SecretItem(pos = secretPos, type = secretTypeCandidate, discovered = false)
         } else {
             null
         }
 
-        return WorldChunk(cx = cx, cy = cy, tiles = tiles, secret = secret)
+        return WorldChunk(
+            cx = cx,
+            cy = cy,
+            tiles = tiles,
+            secret = secret,
+            isRewardGrove = isRewardGrove
+        )
+    }
+
+    private fun groveCornerObstacle(biome: BiomeType): ObstacleType = when (biome) {
+        BiomeType.GREEN_PLAINS -> ObstacleType.PLAIN_TREE
+        BiomeType.DESERT -> ObstacleType.DESERT_ROCK
+        BiomeType.ENCHANTED_FOREST -> ObstacleType.ENCHANTED_TREE
+        BiomeType.ICE_LANDS -> ObstacleType.ICE_CRYSTAL
+        BiomeType.FIRE_LANDS -> ObstacleType.VOLCANIC_ROCK
+        BiomeType.SKY_ISLANDS -> ObstacleType.SKY_PILLAR
+        BiomeType.MUSHROOM_WASTES -> ObstacleType.GIANT_MUSHROOM
+        BiomeType.CRYSTAL_CAVES -> ObstacleType.HUGE_CRYSTAL
+        BiomeType.AUTUMN_FOREST -> ObstacleType.AUTUMN_TREE
+        BiomeType.TOXIC_SWAMPS -> ObstacleType.SWAMP_WILLOW
+        BiomeType.LAVENDER_FIELDS -> ObstacleType.LAVENDER_CYPRESS
+        BiomeType.DARK_WASTES -> ObstacleType.RUINED_STONE
     }
 
     private fun generateObstacle(biome: BiomeType, rObs: Float, rVar: Float): ObstacleType {
-        // Keep obstacle density around ~3-4.5% so open world exploration feels fluid and fair
+        // Balanced ~3.2%-4.5% obstacle density for clean open-world exploration
         return when (biome) {
-            BiomeType.GREEN_PLAINS -> if (rObs < 0.032f) ObstacleType.PLAIN_TREE else ObstacleType.NONE
+            BiomeType.GREEN_PLAINS -> if (rObs < 0.030f) ObstacleType.PLAIN_TREE else ObstacleType.NONE
             BiomeType.DESERT -> when {
                 rObs < 0.022f -> ObstacleType.CACTUS
                 rObs < 0.036f -> ObstacleType.DESERT_ROCK
                 else -> ObstacleType.NONE
             }
-            BiomeType.ENCHANTED_FOREST -> if (rObs < 0.042f) ObstacleType.ENCHANTED_TREE else ObstacleType.NONE
-            BiomeType.ICE_LANDS -> if (rObs < 0.038f) ObstacleType.ICE_CRYSTAL else ObstacleType.NONE
-            BiomeType.FIRE_LANDS -> if (rObs < 0.040f) ObstacleType.VOLCANIC_ROCK else ObstacleType.NONE
-            BiomeType.SKY_ISLANDS -> if (rObs < 0.028f && rVar > 0.3f) ObstacleType.SKY_PILLAR else ObstacleType.NONE
+            BiomeType.ENCHANTED_FOREST -> if (rObs < 0.040f) ObstacleType.ENCHANTED_TREE else ObstacleType.NONE
+            BiomeType.ICE_LANDS -> if (rObs < 0.036f) ObstacleType.ICE_CRYSTAL else ObstacleType.NONE
+            BiomeType.FIRE_LANDS -> if (rObs < 0.038f) ObstacleType.VOLCANIC_ROCK else ObstacleType.NONE
+            BiomeType.SKY_ISLANDS -> if (rObs < 0.028f && rVar > 0.25f) ObstacleType.SKY_PILLAR else ObstacleType.NONE
+            BiomeType.MUSHROOM_WASTES -> if (rObs < 0.042f) ObstacleType.GIANT_MUSHROOM else ObstacleType.NONE
+            BiomeType.CRYSTAL_CAVES -> when {
+                rObs < 0.028f -> ObstacleType.HUGE_CRYSTAL
+                rObs < 0.042f -> ObstacleType.CAVE_FORMATION
+                else -> ObstacleType.NONE
+            }
+            BiomeType.AUTUMN_FOREST -> if (rObs < 0.038f) ObstacleType.AUTUMN_TREE else ObstacleType.NONE
+            BiomeType.TOXIC_SWAMPS -> if (rObs < 0.034f) ObstacleType.SWAMP_WILLOW else ObstacleType.NONE
+            BiomeType.LAVENDER_FIELDS -> if (rObs < 0.024f) ObstacleType.LAVENDER_CYPRESS else ObstacleType.NONE
+            BiomeType.DARK_WASTES -> when {
+                rObs < 0.024f -> ObstacleType.DEAD_TREE
+                rObs < 0.042f -> ObstacleType.RUINED_STONE
+                else -> ObstacleType.NONE
+            }
         }
     }
 
@@ -200,7 +334,7 @@ class WorldGenerator(private val seed: Long = 20261210L) {
                 else -> DecorType.NONE
             }
             BiomeType.DESERT -> when {
-                patchNoise > 0.66f -> DecorType.SAND_PATCH
+                patchNoise > 0.65f -> DecorType.SAND_PATCH
                 else -> DecorType.NONE
             }
             BiomeType.ENCHANTED_FOREST -> when {
@@ -213,11 +347,38 @@ class WorldGenerator(private val seed: Long = 20261210L) {
                 else -> DecorType.NONE
             }
             BiomeType.FIRE_LANDS -> when {
-                patchNoise > 0.64f -> DecorType.EMBER_PATCH
+                patchNoise > 0.63f -> DecorType.EMBER_PATCH
                 else -> DecorType.NONE
             }
             BiomeType.SKY_ISLANDS -> when {
-                patchNoise > 0.58f -> DecorType.CLOUD_PATCH
+                patchNoise > 0.57f -> DecorType.CLOUD_PATCH
+                else -> DecorType.NONE
+            }
+            BiomeType.MUSHROOM_WASTES -> when {
+                rDecor < 0.12f -> DecorType.GLOW_MUSHROOM
+                else -> DecorType.NONE
+            }
+            BiomeType.CRYSTAL_CAVES -> when {
+                rDecor < 0.11f -> DecorType.GLOW_MINERAL
+                else -> DecorType.NONE
+            }
+            BiomeType.AUTUMN_FOREST -> when {
+                rDecor < 0.045f -> DecorType.SMALL_MUSHROOM
+                rDecor < 0.16f -> DecorType.FALLEN_LEAVES
+                else -> DecorType.NONE
+            }
+            BiomeType.TOXIC_SWAMPS -> when {
+                patchNoise > 0.66f -> DecorType.SWAMP_PUDDLE
+                rDecor < 0.085f -> DecorType.TOXIC_GLOW_PLANT
+                else -> DecorType.NONE
+            }
+            BiomeType.LAVENDER_FIELDS -> when {
+                patchNoise > 0.50f -> DecorType.LAVENDER_PATCH
+                rDecor < 0.09f -> DecorType.LAVENDER_FLOWER
+                else -> DecorType.NONE
+            }
+            BiomeType.DARK_WASTES -> when {
+                rDecor < 0.055f -> DecorType.DARK_GLOW_PLANT
                 else -> DecorType.NONE
             }
         }
@@ -230,52 +391,110 @@ class WorldGenerator(private val seed: Long = 20261210L) {
         BiomeType.ICE_LANDS -> SecretType.CRYSTAL_HEART
         BiomeType.FIRE_LANDS -> SecretType.RUNE_ALTAR
         BiomeType.SKY_ISLANDS -> SecretType.SKY_BEACON
+        BiomeType.MUSHROOM_WASTES -> SecretType.SPORE_SHRINE
+        BiomeType.CRYSTAL_CAVES -> SecretType.PRISM_GEODE
+        BiomeType.AUTUMN_FOREST -> SecretType.AMBER_ARCH
+        BiomeType.TOXIC_SWAMPS -> SecretType.SUNKEN_TOTEM
+        BiomeType.LAVENDER_FIELDS -> SecretType.LAVENDER_GAZEBO
+        BiomeType.DARK_WASTES -> SecretType.VOID_MONOLITH
     }
 
     fun pickAppleTypeForBiome(biome: BiomeType, roll: Float): AppleType {
         return when (biome) {
             BiomeType.GREEN_PLAINS -> when {
                 roll < 0.72f -> AppleType.RED
-                roll < 0.84f -> AppleType.GOLDEN
-                roll < 0.91f -> AppleType.PURPLE
+                roll < 0.85f -> AppleType.GOLDEN
+                roll < 0.92f -> AppleType.PURPLE
                 roll < 0.97f -> AppleType.BLUE
                 else -> AppleType.RAINBOW
             }
             BiomeType.DESERT -> when {
-                roll < 0.45f -> AppleType.RED
+                roll < 0.42f -> AppleType.RED
                 roll < 0.80f -> AppleType.GOLDEN
-                roll < 0.88f -> AppleType.PURPLE
+                roll < 0.89f -> AppleType.FIRE
                 roll < 0.95f -> AppleType.BLUE
                 else -> AppleType.RAINBOW
             }
             BiomeType.ENCHANTED_FOREST -> when {
-                roll < 0.40f -> AppleType.RED
-                roll < 0.77f -> AppleType.PURPLE
-                roll < 0.87f -> AppleType.GOLDEN
-                roll < 0.94f -> AppleType.BLUE
+                roll < 0.36f -> AppleType.RED
+                roll < 0.78f -> AppleType.PURPLE
+                roll < 0.88f -> AppleType.MUSHROOM
+                roll < 0.95f -> AppleType.GOLDEN
                 else -> AppleType.RAINBOW
             }
             BiomeType.ICE_LANDS -> when {
-                roll < 0.42f -> AppleType.RED
+                roll < 0.38f -> AppleType.RED
                 roll < 0.78f -> AppleType.BLUE
+                roll < 0.89f -> AppleType.CRYSTAL
+                roll < 0.95f -> AppleType.GOLDEN
+                else -> AppleType.RAINBOW
+            }
+            BiomeType.FIRE_LANDS -> when {
+                roll < 0.30f -> AppleType.RED
+                roll < 0.72f -> AppleType.FIRE
                 roll < 0.88f -> AppleType.GOLDEN
                 roll < 0.94f -> AppleType.PURPLE
                 else -> AppleType.RAINBOW
             }
-            BiomeType.FIRE_LANDS -> when {
-                roll < 0.34f -> AppleType.RED
-                roll < 0.66f -> AppleType.GOLDEN
-                roll < 0.86f -> AppleType.PURPLE
-                roll < 0.92f -> AppleType.BLUE
-                else -> AppleType.RAINBOW
-            }
             BiomeType.SKY_ISLANDS -> when {
                 roll < 0.22f -> AppleType.RED
-                roll < 0.48f -> AppleType.GOLDEN
-                roll < 0.68f -> AppleType.BLUE
-                roll < 0.84f -> AppleType.PURPLE
+                roll < 0.46f -> AppleType.GOLDEN
+                roll < 0.66f -> AppleType.BLUE
+                roll < 0.80f -> AppleType.CRYSTAL
+                else -> AppleType.RAINBOW
+            }
+            BiomeType.MUSHROOM_WASTES -> when {
+                roll < 0.32f -> AppleType.RED
+                roll < 0.74f -> AppleType.MUSHROOM
+                roll < 0.88f -> AppleType.PURPLE
+                roll < 0.95f -> AppleType.GOLDEN
+                else -> AppleType.RAINBOW
+            }
+            BiomeType.CRYSTAL_CAVES -> when {
+                roll < 0.30f -> AppleType.RED
+                roll < 0.72f -> AppleType.CRYSTAL
+                roll < 0.86f -> AppleType.BLUE
+                roll < 0.94f -> AppleType.PURPLE
+                else -> AppleType.RAINBOW
+            }
+            BiomeType.AUTUMN_FOREST -> when {
+                roll < 0.40f -> AppleType.RED
+                roll < 0.78f -> AppleType.GOLDEN
+                roll < 0.89f -> AppleType.MUSHROOM
+                roll < 0.95f -> AppleType.PURPLE
+                else -> AppleType.RAINBOW
+            }
+            BiomeType.TOXIC_SWAMPS -> when {
+                roll < 0.32f -> AppleType.RED
+                roll < 0.74f -> AppleType.SWAMP
+                roll < 0.87f -> AppleType.MUSHROOM
+                roll < 0.94f -> AppleType.BLUE
+                else -> AppleType.RAINBOW
+            }
+            BiomeType.LAVENDER_FIELDS -> when {
+                roll < 0.36f -> AppleType.RED
+                roll < 0.64f -> AppleType.PURPLE
+                roll < 0.82f -> AppleType.GOLDEN
+                roll < 0.92f -> AppleType.MUSHROOM
+                else -> AppleType.RAINBOW
+            }
+            BiomeType.DARK_WASTES -> when {
+                roll < 0.26f -> AppleType.RED
+                roll < 0.68f -> AppleType.VOID
+                roll < 0.83f -> AppleType.PURPLE
+                roll < 0.92f -> AppleType.CRYSTAL
                 else -> AppleType.RAINBOW
             }
         }
+    }
+
+    private fun lerpColor(a: Color, b: Color, t: Float): Color {
+        val c = t.coerceIn(0f, 1f)
+        return Color(
+            red = a.red + (b.red - a.red) * c,
+            green = a.green + (b.green - a.green) * c,
+            blue = a.blue + (b.blue - a.blue) * c,
+            alpha = 1f
+        )
     }
 }
