@@ -6,7 +6,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.SoundEngine
-import com.example.data.FirestoreProgressRepository
+import com.example.data.LocalProgressRepository
 import com.example.model.ActiveEffects
 import com.example.model.AppleItem
 import com.example.model.AppleType
@@ -27,14 +27,11 @@ import com.example.model.WorldBannerEvent
 import com.example.model.packPos
 import com.example.world.TileData
 import com.example.world.WorldRepository
-import com.google.firebase.firestore.FirebaseFirestoreException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -79,9 +76,7 @@ data class GameRenderState(
 )
 
 class SnakeGameViewModel(
-    private val progressRepo: FirestoreProgressRepository,
-    private val currentUserId: String,
-    private val currentUserDisplayName: String
+    private val progressRepo: LocalProgressRepository
 ) : ViewModel() {
 
     private val soundEngine = SoundEngine()
@@ -94,9 +89,6 @@ class SnakeGameViewModel(
     private val _audioSettings = MutableStateFlow(AudioSettings())
     val audioSettings: StateFlow<AudioSettings> = _audioSettings.asStateFlow()
 
-    private val _syncError = MutableStateFlow<String?>(null)
-    val syncError: StateFlow<String?> = _syncError.asStateFlow()
-
     private val _currentScreen = MutableStateFlow(ScreenRoute.MAIN_MENU)
     val currentScreen: StateFlow<ScreenRoute> = _currentScreen.asStateFlow()
 
@@ -104,7 +96,7 @@ class SnakeGameViewModel(
     val renderState: StateFlow<GameRenderState> = _renderState.asStateFlow()
 
     private var gameLoopJob: Job? = null
-    private val ensureProfileJob: Job
+    private val initDbJob: Job
     private val turnQueue = ArrayDeque<Direction>(2)
     private val snakeBodySet = HashSet<Long>(128)
 
@@ -130,55 +122,33 @@ class SnakeGameViewModel(
     private var cachedMinimap = MinimapSnapshot()
 
     init {
-        ensureProfileJob = viewModelScope.launch {
-            progressRepo.ensureUserProfile(currentUserId, currentUserDisplayName)
-                .onFailure { e ->
-                    _syncError.value = e.localizedMessage ?: "Ошибка создания профиля"
-                }
+        initDbJob = viewModelScope.launch {
+            progressRepo.ensureInitialized()
         }
 
-        // Two-tier Flow unwrapping for Firestore real-time user progress
         viewModelScope.launch {
-            progressRepo.observeUserProgress(currentUserId)
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val rootError = firestoreError ?: error
-                    Log.w("SnakeVM", "Error observing user progress", rootError)
-                    _syncError.value = rootError.localizedMessage ?: "Ошибка синхронизации с облаком"
+            progressRepo.observeProgress().collect { snapshot ->
+                _playerProgress.update { local ->
+                    mergeProgress(local, snapshot.progress)
                 }
-                .collect { doc ->
-                    if (doc != null) {
-                        val cloudProgress = doc.toPlayerProgress()
-                        _playerProgress.update { local ->
-                            mergeProgress(local, cloudProgress)
-                        }
-                        val cloudSettings = doc.toAudioSettings()
-                        _audioSettings.value = cloudSettings
-                        soundEngine.updateSettings(cloudSettings)
-                    }
-                }
+                _audioSettings.value = snapshot.audioSettings
+                soundEngine.updateSettings(snapshot.audioSettings)
+            }
         }
 
         prepareWorldForPreview()
     }
 
-    private fun mergeProgress(local: PlayerProgress, cloud: PlayerProgress): PlayerProgress {
-        return cloud.copy(
-            highScore = maxOf(local.highScore, cloud.highScore),
-            totalApplesCollected = maxOf(local.totalApplesCollected, cloud.totalApplesCollected),
-            bestLength = maxOf(local.bestLength, cloud.bestLength),
-            totalRuns = maxOf(local.totalRuns, cloud.totalRuns),
-            unlockedBiomes = local.unlockedBiomes + cloud.unlockedBiomes,
-            discoveredSecrets = local.discoveredSecrets + cloud.discoveredSecrets,
-            completedQuests = local.completedQuests + cloud.completedQuests
+    private fun mergeProgress(local: PlayerProgress, saved: PlayerProgress): PlayerProgress {
+        return saved.copy(
+            highScore = maxOf(local.highScore, saved.highScore),
+            totalApplesCollected = maxOf(local.totalApplesCollected, saved.totalApplesCollected),
+            bestLength = maxOf(local.bestLength, saved.bestLength),
+            totalRuns = maxOf(local.totalRuns, saved.totalRuns),
+            unlockedBiomes = local.unlockedBiomes + saved.unlockedBiomes,
+            discoveredSecrets = local.discoveredSecrets + saved.discoveredSecrets,
+            completedQuests = local.completedQuests + saved.completedQuests
         )
-    }
-
-    fun dismissSyncError() {
-        _syncError.value = null
     }
 
     private fun prepareWorldForPreview() {
@@ -287,9 +257,8 @@ class SnakeGameViewModel(
         soundEngine.playUiClick()
         _playerProgress.update { it.copy(selectedSkinId = skin.id) }
         viewModelScope.launch {
-            ensureProfileJob.join()
-            progressRepo.selectSkin(currentUserId, skin.id)
-                .onFailure { e -> _syncError.value = e.localizedMessage }
+            initDbJob.join()
+            progressRepo.selectSkin(skin.id)
         }
     }
 
@@ -298,9 +267,8 @@ class SnakeGameViewModel(
         _audioSettings.value = updated
         soundEngine.updateSettings(updated)
         viewModelScope.launch {
-            ensureProfileJob.join()
-            progressRepo.updateAudioSettings(currentUserId, updated)
-                .onFailure { e -> _syncError.value = e.localizedMessage }
+            initDbJob.join()
+            progressRepo.updateAudioSettings(updated)
         }
     }
 
@@ -450,7 +418,7 @@ class SnakeGameViewModel(
                 _playerProgress.update {
                     it.copy(unlockedBiomes = it.unlockedBiomes + newBiome.id)
                 }
-                syncUnlocksToCloud()
+                persistUnlocksLocally()
             } else if (firstTimeInRun) {
                 soundEngine.playNewBiome()
                 showBanner(
@@ -531,8 +499,8 @@ class SnakeGameViewModel(
         }
 
         viewModelScope.launch {
-            ensureProfileJob.join()
-            progressRepo.recordAppleCollected(currentUserId, apple.type, updatedHigh, updatedLen)
+            initDbJob.join()
+            progressRepo.recordAppleCollected(apple.type, updatedHigh, updatedLen)
         }
     }
 
@@ -559,7 +527,7 @@ class SnakeGameViewModel(
                 discoveredSecrets = prev.discoveredSecrets + secret.type.id
             )
         }
-        syncUnlocksToCloud()
+        persistUnlocksLocally()
     }
 
     private fun evaluateProgressAndQuests() {
@@ -598,16 +566,15 @@ class SnakeGameViewModel(
             _playerProgress.update { prev ->
                 prev.copy(completedQuests = prev.completedQuests + newlyCompleted)
             }
-            syncUnlocksToCloud()
+            persistUnlocksLocally()
         }
     }
 
-    private fun syncUnlocksToCloud() {
+    private fun persistUnlocksLocally() {
         val p = _playerProgress.value
         viewModelScope.launch {
-            ensureProfileJob.join()
+            initDbJob.join()
             progressRepo.recordUnlocks(
-                userId = currentUserId,
                 unlockedBiomes = p.unlockedBiomes,
                 discoveredSecrets = p.discoveredSecrets,
                 completedQuests = p.completedQuests,
@@ -647,9 +614,8 @@ class SnakeGameViewModel(
         }
 
         viewModelScope.launch {
-            ensureProfileJob.join()
-            progressRepo.recordRunFinished(currentUserId, summary, updatedHigh, updatedLen)
-                .onFailure { e -> _syncError.value = e.localizedMessage }
+            initDbJob.join()
+            progressRepo.recordRunFinished(updatedHigh, updatedLen)
         }
 
         _renderState.update {
