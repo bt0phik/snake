@@ -132,6 +132,45 @@ enum class AppleType(
         glowColor = Color(0x998EA6D4),
         isRare = true
     ),
+    SAKURA(
+        id = "sakura",
+        titleRu = "Яблоко сакуры",
+        effectLabelRu = "+50 очков",
+        descriptionRu = "Нежный цветущий плод сакуровой рощи с мягким ароматом весеннего ветра.",
+        points = 50,
+        lengthGain = 1,
+        durationSeconds = 0f,
+        primaryColor = Color(0xFFFF7AA8),
+        highlightColor = Color(0xFFFFDCE9),
+        glowColor = Color(0x99FF94BD),
+        isRare = true
+    ),
+    PEARL(
+        id = "pearl",
+        titleRu = "Жемчужное яблоко",
+        effectLabelRu = "+60 и спокойствие",
+        descriptionRu = "Сияющий перламутровый плод коралловой лагуны. Даёт +60 очков и плавно замедляет ход.",
+        points = 60,
+        lengthGain = 2,
+        durationSeconds = 5f,
+        primaryColor = Color(0xFF2ED9C8),
+        highlightColor = Color(0xFFE3FFFC),
+        glowColor = Color(0x994BF2E0),
+        isRare = true
+    ),
+    HONEY(
+        id = "honey",
+        titleRu = "Медовое яблоко",
+        effectLabelRu = "+45 и +2 длина",
+        descriptionRu = "Янтарный нектарный плод золотых сот. Увеличивает длину на 2 и приносит +45 очков.",
+        points = 45,
+        lengthGain = 2,
+        durationSeconds = 0f,
+        primaryColor = Color(0xFFF7A928),
+        highlightColor = Color(0xFFFFF0A6),
+        glowColor = Color(0x99FFC44D),
+        isRare = true
+    ),
     RAINBOW(
         id = "rainbow",
         titleRu = "Радужное яблоко",

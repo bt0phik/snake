@@ -466,7 +466,7 @@ class SnakeGameViewModel(
                     speedRemainingSec = apple.type.durationSeconds
                 )
             }
-            AppleType.BLUE, AppleType.SWAMP -> {
+            AppleType.BLUE, AppleType.SWAMP, AppleType.PEARL -> {
                 activeEffects = activeEffects.copy(
                     speedEffect = SpeedEffectType.SLOW_DOWN,
                     speedRemainingSec = apple.type.durationSeconds
@@ -555,9 +555,11 @@ class SnakeGameViewModel(
                 "biomes_3" -> unlockedBiomesCount >= 3
                 "biomes_6" -> unlockedBiomesCount >= 6
                 "biomes_12" -> unlockedBiomesCount >= 12
+                "biomes_15" -> unlockedBiomesCount >= 15
                 "rainbow_1" -> rainbowCount >= 1
                 "secrets_3" -> secretsCount >= 3
                 "secrets_8" -> secretsCount >= 8
+                "secrets_12" -> secretsCount >= 12
                 "length_25" -> maxLen >= 25
                 else -> false
             }
@@ -688,7 +690,10 @@ class SnakeGameViewModel(
             BiomeType.MUSHROOM_WASTES,
             BiomeType.CRYSTAL_CAVES,
             BiomeType.TOXIC_SWAMPS,
-            BiomeType.LAVENDER_FIELDS -> 0.14f
+            BiomeType.LAVENDER_FIELDS,
+            BiomeType.CHERRY_BLOSSOM,
+            BiomeType.CORAL_REEF,
+            BiomeType.HONEY_HIVE -> 0.14f
             else -> 0.28f
         }
         if (ambientSpawnTimer < interval || particles.size > 75) return
@@ -699,6 +704,9 @@ class SnakeGameViewModel(
         val (vx, vy) = when (currentBiome) {
             BiomeType.FIRE_LANDS -> (random.nextFloat() - 0.5f) * 0.5f to -(0.9f + random.nextFloat() * 1.1f)
             BiomeType.ICE_LANDS, BiomeType.AUTUMN_FOREST -> (random.nextFloat() - 0.3f) * 0.6f to (0.5f + random.nextFloat() * 0.7f)
+            BiomeType.CHERRY_BLOSSOM -> (0.45f + random.nextFloat() * 0.55f) to (0.42f + random.nextFloat() * 0.48f)
+            BiomeType.CORAL_REEF -> (random.nextFloat() - 0.5f) * 0.25f to -(0.55f + random.nextFloat() * 0.65f)
+            BiomeType.HONEY_HIVE -> (random.nextFloat() - 0.5f) * 0.35f to -(0.18f + random.nextFloat() * 0.28f)
             BiomeType.SKY_ISLANDS -> (0.5f + random.nextFloat() * 0.7f) to (random.nextFloat() - 0.5f) * 0.3f
             BiomeType.MUSHROOM_WASTES -> (random.nextFloat() - 0.5f) * 0.3f to -(0.22f + random.nextFloat() * 0.35f)
             BiomeType.TOXIC_SWAMPS -> (random.nextFloat() - 0.5f) * 0.45f to -(0.18f + random.nextFloat() * 0.30f)
@@ -707,8 +715,8 @@ class SnakeGameViewModel(
             else -> (random.nextFloat() - 0.5f) * 0.4f to -(0.3f + random.nextFloat() * 0.5f)
         }
         val radius = when (currentBiome) {
-            BiomeType.TOXIC_SWAMPS -> 0.08f + random.nextFloat() * 0.12f
-            BiomeType.MUSHROOM_WASTES -> 0.05f + random.nextFloat() * 0.07f
+            BiomeType.TOXIC_SWAMPS, BiomeType.CORAL_REEF -> 0.08f + random.nextFloat() * 0.11f
+            BiomeType.MUSHROOM_WASTES, BiomeType.HONEY_HIVE -> 0.05f + random.nextFloat() * 0.07f
             else -> 0.06f + random.nextFloat() * 0.09f
         }
         particles.add(

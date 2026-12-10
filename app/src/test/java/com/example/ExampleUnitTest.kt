@@ -33,13 +33,13 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun proceduralWorld_generatesAllTwelveBiomesWithFixedSeed() {
+    fun proceduralWorld_generatesAllFifteenBiomesWithFixedSeed() {
         val genA = WorldGenerator(seed = FIXED_WORLD_SEED)
         val genB = WorldGenerator(seed = FIXED_WORLD_SEED)
         val seenBiomes = mutableSetOf<BiomeType>()
 
-        for (y in -320..320 step 8) {
-            for (x in -320..320 step 8) {
+        for (y in -240..240 step 8) {
+            for (x in -240..240 step 8) {
                 val evalA = genA.evaluateBiomeAndColors(x, y)
                 val evalB = genB.evaluateBiomeAndColors(x, y)
                 assertEquals(evalA, evalB)

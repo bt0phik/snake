@@ -40,6 +40,7 @@ import com.example.model.SnakeSkin
 import com.example.ui.components.HudOverlay
 import com.example.ui.components.WorldCanvas
 import com.example.ui.screens.CodexScreen
+import com.example.ui.screens.CollectionScreen
 import com.example.ui.screens.GameOverOverlay
 import com.example.ui.screens.MainMenuScreen
 import com.example.ui.screens.PauseOverlay
@@ -109,6 +110,7 @@ fun SnakeWorldApp(viewModel: SnakeGameViewModel) {
                         viewModel.resumeGame()
                     },
                     onSkinsClick = { viewModel.navigateTo(ScreenRoute.SKINS) },
+                    onCollectionClick = { viewModel.navigateTo(ScreenRoute.COLLECTION) },
                     onCodexClick = { viewModel.navigateTo(ScreenRoute.CODEX) },
                     onSettingsClick = { viewModel.navigateTo(ScreenRoute.SETTINGS) }
                 )
@@ -217,6 +219,13 @@ fun SnakeWorldApp(viewModel: SnakeGameViewModel) {
                 SkinsScreen(
                     progress = progress,
                     onSelectSkin = viewModel::selectSkin,
+                    onBackClick = { viewModel.navigateTo(ScreenRoute.MAIN_MENU) }
+                )
+            }
+
+            ScreenRoute.COLLECTION -> {
+                CollectionScreen(
+                    progress = progress,
                     onBackClick = { viewModel.navigateTo(ScreenRoute.MAIN_MENU) }
                 )
             }

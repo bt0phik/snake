@@ -37,7 +37,13 @@ enum class ObstacleType {
     SWAMP_WILLOW,
     LAVENDER_CYPRESS,
     DEAD_TREE,
-    RUINED_STONE
+    RUINED_STONE,
+    SAKURA_TREE,
+    TORII_LANTERN,
+    CORAL_BRANCH,
+    PEARL_SHELL,
+    HONEYCOMB_PILLAR,
+    AMBER_TREE
 }
 
 enum class DecorType {
@@ -59,7 +65,13 @@ enum class DecorType {
     LAVENDER_PATCH,
     LAVENDER_FLOWER,
     DARK_GLOW_PLANT,
-    ANCIENT_TILE
+    ANCIENT_TILE,
+    SAKURA_PETALS,
+    KOI_POND,
+    SEA_ANEMONE,
+    BUBBLE_VENT,
+    HONEY_PUDDLE,
+    HEX_TILE
 }
 
 enum class SecretType(
@@ -165,6 +177,30 @@ enum class SecretType(
         color = Color(0xFF8AA4CC),
         glowColor = Color(0x99CFE0FF),
         bonusPoints = 120
+    ),
+    SAKURA_SHRINE(
+        id = "sakura_shrine",
+        titleRu = "Святилище сакуры",
+        descriptionRu = "Древний фонарь под вековой цветущей вишней, усыпанной лепестками.",
+        color = Color(0xFFFF7AA8),
+        glowColor = Color(0x99FFD4E5),
+        bonusPoints = 115
+    ),
+    SUNKEN_PEARL(
+        id = "sunken_pearl",
+        titleRu = "Жемчужина лагуны",
+        descriptionRu = "Крупная сияющая жемчужина, хранимая коралловым рифом.",
+        color = Color(0xFF2ED9C8),
+        glowColor = Color(0x99B8FFF7),
+        bonusPoints = 125
+    ),
+    ROYAL_NECTAR(
+        id = "royal_nectar",
+        titleRu = "Королевский нектар",
+        descriptionRu = "Золотая сота с древним янтарным мёдом в глубине улья.",
+        color = Color(0xFFF5AA25),
+        glowColor = Color(0x99FFE799),
+        bonusPoints = 115
     );
 
     companion object {
@@ -227,9 +263,15 @@ object GameQuests {
         ),
         QuestDefinition(
             id = "biomes_12",
-            titleRu = "Покоритель всех 12 земель",
-            descriptionRu = "Исследуйте все 12 биомов бесконечного мира",
+            titleRu = "Странник горизонтов",
+            descriptionRu = "Исследуйте 12 различных биомов мира",
             targetCount = 12
+        ),
+        QuestDefinition(
+            id = "biomes_15",
+            titleRu = "Владыка всех 15 земель",
+            descriptionRu = "Откройте все 15 уникальных биомов бесконечного мира",
+            targetCount = 15
         ),
         QuestDefinition(
             id = "rainbow_1",
@@ -249,6 +291,12 @@ object GameQuests {
             titleRu = "Летописец руин",
             descriptionRu = "Обнаружьте 8 уникальных секретов мира",
             targetCount = 8
+        ),
+        QuestDefinition(
+            id = "secrets_12",
+            titleRu = "Мастер всех легенд",
+            descriptionRu = "Обнаружьте 12 уникальных секретов мира",
+            targetCount = 12
         ),
         QuestDefinition(
             id = "length_25",

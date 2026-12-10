@@ -122,6 +122,33 @@ enum class SnakeSkin(
         glowColor = Color(0x667D90AD),
         eyeColor = Color(0xFF0E121A)
     ),
+    SAKURA_SILK(
+        id = "sakura_silk",
+        titleRu = "Шёлк сакуры",
+        unlockHintRu = "Откройте Сакуровую рощу",
+        headColor = Color(0xFFE6538A),
+        bodyStartColor = Color(0xFFFF88B5),
+        bodyEndColor = Color(0xFFFFD6E7),
+        glowColor = Color(0x66FF88B5)
+    ),
+    CORAL_WAVE(
+        id = "coral_wave",
+        titleRu = "Коралловый риф",
+        unlockHintRu = "Откройте Коралловую лагуну",
+        headColor = Color(0xFF19A89B),
+        bodyStartColor = Color(0xFF45D6C7),
+        bodyEndColor = Color(0xFFB3FAF2),
+        glowColor = Color(0x6645D6C7)
+    ),
+    GOLDEN_NECTAR(
+        id = "golden_nectar",
+        titleRu = "Медовый янтарь",
+        unlockHintRu = "Откройте Медовые соты",
+        headColor = Color(0xFFDB8A14),
+        bodyStartColor = Color(0xFFF7B538),
+        bodyEndColor = Color(0xFFFFE799),
+        glowColor = Color(0x66F7B538)
+    ),
     PRISM(
         id = "prism",
         titleRu = "Призматик",

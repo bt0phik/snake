@@ -157,6 +157,42 @@ enum class BiomeType(
         particleColor = Color(0xFFA2B6CC),
         glowColor = Color(0xFFB9CCE0),
         isDarkBiome = true
+    ),
+    CHERRY_BLOSSOM(
+        id = "cherry_blossom",
+        titleRu = "Сакуровая роща",
+        subtitleRu = "Шёпот лепестков",
+        descriptionRu = "Нежные розовые и пудрово-розовые тропы, цветущие сакуры, каменные фонари и тихие пруды с лепестками.",
+        lightTile = Color(0xFFFADCE8),
+        darkTile = Color(0xFFF0C2D6),
+        accentColor = Color(0xFFE85D95),
+        particleColor = Color(0xFFFFC4DE),
+        glowColor = Color(0xFFFFDDF0),
+        isDarkBiome = false
+    ),
+    CORAL_REEF(
+        id = "coral_reef",
+        titleRu = "Коралловая лагуна",
+        subtitleRu = "Жемчужные отмели",
+        descriptionRu = "Чистые аквамариновые и бирюзовые мелководья с ветвистыми кораллами, раковинами и пузырьками.",
+        lightTile = Color(0xFF9EE8DC),
+        darkTile = Color(0xFF7AD6C8),
+        accentColor = Color(0xFF1DB8A8),
+        particleColor = Color(0xFFBDFCF2),
+        glowColor = Color(0xFFD6FFF9),
+        isDarkBiome = false
+    ),
+    HONEY_HIVE(
+        id = "honey_hive",
+        titleRu = "Медовые соты",
+        subtitleRu = "Янтарный улей",
+        descriptionRu = "Солнечные золотистые и тёплые янтарные поляны с шестигранными сотами, медовыми озерцами и пыльцой.",
+        lightTile = Color(0xFFFCE49C),
+        darkTile = Color(0xFFF2CC6B),
+        accentColor = Color(0xFFE09119),
+        particleColor = Color(0xFFFFE57F),
+        glowColor = Color(0xFFFFF0A8),
+        isDarkBiome = false
     );
 
     companion object {

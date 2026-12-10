@@ -159,6 +159,9 @@ class SoundEngine {
             AppleType.CRYSTAL -> floatArrayOf(659.25f, 987.77f, 1318.51f)
             AppleType.SWAMP -> floatArrayOf(392.00f, 493.88f, 587.33f)
             AppleType.VOID -> floatArrayOf(329.63f, 493.88f, 739.99f, 987.77f)
+            AppleType.SAKURA -> floatArrayOf(587.33f, 739.99f, 880.00f)
+            AppleType.PEARL -> floatArrayOf(523.25f, 783.99f, 1046.50f, 1174.66f)
+            AppleType.HONEY -> floatArrayOf(493.88f, 659.25f, 880.00f)
             AppleType.RAINBOW -> floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f, 1318.51f)
         }
         playToneSequence(freqs, noteDurationMs = 55, decay = 7.5f, gain = 0.28f)

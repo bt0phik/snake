@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -52,6 +53,7 @@ import com.example.R
 import com.example.model.BiomeType
 import com.example.model.GameStatus
 import com.example.model.PlayerProgress
+import com.example.model.SecretType
 import com.example.model.SnakeSkin
 
 @Composable
@@ -61,6 +63,7 @@ fun MainMenuScreen(
     onPlayClick: () -> Unit,
     onResumeClick: () -> Unit,
     onSkinsClick: () -> Unit,
+    onCollectionClick: () -> Unit,
     onCodexClick: () -> Unit,
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -258,6 +261,53 @@ fun MainMenuScreen(
                         .weight(1f)
                         .testTag("codex_menu_button")
                 )
+            }
+
+            // Dedicated Secrets & Collected Apples entry in Main Menu
+            Surface(
+                onClick = onCollectionClick,
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("collection_menu_button")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFF5A925).copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = Color(0xFFE08C12),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Секреты и яблоки",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Секреты: ${progress.discoveredSecrets.size}/${SecretType.entries.size} • Яблок: ${progress.totalApplesCollected}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
 
             FilledTonalButton(

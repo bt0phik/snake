@@ -4,6 +4,7 @@ enum class ScreenRoute {
     MAIN_MENU,
     GAME,
     SKINS,
+    COLLECTION,
     CODEX,
     SETTINGS
 }
@@ -76,6 +77,9 @@ data class PlayerProgress(
         SnakeSkin.TOXIC_NEON -> BiomeType.TOXIC_SWAMPS.id in unlockedBiomes
         SnakeSkin.LAVENDER_MIST -> BiomeType.LAVENDER_FIELDS.id in unlockedBiomes
         SnakeSkin.OBSIDIAN_STAR -> BiomeType.DARK_WASTES.id in unlockedBiomes
+        SnakeSkin.SAKURA_SILK -> BiomeType.CHERRY_BLOSSOM.id in unlockedBiomes
+        SnakeSkin.CORAL_WAVE -> BiomeType.CORAL_REEF.id in unlockedBiomes
+        SnakeSkin.GOLDEN_NECTAR -> BiomeType.HONEY_HIVE.id in unlockedBiomes
         SnakeSkin.PRISM -> (appleCollectionCounts[AppleType.RAINBOW.id] ?: 0) >= 1 || bestLength >= 25
     }
 }

@@ -72,9 +72,9 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
             return ringBiomes[ringIdx % ringBiomes.size]
         }
         if (ring == 2) {
-            // Ensure the remaining 3 biomes appear in ring 2 before repeating
+            // Ensure all remaining 6 biomes appear deterministically in ring 2 before repeating
             val ringIdx = ringIndex2(cellX, cellY)
-            return if (ringIdx < 3) {
+            return if (ringIdx < 6) {
                 ringBiomes[(8 + ringIdx) % ringBiomes.size]
             } else {
                 val h = abs(WorldNoise.hash2D(cellX, cellY, seed + 701L))
@@ -97,12 +97,15 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
     }
 
     private fun ringIndex2(cx: Int, cy: Int): Int {
-        // Place the 3 remaining biomes in prominent cardinal/diagonal spots in ring 2
+        // Place the remaining 6 biomes in prominent cardinal/diagonal spots in ring 2
         return when {
             cx == 2 && cy == 0 -> 0
             cx == 0 && cy == 2 -> 1
             cx == -2 && cy == 0 -> 2
-            else -> (abs(cx * 5 + cy * 3) % 8) + 3
+            cx == 0 && cy == -2 -> 3
+            cx == 2 && cy == 2 -> 4
+            cx == -2 && cy == -2 -> 5
+            else -> (abs(cx * 5 + cy * 3) % 8) + 6
         }
     }
 
@@ -293,6 +296,9 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
         BiomeType.TOXIC_SWAMPS -> ObstacleType.SWAMP_WILLOW
         BiomeType.LAVENDER_FIELDS -> ObstacleType.LAVENDER_CYPRESS
         BiomeType.DARK_WASTES -> ObstacleType.RUINED_STONE
+        BiomeType.CHERRY_BLOSSOM -> ObstacleType.TORII_LANTERN
+        BiomeType.CORAL_REEF -> ObstacleType.PEARL_SHELL
+        BiomeType.HONEY_HIVE -> ObstacleType.HONEYCOMB_PILLAR
     }
 
     private fun generateObstacle(biome: BiomeType, rObs: Float, rVar: Float): ObstacleType {
@@ -320,6 +326,21 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
             BiomeType.DARK_WASTES -> when {
                 rObs < 0.024f -> ObstacleType.DEAD_TREE
                 rObs < 0.042f -> ObstacleType.RUINED_STONE
+                else -> ObstacleType.NONE
+            }
+            BiomeType.CHERRY_BLOSSOM -> when {
+                rObs < 0.028f -> ObstacleType.SAKURA_TREE
+                rObs < 0.038f -> ObstacleType.TORII_LANTERN
+                else -> ObstacleType.NONE
+            }
+            BiomeType.CORAL_REEF -> when {
+                rObs < 0.028f -> ObstacleType.CORAL_BRANCH
+                rObs < 0.040f -> ObstacleType.PEARL_SHELL
+                else -> ObstacleType.NONE
+            }
+            BiomeType.HONEY_HIVE -> when {
+                rObs < 0.026f -> ObstacleType.HONEYCOMB_PILLAR
+                rObs < 0.038f -> ObstacleType.AMBER_TREE
                 else -> ObstacleType.NONE
             }
         }
@@ -381,6 +402,21 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
                 rDecor < 0.055f -> DecorType.DARK_GLOW_PLANT
                 else -> DecorType.NONE
             }
+            BiomeType.CHERRY_BLOSSOM -> when {
+                patchNoise > 0.72f -> DecorType.KOI_POND
+                rDecor < 0.15f -> DecorType.SAKURA_PETALS
+                else -> DecorType.NONE
+            }
+            BiomeType.CORAL_REEF -> when {
+                patchNoise > 0.67f -> DecorType.BUBBLE_VENT
+                rDecor < 0.10f -> DecorType.SEA_ANEMONE
+                else -> DecorType.NONE
+            }
+            BiomeType.HONEY_HIVE -> when {
+                patchNoise > 0.68f -> DecorType.HONEY_PUDDLE
+                rDecor < 0.13f -> DecorType.HEX_TILE
+                else -> DecorType.NONE
+            }
         }
     }
 
@@ -397,6 +433,9 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
         BiomeType.TOXIC_SWAMPS -> SecretType.SUNKEN_TOTEM
         BiomeType.LAVENDER_FIELDS -> SecretType.LAVENDER_GAZEBO
         BiomeType.DARK_WASTES -> SecretType.VOID_MONOLITH
+        BiomeType.CHERRY_BLOSSOM -> SecretType.SAKURA_SHRINE
+        BiomeType.CORAL_REEF -> SecretType.SUNKEN_PEARL
+        BiomeType.HONEY_HIVE -> SecretType.ROYAL_NECTAR
     }
 
     fun pickAppleTypeForBiome(biome: BiomeType, roll: Float): AppleType {
@@ -483,6 +522,27 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
                 roll < 0.68f -> AppleType.VOID
                 roll < 0.83f -> AppleType.PURPLE
                 roll < 0.92f -> AppleType.CRYSTAL
+                else -> AppleType.RAINBOW
+            }
+            BiomeType.CHERRY_BLOSSOM -> when {
+                roll < 0.34f -> AppleType.RED
+                roll < 0.76f -> AppleType.SAKURA
+                roll < 0.88f -> AppleType.GOLDEN
+                roll < 0.94f -> AppleType.PURPLE
+                else -> AppleType.RAINBOW
+            }
+            BiomeType.CORAL_REEF -> when {
+                roll < 0.30f -> AppleType.RED
+                roll < 0.72f -> AppleType.PEARL
+                roll < 0.86f -> AppleType.BLUE
+                roll < 0.94f -> AppleType.CRYSTAL
+                else -> AppleType.RAINBOW
+            }
+            BiomeType.HONEY_HIVE -> when {
+                roll < 0.34f -> AppleType.RED
+                roll < 0.76f -> AppleType.HONEY
+                roll < 0.90f -> AppleType.GOLDEN
+                roll < 0.95f -> AppleType.FIRE
                 else -> AppleType.RAINBOW
             }
         }
