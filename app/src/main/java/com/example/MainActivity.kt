@@ -260,6 +260,22 @@ fun SnakeWorldApp(
                 val focusRequester = remember { FocusRequester() }
                 var initialInventoryCat by remember { mutableStateOf<ItemCategory?>(null) }
                 var showMapModal by remember { mutableStateOf(false) }
+                val heldKeys = remember { mutableSetOf<Key>() }
+
+                fun syncKeyboardJoystick() {
+                    var dx = 0f
+                    var dy = 0f
+                    if (Key.DirectionLeft in heldKeys || Key.A in heldKeys) dx -= 1f
+                    if (Key.DirectionRight in heldKeys || Key.D in heldKeys) dx += 1f
+                    if (Key.DirectionUp in heldKeys || Key.W in heldKeys) dy -= 1f
+                    if (Key.DirectionDown in heldKeys || Key.S in heldKeys) dy += 1f
+                    val len = kotlin.math.hypot(dx, dy)
+                    if (len > 1f) {
+                        dx /= len
+                        dy /= len
+                    }
+                    survivalViewModel.onJoystickInput(dx, dy)
+                }
 
                 LaunchedEffect(Unit) {
                     runCatching { focusRequester.requestFocus() }
@@ -267,6 +283,7 @@ fun SnakeWorldApp(
 
                 BackHandler {
                     when {
+                        survivalState.chestReveal != null -> survivalViewModel.dismissChestReveal()
                         showMapModal -> showMapModal = false
                         survivalState.openPanel != SurvivalPanel.NONE -> survivalViewModel.openPanel(SurvivalPanel.NONE)
                         survivalState.buildModeItem != null -> survivalViewModel.exitBuildMode()
@@ -281,33 +298,22 @@ fun SnakeWorldApp(
                         .focusRequester(focusRequester)
                         .focusable()
                         .onPreviewKeyEvent { keyEvent ->
+                            val k = keyEvent.key
+                            val isMoveKey = k == Key.DirectionUp || k == Key.W ||
+                                k == Key.DirectionDown || k == Key.S ||
+                                k == Key.DirectionLeft || k == Key.A ||
+                                k == Key.DirectionRight || k == Key.D
+                            if (isMoveKey) {
+                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                    if (heldKeys.add(k)) syncKeyboardJoystick()
+                                } else if (keyEvent.type == KeyEventType.KeyUp) {
+                                    if (heldKeys.remove(k)) syncKeyboardJoystick()
+                                }
+                                return@onPreviewKeyEvent true
+                            }
                             if (keyEvent.type == KeyEventType.KeyDown) {
-                                when (keyEvent.key) {
-                                    Key.DirectionUp, Key.W -> {
-                                        survivalViewModel.onDirectionInput(Direction.UP)
-                                        true
-                                    }
-                                    Key.DirectionDown, Key.S -> {
-                                        survivalViewModel.onDirectionInput(Direction.DOWN)
-                                        true
-                                    }
-                                    Key.DirectionLeft, Key.A -> {
-                                        survivalViewModel.onDirectionInput(Direction.LEFT)
-                                        true
-                                    }
-                                    Key.DirectionRight, Key.D -> {
-                                        survivalViewModel.onDirectionInput(Direction.RIGHT)
-                                        true
-                                    }
-                                    Key.Spacebar -> {
-                                        survivalViewModel.toggleStop()
-                                        true
-                                    }
-                                    Key.R -> {
-                                        survivalViewModel.toggleReverse()
-                                        true
-                                    }
-                                    Key.E -> {
+                                when (k) {
+                                    Key.E, Key.Spacebar -> {
                                         survivalViewModel.performContextAction()
                                         true
                                     }
@@ -326,18 +332,14 @@ fun SnakeWorldApp(
                         renderState = survivalState,
                         particles = survivalParticles,
                         skin = activeSkin,
-                        getTileArgb = survivalViewModel::getTileArgb,
-                        onDirectionSwipe = survivalViewModel::onDirectionInput
+                        getSurfaceTileArgb = survivalViewModel::getSurfaceTileArgb
                     )
 
                     SurvivalHud(
                         state = survivalState,
                         onToggleHideHud = survivalViewModel::toggleHideHud,
                         onPauseClick = { survivalViewModel.setPaused(true) },
-                        onToggleStop = survivalViewModel::toggleStop,
-                        onToggleReverse = survivalViewModel::toggleReverse,
-                        onToggleCreep = survivalViewModel::toggleCreepSlow,
-                        onDirectionClick = survivalViewModel::onDirectionInput,
+                        onJoystickChange = survivalViewModel::onJoystickInput,
                         onContextAction = survivalViewModel::performContextAction,
                         onOpenPanel = { panel ->
                             initialInventoryCat = null
@@ -363,6 +365,7 @@ fun SnakeWorldApp(
                         initialInventoryCategory = initialInventoryCat,
                         showMapDialog = showMapModal,
                         onDismissMapDialog = { showMapModal = false },
+                        onDismissChestReveal = survivalViewModel::dismissChestReveal,
                         onClosePanel = { survivalViewModel.openPanel(SurvivalPanel.NONE) },
                         onResumeFromPause = { survivalViewModel.setPaused(false) },
                         onNewSurvivalWorld = { survivalViewModel.startOrContinueSurvival(forceNewWorld = true) },

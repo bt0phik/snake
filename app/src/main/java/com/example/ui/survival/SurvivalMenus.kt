@@ -74,7 +74,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.BiomeType
 import com.example.survival.engine.SurvivalInventoryHelper
+import com.example.survival.model.ChestLootReveal
 import com.example.survival.model.CraftRecipe
+import com.example.survival.model.FoodEffectType
 import com.example.survival.model.InventorySlot
 import com.example.survival.model.ItemCategory
 import com.example.survival.model.MerchantOffer
@@ -201,9 +203,19 @@ fun SurvivalMapDialog(
                     }
                 }
 
+                val layerText = if (state.isUnderground) {
+                    state.currentDungeonType?.titleRu ?: "Подземелье"
+                } else {
+                    "Поверхность"
+                }
                 Text(
-                    text = "Слой: ${if (state.isUnderground) "Подземные пещеры" else "Поверхность"} • Координаты: (${head?.x ?: 0}, ${head?.y ?: 0})",
+                    text = "Слой: $layerText • Координаты: (${head?.x ?: 0}, ${head?.y ?: 0})",
                     style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = "Длина змейки: ${state.snakeLength}/${state.maxSnakeLength} • Здоровье: ${state.hp.toInt()}/${state.maxHp.toInt()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = "Биом: ${state.currentBiome.titleRu} • Открыто биомов: ${state.unlockedBiomes.size}/${BiomeType.entries.size}",
@@ -383,8 +395,10 @@ fun SurvivalInventoryDialog(
                                     val actionLabel = when {
                                         activeItem.isPlaceable -> "Поставить"
                                         activeItem.category == ItemCategory.SEEDS -> "Посадить"
-                                        activeItem.hungerRestore > 0f -> "Съесть"
+                                        activeItem == SurvivalItemType.TELEPORT_CRYSTAL -> "Телепорт"
+                                        activeItem == SurvivalItemType.HEALING_POTION -> "Выпить"
                                         activeItem == SurvivalItemType.SPEED_CRYSTAL -> "Применить"
+                                        activeItem.hungerRestore > 0f || activeItem.growthSegments > 0 || activeItem.hpRestore > 0f || activeItem.foodEffect != FoodEffectType.NONE -> "Съесть"
                                         else -> null
                                     }
                                     if (actionLabel != null) {
@@ -662,7 +676,7 @@ fun SurvivalSkillsAndQuestsDialog(
                     Column {
                         Text("Развитие и задания", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
                         Text(
-                            text = "Уровень ${state.level} (${state.xp}/${state.xpForNextLevel} опыта) • Очки навыков: ${state.skillPoints}",
+                            text = "Ур. ${state.level} (${state.xp}/${state.xpForNextLevel}) • Длина ${state.snakeLength}/${state.maxSnakeLength} • Очки: ${state.skillPoints}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -839,11 +853,105 @@ fun SurvivalMerchantDialog(
 }
 
 @Composable
+fun ChestLootRevealDialog(
+    reveal: ChestLootReveal,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 8.dp,
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .border(2.dp, reveal.tier.accentColor.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = reveal.tier.primaryColor.copy(alpha = 0.2f)
+                ) {
+                    Text(
+                        text = reveal.tier.titleRu,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = reveal.tier.accentColor,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+
+                if (reveal.coinsGained > 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.MonetizationOn, contentDescription = null, tint = Color(0xFFE8A838), modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("+${reveal.coinsGained} монет", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    reveal.itemsGained.forEach { (item, count) ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                ItemSwatchIcon(item, sizeDp = 28)
+                                Text(item.titleRu, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                Text("x$count", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
+
+                reveal.unlockedRecipeTitle?.let { recipeTitle ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF4F9D7A).copy(alpha = 0.18f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Открыт редкий рецепт: $recipeTitle!",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color(0xFF4F9D7A),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("chest_reveal_collect_button")
+                ) {
+                    Text("Забрать сокровища")
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun SurvivalMenuOverlayHost(
     state: SurvivalRenderState,
     initialInventoryCategory: ItemCategory?,
     showMapDialog: Boolean,
     onDismissMapDialog: () -> Unit,
+    onDismissChestReveal: () -> Unit,
     onClosePanel: () -> Unit,
     onResumeFromPause: () -> Unit,
     onNewSurvivalWorld: () -> Unit,
@@ -864,6 +972,11 @@ fun SurvivalMenuOverlayHost(
             onResume = onResumeFromPause,
             onNewWorld = onNewSurvivalWorld,
             onExitMenu = onExitSurvivalToMenu
+        )
+    } else if (state.chestReveal != null) {
+        ChestLootRevealDialog(
+            reveal = state.chestReveal,
+            onDismiss = onDismissChestReveal
         )
     } else if (showMapDialog) {
         SurvivalMapDialog(state = state, onClose = onDismissMapDialog)

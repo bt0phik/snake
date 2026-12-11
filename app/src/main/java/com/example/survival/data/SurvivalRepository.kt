@@ -5,12 +5,15 @@ import com.example.data.SurvivalStateEntity
 import com.example.model.BiomeType
 import com.example.model.Direction
 import com.example.model.GridPos
+import com.example.survival.engine.PersistedDungeonSummary
 import com.example.survival.model.CreatureKind
+import com.example.survival.model.DungeonType
 import com.example.survival.model.InventorySlot
 import com.example.survival.model.PlacedStructure
 import com.example.survival.model.ResourceNode
 import com.example.survival.model.ResourceNodeType
 import com.example.survival.model.SkillBranch
+import com.example.survival.model.SnakePoint
 import com.example.survival.model.SurvivalItemType
 import com.example.survival.model.WorldCreature
 import org.json.JSONArray
@@ -19,8 +22,12 @@ import org.json.JSONObject
 data class SurvivalSaveData(
     val seed: Long,
     val segments: List<GridPos>,
+    val snakePoints: List<SnakePoint> = emptyList(),
+    val headAngleRad: Float = 0f,
     val direction: Direction,
     val isUnderground: Boolean,
+    val activeDungeonId: String? = null,
+    val hp: Float = 100f,
     val hunger: Float,
     val energy: Float,
     val coins: Int,
@@ -38,7 +45,8 @@ data class SurvivalSaveData(
     val unlockedBiomes: Set<String>,
     val unlockedRecipes: Set<String>,
     val questProgress: Map<String, Int>,
-    val completedQuests: Set<String>
+    val completedQuests: Set<String>,
+    val dungeons: List<PersistedDungeonSummary> = emptyList()
 )
 
 class SurvivalRepository(private val dao: SurvivalDao) {
@@ -77,7 +85,10 @@ class SurvivalRepository(private val dao: SurvivalDao) {
         val root = JSONObject()
         root.put("seed", data.seed)
         root.put("dir", data.direction.name)
+        root.put("ang", data.headAngleRad.toDouble())
         root.put("ug", data.isUnderground)
+        if (data.activeDungeonId != null) root.put("actDun", data.activeDungeonId)
+        root.put("hp", data.hp.toDouble())
         root.put("hunger", data.hunger.toDouble())
         root.put("energy", data.energy.toDouble())
         root.put("coins", data.coins)
@@ -91,6 +102,12 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             segArr.put(JSONObject().apply { put("x", s.x); put("y", s.y) })
         }
         root.put("segs", segArr)
+
+        val ptsArr = JSONArray()
+        data.snakePoints.forEach { p ->
+            ptsArr.put(JSONObject().apply { put("x", p.x.toDouble()); put("y", p.y.toDouble()) })
+        }
+        root.put("pts", ptsArr)
 
         val skillsObj = JSONObject()
         data.skillLevels.forEach { (k, v) -> skillsObj.put(k.id, v) }
@@ -136,6 +153,22 @@ class SurvivalRepository(private val dao: SurvivalDao) {
         data.questProgress.forEach { (k, v) -> qpObj.put(k, v) }
         root.put("qp", qpObj)
 
+        val dunArr = JSONArray()
+        data.dungeons.forEach { d ->
+            dunArr.put(JSONObject().apply {
+                put("id", d.id)
+                put("seed", d.seed)
+                put("type", d.type.id)
+                put("rx", d.returnSurfaceGx)
+                put("ry", d.returnSurfaceGy)
+                put("opened", JSONArray(d.openedNodeIds.toList()))
+                put("defeated", JSONArray(d.defeatedEnemyIds.toList()))
+                put("secrets", JSONArray(d.openedSecrets.toList()))
+                put("boss", d.bossDefeated)
+            })
+        }
+        root.put("dungeons", dunArr)
+
         return root.toString()
     }
 
@@ -173,7 +206,10 @@ class SurvivalRepository(private val dao: SurvivalDao) {
         val root = JSONObject(raw)
         val seed = root.getLong("seed")
         val dir = runCatching { Direction.valueOf(root.getString("dir")) }.getOrDefault(Direction.RIGHT)
+        val ang = root.optDouble("ang", 0.0).toFloat()
         val isUg = root.optBoolean("ug", false)
+        val actDun = if (root.has("actDun")) root.optString("actDun", "").ifEmpty { null } else null
+        val hp = root.optDouble("hp", 100.0).toFloat()
         val hunger = root.optDouble("hunger", 100.0).toFloat()
         val energy = root.optDouble("energy", 100.0).toFloat()
         val coins = root.optInt("coins", 15)
@@ -182,11 +218,22 @@ class SurvivalRepository(private val dao: SurvivalDao) {
         val sp = root.optInt("sp", 0)
         val tod = root.optDouble("tod", 15.0).toFloat()
 
-        val segArr = root.getJSONArray("segs")
-        val segs = ArrayList<GridPos>(segArr.length())
-        for (i in 0 until segArr.length()) {
-            val o = segArr.getJSONObject(i)
-            segs.add(GridPos(o.getInt("x"), o.getInt("y")))
+        val segArr = root.optJSONArray("segs")
+        val segs = ArrayList<GridPos>(segArr?.length() ?: 14)
+        if (segArr != null) {
+            for (i in 0 until segArr.length()) {
+                val o = segArr.getJSONObject(i)
+                segs.add(GridPos(o.getInt("x"), o.getInt("y")))
+            }
+        }
+
+        val ptsArr = root.optJSONArray("pts")
+        val pts = ArrayList<SnakePoint>(ptsArr?.length() ?: 0)
+        if (ptsArr != null) {
+            for (i in 0 until ptsArr.length()) {
+                val o = ptsArr.getJSONObject(i)
+                pts.add(SnakePoint(o.getDouble("x").toFloat(), o.getDouble("y").toFloat()))
+            }
         }
 
         val skills = mutableMapOf<SkillBranch, Int>()
@@ -273,11 +320,42 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             }
         }
 
+        val dungeons = mutableListOf<PersistedDungeonSummary>()
+        val dunArr = root.optJSONArray("dungeons")
+        if (dunArr != null) {
+            for (i in 0 until dunArr.length()) {
+                val o = dunArr.getJSONObject(i)
+                val opened = mutableSetOf<String>()
+                o.optJSONArray("opened")?.let { arr -> for (j in 0 until arr.length()) opened.add(arr.getString(j)) }
+                val defeated = mutableSetOf<String>()
+                o.optJSONArray("defeated")?.let { arr -> for (j in 0 until arr.length()) defeated.add(arr.getString(j)) }
+                val secrets = mutableSetOf<Int>()
+                o.optJSONArray("secrets")?.let { arr -> for (j in 0 until arr.length()) secrets.add(arr.getInt(j)) }
+                dungeons.add(
+                    PersistedDungeonSummary(
+                        id = o.getString("id"),
+                        seed = o.getLong("seed"),
+                        type = DungeonType.fromId(o.optString("type", "")),
+                        returnSurfaceGx = o.optInt("rx", 8),
+                        returnSurfaceGy = o.optInt("ry", -6),
+                        openedNodeIds = opened,
+                        defeatedEnemyIds = defeated,
+                        openedSecrets = secrets,
+                        bossDefeated = o.optBoolean("boss", false)
+                    )
+                )
+            }
+        }
+
         return SurvivalSaveData(
             seed = seed,
-            segments = segs.ifEmpty { listOf(GridPos(0, 0), GridPos(-1, 0), GridPos(-2, 0), GridPos(-3, 0)) },
+            segments = segs.ifEmpty { (0 until 14).map { GridPos(-it, 0) } },
+            snakePoints = pts,
+            headAngleRad = ang,
             direction = dir,
             isUnderground = isUg,
+            activeDungeonId = actDun,
+            hp = hp,
             hunger = hunger,
             energy = energy,
             coins = coins,
@@ -295,7 +373,8 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             unlockedBiomes = biomes,
             unlockedRecipes = recipes,
             questProgress = qp,
-            completedQuests = compQuests
+            completedQuests = compQuests,
+            dungeons = dungeons
         )
     }
 

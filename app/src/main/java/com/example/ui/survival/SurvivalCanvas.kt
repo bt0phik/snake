@@ -1,8 +1,6 @@
 package com.example.ui.survival
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -19,13 +17,16 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.dp
-import com.example.model.Direction
+import androidx.compose.ui.graphics.toArgb
 import com.example.model.FloatingParticle
 import com.example.model.SnakeSkin
+import com.example.survival.engine.SurvivalInventoryHelper
 import com.example.survival.model.CreatureKind
 import com.example.survival.model.DayPhase
+import com.example.survival.model.DungeonEnemy
+import com.example.survival.model.DungeonTileKind
+import com.example.survival.model.DungeonType
+import com.example.survival.model.EnemyKind
 import com.example.survival.model.MerchantNpc
 import com.example.survival.model.PlacedStructure
 import com.example.survival.model.ResourceNode
@@ -34,8 +35,10 @@ import com.example.survival.model.SurvivalItemType
 import com.example.survival.model.SurvivalRenderState
 import com.example.survival.model.WeatherType
 import com.example.survival.model.WorldCreature
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.sin
@@ -45,65 +48,10 @@ fun SurvivalCanvas(
     renderState: SurvivalRenderState,
     particles: List<FloatingParticle>,
     skin: SnakeSkin,
-    getTileArgb: (Int, Int) -> Int,
-    onDirectionSwipe: (Direction) -> Unit,
+    getSurfaceTileArgb: (Int, Int) -> Int,
     modifier: Modifier = Modifier
 ) {
-    Canvas(
-        modifier = modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                val initialDeadzonePx = 26.dp.toPx()
-                val turnStepPx = 28.dp.toPx()
-                val reverseStepPx = 36.dp.toPx()
-
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = true)
-                    val pointerId = down.id
-                    var anchorPos = down.position
-                    var lastEmittedDir: Direction? = null
-                    var lastTurnTimeMs = 0L
-
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                        if (!change.pressed || change.isConsumed) break
-
-                        val dx = change.position.x - anchorPos.x
-                        val dy = change.position.y - anchorPos.y
-                        val absX = abs(dx)
-                        val absY = abs(dy)
-                        val minReq = if (lastEmittedDir == null) initialDeadzonePx else turnStepPx
-
-                        if (absX >= minReq || absY >= minReq) {
-                            val candidateDir = when {
-                                absX > absY * 1.25f -> if (dx > 0f) Direction.RIGHT else Direction.LEFT
-                                absY > absX * 1.25f -> if (dy > 0f) Direction.DOWN else Direction.UP
-                                else -> null
-                            }
-                            if (candidateDir != null) {
-                                val now = change.uptimeMillis
-                                if (candidateDir == lastEmittedDir) {
-                                    anchorPos = change.position
-                                } else {
-                                    val isReverse = lastEmittedDir?.isOpposite(candidateDir) == true
-                                    val requiredAxisDist = if (isReverse) reverseStepPx else minReq
-                                    val minDelayMs = if (isReverse) 120L else 70L
-                                    val axisDelta = if (candidateDir.dx != 0) absX else absY
-                                    if (axisDelta >= requiredAxisDist && (lastTurnTimeMs == 0L || now - lastTurnTimeMs >= minDelayMs)) {
-                                        onDirectionSwipe(candidateDir)
-                                        lastEmittedDir = candidateDir
-                                        lastTurnTimeMs = now
-                                        anchorPos = change.position
-                                    }
-                                }
-                            }
-                            change.consume()
-                        }
-                    }
-                }
-            }
-    ) {
+    Canvas(modifier = modifier.fillMaxSize()) {
         val cellSize = min(size.width, size.height) / 13.0f
         val halfW = size.width * 0.5f
         val halfH = size.height * 0.5f
@@ -115,31 +63,45 @@ fun SurvivalCanvas(
         val minGy = floor(camY - halfH / cellSize).toInt() - 1
         val maxGy = ceil(camY + halfH / cellSize).toInt() + 1
 
-        // 1. Crisp checkerboard ground tiles
-        for (gy in minGy..maxGy) {
-            val screenY = halfH + (gy - camY) * cellSize - cellSize * 0.5f
-            for (gx in minGx..maxGx) {
-                val screenX = halfW + (gx - camX) * cellSize - cellSize * 0.5f
-                drawRect(
-                    color = Color(getTileArgb(gx, gy)),
-                    topLeft = Offset(screenX, screenY),
-                    size = Size(cellSize + 0.8f, cellSize + 0.8f)
-                )
+        // 1. Ground Tiles (Surface Biome Checkerboard OR Procedural Dungeon Map)
+        val dungeonType = renderState.currentDungeonType
+        if (renderState.isUnderground && dungeonType != null && renderState.dungeonWidth > 0) {
+            drawRect(color = dungeonType.wallColor)
+            val dW = renderState.dungeonWidth
+            val dH = renderState.dungeonHeight
+            val tiles = renderState.dungeonTiles
+            for (gy in maxOf(0, minGy)..minOf(dH - 1, maxGy)) {
+                val screenY = halfH + (gy - camY) * cellSize - cellSize * 0.5f
+                for (gx in maxOf(0, minGx)..minOf(dW - 1, maxGx)) {
+                    val screenX = halfW + (gx - camX) * cellSize - cellSize * 0.5f
+                    val kind = tiles[gy * dW + gx]
+                    drawDungeonTile(kind, dungeonType, gx, gy, screenX, screenY, cellSize, renderState.elapsedTime)
+                }
+            }
+        } else {
+            for (gy in minGy..maxGy) {
+                val screenY = halfH + (gy - camY) * cellSize - cellSize * 0.5f
+                for (gx in minGx..maxGx) {
+                    val screenX = halfW + (gx - camX) * cellSize - cellSize * 0.5f
+                    drawRect(
+                        color = Color(getSurfaceTileArgb(gx, gy)),
+                        topLeft = Offset(screenX, screenY),
+                        size = Size(cellSize + 0.8f, cellSize + 0.8f)
+                    )
+                }
             }
         }
 
-        // 2. Floor / Bridge / Flat structures under entities
+        // 2. Floor / Bridge Structures under entities
         for (struct in renderState.structures) {
-            if (!struct.type.blocksMovement &&
-                (struct.type == SurvivalItemType.WOOD_FLOOR || struct.type == SurvivalItemType.WOOD_BRIDGE)
-            ) {
+            if (struct.type == SurvivalItemType.WOOD_FLOOR || struct.type == SurvivalItemType.WOOD_BRIDGE) {
                 val sx = halfW + (struct.gx - camX) * cellSize
                 val sy = halfH + (struct.gy - camY) * cellSize
                 drawStructure(struct, sx, sy, cellSize, renderState.elapsedTime)
             }
         }
 
-        // 3. Resource Nodes & Animated Harvest Progress Rings
+        // 3. Resource Nodes, Trees, Entrances, Chests & Harvest Progress Rings
         for (node in renderState.visibleNodes) {
             if (node.looted && node.type != ResourceNodeType.STUMP) continue
             val nx = halfW + (node.gx - camX) * cellSize
@@ -147,7 +109,7 @@ fun SurvivalCanvas(
             drawResourceNode(node, nx, ny, cellSize, renderState.elapsedTime, renderState.dayPhase)
         }
 
-        // 4. Placed Base Structures (walls, chests, campfires, workbenches, beds, torches...)
+        // 4. Placed Base Structures
         for (struct in renderState.structures) {
             if (struct.type != SurvivalItemType.WOOD_FLOOR && struct.type != SurvivalItemType.WOOD_BRIDGE) {
                 val sx = halfW + (struct.gx - camX) * cellSize
@@ -161,11 +123,7 @@ fun SurvivalCanvas(
             val px = halfW + (renderState.buildPreviewPos.x - camX) * cellSize
             val py = halfH + (renderState.buildPreviewPos.y - camY) * cellSize
             val tint = if (renderState.buildPreviewValid) Color(0xFF56E39F) else Color(0xFFFF5E6C)
-            drawCircle(
-                color = tint.copy(alpha = 0.28f),
-                radius = cellSize * 0.56f,
-                center = Offset(px, py)
-            )
+            drawCircle(tint.copy(alpha = 0.28f), cellSize * 0.56f, Offset(px, py))
             rotate(degrees = renderState.buildRotation * 90f, pivot = Offset(px, py)) {
                 drawRoundRect(
                     color = item.primaryColor.copy(alpha = 0.58f),
@@ -183,22 +141,27 @@ fun SurvivalCanvas(
             }
         }
 
-        // 6. Merchants
+        // 6. Merchants & Surface Creatures
         for (npc in renderState.merchants) {
             val mx = halfW + (npc.gx - camX) * cellSize
             val my = halfH + (npc.gy - camY) * cellSize
             drawMerchant(npc, mx, my, cellSize, renderState.elapsedTime)
         }
-
-        // 7. Autonomous Biome Creatures
         for (creature in renderState.creatures) {
             val cx = halfW + (creature.x - camX) * cellSize
             val cy = halfH + (creature.y - camY) * cellSize
             drawCreature(creature, cx, cy, cellSize, renderState.elapsedTime)
         }
 
-        // 8. Survival Snake
-        drawSurvivalSnake(renderState, skin, halfW, halfH, cellSize)
+        // 7. Dungeon Enemies & Bosses
+        for (enemy in renderState.enemies) {
+            val ex = halfW + (enemy.x - camX) * cellSize
+            val ey = halfH + (enemy.y - camY) * cellSize
+            drawDungeonEnemy(enemy, ex, ey, cellSize, renderState.elapsedTime)
+        }
+
+        // 8. Smooth Continuous Survival Snake
+        drawContinuousSnake(renderState, skin, halfW, halfH, cellSize)
 
         // 9. Particles
         for (p in particles) {
@@ -213,8 +176,72 @@ fun SurvivalCanvas(
             )
         }
 
-        // 10. Day/Night Lighting, Underground Darkness Mask & Torch Light Pools
+        // 10. Day/Night, Underground Lighting & Damage Vignette
         drawLightingAndWeatherOverlay(renderState, halfW, halfH, cellSize)
+        if (renderState.hurtFlashAlpha > 0.01f) {
+            drawRect(Color(0xFFFF384C).copy(alpha = renderState.hurtFlashAlpha * 0.35f))
+        }
+    }
+}
+
+private fun DrawScope.drawDungeonTile(
+    kind: DungeonTileKind,
+    type: DungeonType,
+    gx: Int,
+    gy: Int,
+    left: Float,
+    top: Float,
+    cell: Float,
+    time: Float
+) {
+    val checker = ((gx + gy) and 1) == 0
+    when (kind) {
+        DungeonTileKind.WALL -> {
+            drawRect(type.wallColor, Offset(left, top), Size(cell + 0.8f, cell + 0.8f))
+            drawRoundRect(
+                color = type.floorDark.copy(alpha = 0.45f),
+                topLeft = Offset(left + cell * 0.08f, top + cell * 0.08f),
+                size = Size(cell * 0.84f, cell * 0.42f),
+                cornerRadius = CornerRadius(cell * 0.08f)
+            )
+            if (type == DungeonType.CRYSTAL_LABYRINTH && ((gx * 7 + gy * 13) % 9 == 0)) {
+                drawCircle(type.accentColor.copy(alpha = 0.35f), cell * 0.14f, Offset(left + cell * 0.5f, top + cell * 0.35f))
+            }
+        }
+        DungeonTileKind.SECRET_WALL -> {
+            drawRect(type.wallColor, Offset(left, top), Size(cell + 0.8f, cell + 0.8f))
+            // Subtle cracked line hinting secret passage!
+            drawLine(
+                color = type.accentColor.copy(alpha = 0.32f),
+                start = Offset(left + cell * 0.2f, top + cell * 0.2f),
+                end = Offset(left + cell * 0.8f, top + cell * 0.8f),
+                strokeWidth = cell * 0.05f
+            )
+        }
+        DungeonTileKind.HEATED_FLOOR -> {
+            val glow = 0.7f + 0.3f * sin(time * 3.5f + gx + gy)
+            drawRect(Color(0xFF4A1E1B), Offset(left, top), Size(cell + 0.8f, cell + 0.8f))
+            drawCircle(
+                color = Color(0xFFFF6D3B).copy(alpha = 0.55f * glow),
+                radius = cell * 0.36f,
+                center = Offset(left + cell * 0.5f, top + cell * 0.5f)
+            )
+        }
+        DungeonTileKind.RUNE_FLOOR -> {
+            val base = if (checker) type.floorLight else type.floorDark
+            drawRect(base, Offset(left, top), Size(cell + 0.8f, cell + 0.8f))
+            drawCircle(
+                color = type.accentColor.copy(alpha = 0.45f),
+                radius = cell * 0.24f,
+                center = Offset(left + cell * 0.5f, top + cell * 0.5f),
+                style = Stroke(width = cell * 0.05f)
+            )
+        }
+        DungeonTileKind.FLOOR -> {
+            val base = if (checker) type.floorLight else type.floorDark
+            drawRect(base, Offset(left, top), Size(cell + 0.8f, cell + 0.8f))
+        }
+        DungeonTileKind.VOID -> Unit
     }
 }
 
@@ -230,12 +257,18 @@ private fun DrawScope.drawResourceNode(
     if (node.type.blocksMovement) {
         drawCircle(
             color = Color.Black.copy(alpha = 0.16f),
-            radius = cell * 0.38f,
-            center = Offset(cx + cell * 0.04f, cy + cell * 0.09f)
+            radius = cell * (if (node.type == ResourceNodeType.LARGE_TREE) 0.48f else 0.33f),
+            center = Offset(cx + cell * 0.04f, cy + cell * 0.08f)
         )
     }
 
     when (node.type) {
+        ResourceNodeType.YOUNG_TREE -> {
+            drawRoundRect(node.type.accentColor, Offset(cx - cell * 0.06f, cy + cell * 0.02f), Size(cell * 0.12f, cell * 0.22f), CornerRadius(cell * 0.04f))
+            drawCircle(node.type.primaryColor, cell * 0.24f, Offset(cx, cy - cell * 0.12f))
+            drawCircle(Color(0xFF9BF0A8), cell * 0.09f, Offset(cx - cell * 0.06f, cy - cell * 0.18f))
+        }
+
         ResourceNodeType.TREE, ResourceNodeType.MAGIC_TREE -> {
             val isMagic = node.type == ResourceNodeType.MAGIC_TREE
             if (isMagic) {
@@ -243,59 +276,54 @@ private fun DrawScope.drawResourceNode(
                     brush = Brush.radialGradient(
                         colors = listOf(Color(0xFFC38CFF).copy(alpha = 0.34f * nightGlowBoost), Color.Transparent),
                         center = Offset(cx, cy),
-                        radius = cell * 0.7f
+                        radius = cell * 0.62f
                     ),
-                    radius = cell * 0.7f,
+                    radius = cell * 0.62f,
                     center = Offset(cx, cy)
                 )
             }
-            drawRoundRect(
-                color = node.type.accentColor,
-                topLeft = Offset(cx - cell * 0.09f, cy + cell * 0.05f),
-                size = Size(cell * 0.18f, cell * 0.28f),
-                cornerRadius = CornerRadius(cell * 0.05f)
-            )
-            drawRoundRect(
-                color = node.type.primaryColor,
-                topLeft = Offset(cx - cell * 0.35f, cy - cell * 0.38f),
-                size = Size(cell * 0.70f, cell * 0.58f),
-                cornerRadius = CornerRadius(cell * 0.25f)
-            )
-            drawCircle(
-                color = if (isMagic) Color(0xFFEBD4FF) else Color(0xFF7BC48E),
-                radius = cell * 0.14f,
-                center = Offset(cx - cell * 0.10f, cy - cell * 0.16f)
-            )
+            // Reduced sleek tree size so encircling feels natural & fast
+            drawRoundRect(node.type.accentColor, Offset(cx - cell * 0.07f, cy + cell * 0.04f), Size(cell * 0.14f, cell * 0.24f), CornerRadius(cell * 0.04f))
+            drawRoundRect(node.type.primaryColor, Offset(cx - cell * 0.28f, cy - cell * 0.30f), Size(cell * 0.56f, cell * 0.48f), CornerRadius(cell * 0.22f))
+            drawCircle(if (isMagic) Color(0xFFEBD4FF) else Color(0xFF7BC48E), cell * 0.12f, Offset(cx - cell * 0.08f, cy - cell * 0.14f))
+        }
+
+        ResourceNodeType.LARGE_TREE -> {
+            drawRoundRect(node.type.accentColor, Offset(cx - cell * 0.11f, cy + cell * 0.04f), Size(cell * 0.22f, cell * 0.32f), CornerRadius(cell * 0.06f))
+            drawCircle(node.type.primaryColor, cell * 0.42f, Offset(cx, cy - cell * 0.14f))
+            drawCircle(Color(0xFF56B373), cell * 0.22f, Offset(cx - cell * 0.12f, cy - cell * 0.22f))
+            drawCircle(Color(0xFF439E62), cell * 0.18f, Offset(cx + cell * 0.14f, cy - cell * 0.10f))
         }
 
         ResourceNodeType.CACTUS_TREE -> {
             val g = node.type.primaryColor
-            drawRoundRect(g, Offset(cx - cell * 0.13f, cy - cell * 0.36f), Size(cell * 0.26f, cell * 0.68f), CornerRadius(cell * 0.12f))
-            drawRoundRect(g, Offset(cx - cell * 0.30f, cy - cell * 0.18f), Size(cell * 0.18f, cell * 0.12f), CornerRadius(cell * 0.06f))
-            drawRoundRect(g, Offset(cx + cell * 0.12f, cy - cell * 0.06f), Size(cell * 0.18f, cell * 0.12f), CornerRadius(cell * 0.06f))
+            drawRoundRect(g, Offset(cx - cell * 0.12f, cy - cell * 0.32f), Size(cell * 0.24f, cell * 0.60f), CornerRadius(cell * 0.11f))
+            drawRoundRect(g, Offset(cx - cell * 0.26f, cy - cell * 0.15f), Size(cell * 0.16f, cell * 0.10f), CornerRadius(cell * 0.05f))
+            drawRoundRect(g, Offset(cx + cell * 0.10f, cy - cell * 0.05f), Size(cell * 0.16f, cell * 0.10f), CornerRadius(cell * 0.05f))
         }
 
         ResourceNodeType.MUSHROOM_TREE -> {
-            drawRoundRect(Color(0xFFFCEEF6), Offset(cx - cell * 0.11f, cy - cell * 0.02f), Size(cell * 0.22f, cell * 0.34f), CornerRadius(cell * 0.08f))
-            drawRoundRect(node.type.primaryColor, Offset(cx - cell * 0.38f, cy - cell * 0.36f), Size(cell * 0.76f, cell * 0.40f), CornerRadius(cell * 0.22f))
-            drawCircle(Color.White.copy(alpha = 0.85f), cell * 0.06f, Offset(cx - cell * 0.15f, cy - cell * 0.18f))
-            drawCircle(Color.White.copy(alpha = 0.80f), cell * 0.05f, Offset(cx + cell * 0.14f, cy - cell * 0.14f))
+            drawRoundRect(Color(0xFFFCEEF6), Offset(cx - cell * 0.10f, cy - cell * 0.02f), Size(cell * 0.20f, cell * 0.30f), CornerRadius(cell * 0.07f))
+            drawRoundRect(node.type.primaryColor, Offset(cx - cell * 0.34f, cy - cell * 0.32f), Size(cell * 0.68f, cell * 0.36f), CornerRadius(cell * 0.20f))
+            drawCircle(Color.White.copy(alpha = 0.85f), cell * 0.05f, Offset(cx - cell * 0.14f, cy - cell * 0.16f))
+            drawCircle(Color.White.copy(alpha = 0.80f), cell * 0.045f, Offset(cx + cell * 0.12f, cy - cell * 0.12f))
         }
 
         ResourceNodeType.STUMP -> {
-            drawRoundRect(node.type.primaryColor, Offset(cx - cell * 0.20f, cy - cell * 0.12f), Size(cell * 0.40f, cell * 0.28f), CornerRadius(cell * 0.10f))
-            drawCircle(node.type.accentColor, cell * 0.14f, Offset(cx, cy - cell * 0.06f))
+            drawRoundRect(node.type.primaryColor, Offset(cx - cell * 0.18f, cy - cell * 0.10f), Size(cell * 0.36f, cell * 0.24f), CornerRadius(cell * 0.09f))
+            drawCircle(node.type.accentColor, cell * 0.12f, Offset(cx, cy - cell * 0.05f))
         }
 
         ResourceNodeType.ROCK, ResourceNodeType.IRON_VEIN, ResourceNodeType.COAL_VEIN, ResourceNodeType.OBSIDIAN_NODE -> {
-            drawRoundRect(
-                color = node.type.primaryColor,
-                topLeft = Offset(cx - cell * 0.33f, cy - cell * 0.26f),
-                size = Size(cell * 0.66f, cell * 0.54f),
-                cornerRadius = CornerRadius(cell * 0.18f)
-            )
-            drawCircle(node.type.accentColor, cell * 0.11f, Offset(cx - cell * 0.12f, cy - cell * 0.08f))
-            drawCircle(node.type.accentColor, cell * 0.08f, Offset(cx + cell * 0.14f, cy + cell * 0.07f))
+            drawRoundRect(node.type.primaryColor, Offset(cx - cell * 0.30f, cy - cell * 0.24f), Size(cell * 0.60f, cell * 0.50f), CornerRadius(cell * 0.16f))
+            drawCircle(node.type.accentColor, cell * 0.10f, Offset(cx - cell * 0.10f, cy - cell * 0.07f))
+            drawCircle(node.type.accentColor, cell * 0.07f, Offset(cx + cell * 0.12f, cy + cell * 0.06f))
+        }
+
+        ResourceNodeType.MINECART_PROP -> {
+            drawRoundRect(node.type.primaryColor, Offset(cx - cell * 0.34f, cy - cell * 0.22f), Size(cell * 0.68f, cell * 0.44f), CornerRadius(cell * 0.10f))
+            drawCircle(node.type.accentColor, cell * 0.09f, Offset(cx - cell * 0.12f, cy))
+            drawCircle(node.type.accentColor, cell * 0.09f, Offset(cx + cell * 0.12f, cy))
         }
 
         ResourceNodeType.CRYSTAL_CLUSTER, ResourceNodeType.ICE_SHARD -> {
@@ -321,8 +349,7 @@ private fun DrawScope.drawResourceNode(
         }
 
         ResourceNodeType.MUSHROOM_PICK, ResourceNodeType.GLOW_MUSHROOM_PICK -> {
-            val glow = node.type == ResourceNodeType.GLOW_MUSHROOM_PICK
-            if (glow) {
+            if (node.type == ResourceNodeType.GLOW_MUSHROOM_PICK) {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(node.type.primaryColor.copy(alpha = 0.45f * nightGlowBoost), Color.Transparent),
@@ -380,23 +407,33 @@ private fun DrawScope.drawResourceNode(
 
         ResourceNodeType.APPLE_DROP -> {
             val bob = sin(time * 3.2f + node.gx) * cell * 0.05f
-            drawCircle(node.subtypeItem?.primaryColor ?: node.type.primaryColor, cell * 0.22f, Offset(cx, cy + bob))
+            val appleColor = if (node.subtypeItem == SurvivalItemType.RAINBOW_APPLE) {
+                Color.hsv((time * 130f + node.gx * 25f) % 360f, 0.78f, 0.98f)
+            } else {
+                node.subtypeItem?.primaryColor ?: node.type.primaryColor
+            }
+            drawCircle(appleColor.copy(alpha = 0.32f), cell * 0.34f, Offset(cx, cy + bob))
+            drawCircle(appleColor, cell * 0.22f, Offset(cx, cy + bob))
             drawRoundRect(Color(0xFF66BA7E), Offset(cx + cell * 0.02f, cy - cell * 0.26f + bob), Size(cell * 0.14f, cell * 0.08f), CornerRadius(cell * 0.04f))
         }
 
         ResourceNodeType.UNDERGROUND_ENTRANCE -> {
-            val pulse = 0.7f + 0.3f * sin(time * 2.5f)
+            val style = node.entranceStyle
+            val primary = style?.primaryColor ?: Color(0xFF262A36)
+            val accent = style?.accentColor ?: Color(0xFF45E0D5)
+            val pulse = 0.72f + 0.28f * sin(time * 2.5f + node.gx)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF45E0D5).copy(alpha = 0.48f * pulse), Color.Transparent),
+                    colors = listOf(accent.copy(alpha = 0.50f * pulse), Color.Transparent),
                     center = Offset(cx, cy),
-                    radius = cell * 0.72f
+                    radius = cell * 0.76f
                 ),
-                radius = cell * 0.72f,
+                radius = cell * 0.76f,
                 center = Offset(cx, cy)
             )
-            drawCircle(Color(0xFF1A1E29), cell * 0.36f, Offset(cx, cy))
-            drawCircle(Color(0xFF45E0D5), cell * 0.36f, Offset(cx, cy), style = Stroke(width = cell * 0.06f))
+            drawRoundRect(primary, Offset(cx - cell * 0.38f, cy - cell * 0.38f), Size(cell * 0.76f, cell * 0.76f), CornerRadius(cell * 0.22f))
+            drawCircle(Color(0xFF141720), cell * 0.24f, Offset(cx, cy))
+            drawRoundRect(accent, Offset(cx - cell * 0.40f, cy - cell * 0.40f), Size(cell * 0.80f, cell * 0.80f), CornerRadius(cell * 0.22f), style = Stroke(width = cell * 0.06f))
         }
 
         ResourceNodeType.UNDERGROUND_EXIT -> {
@@ -407,10 +444,19 @@ private fun DrawScope.drawResourceNode(
             }
         }
 
-        ResourceNodeType.CHEST_LOOT -> {
-            drawRoundRect(Color(0xFF9C6938), Offset(cx - cell * 0.28f, cy - cell * 0.20f), Size(cell * 0.56f, cell * 0.42f), CornerRadius(cell * 0.10f))
-            drawRoundRect(Color(0xFFFFD54F), Offset(cx - cell * 0.28f, cy - cell * 0.04f), Size(cell * 0.56f, cell * 0.09f), CornerRadius(cell * 0.02f))
-            drawCircle(Color(0xFFFFF5B5), cell * 0.06f, Offset(cx, cy + cell * 0.01f))
+        ResourceNodeType.CHEST_LOOT,
+        ResourceNodeType.CHEST_WOODEN,
+        ResourceNodeType.CHEST_IRON,
+        ResourceNodeType.CHEST_GOLDEN,
+        ResourceNodeType.CHEST_MAGIC,
+        ResourceNodeType.CHEST_ANCIENT -> {
+            val tier = node.type.chestTier
+            val pColor = tier?.primaryColor ?: node.type.primaryColor
+            val aColor = tier?.accentColor ?: node.type.accentColor
+            drawCircle(aColor.copy(alpha = 0.28f), cell * 0.44f, Offset(cx, cy))
+            drawRoundRect(pColor, Offset(cx - cell * 0.28f, cy - cell * 0.20f), Size(cell * 0.56f, cell * 0.42f), CornerRadius(cell * 0.10f))
+            drawRoundRect(aColor, Offset(cx - cell * 0.28f, cy - cell * 0.04f), Size(cell * 0.56f, cell * 0.09f), CornerRadius(cell * 0.02f))
+            drawCircle(Color.White, cell * 0.06f, Offset(cx, cy + cell * 0.01f))
         }
 
         ResourceNodeType.METEORITE -> {
@@ -438,15 +484,11 @@ private fun DrawScope.drawResourceNode(
         }
     }
 
-    // Animated Loop-Enclosure Harvest Progress Arc
+    // Visual Encirclement Highlight + Progress Ring when harvesting tree/rock/ore
     if (node.harvestProgress > 0.01f) {
-        val radius = cell * 0.52f
-        drawCircle(
-            color = Color.White.copy(alpha = 0.28f),
-            radius = radius,
-            center = Offset(cx, cy),
-            style = Stroke(width = cell * 0.09f)
-        )
+        val radius = cell * 0.54f
+        drawCircle(Color(0xFF56F29A).copy(alpha = 0.20f), radius, Offset(cx, cy))
+        drawCircle(Color.White.copy(alpha = 0.28f), radius, Offset(cx, cy), style = Stroke(width = cell * 0.09f))
         drawArc(
             color = Color(0xFF56F29A),
             startAngle = -90f,
@@ -456,6 +498,65 @@ private fun DrawScope.drawResourceNode(
             size = Size(radius * 2f, radius * 2f),
             style = Stroke(width = cell * 0.10f, cap = StrokeCap.Round)
         )
+    }
+}
+
+private fun DrawScope.drawDungeonEnemy(
+    enemy: DungeonEnemy,
+    cx: Float,
+    cy: Float,
+    cell: Float,
+    time: Float
+) {
+    val isBoss = enemy.kind.isBoss
+    val r = cell * (if (isBoss) 0.52f else 0.30f)
+    val bob = sin(time * 4.5f + enemy.x) * cell * 0.04f
+
+    if (enemy.pulseAlpha > 0.02f) {
+        drawCircle(
+            color = enemy.kind.accentColor.copy(alpha = enemy.pulseAlpha * 0.45f),
+            radius = r * (2.1f - enemy.pulseAlpha * 0.4f),
+            center = Offset(cx, cy),
+            style = Stroke(width = cell * 0.08f)
+        )
+    }
+
+    drawCircle(Color.Black.copy(alpha = 0.24f), r * 0.9f, Offset(cx, cy + r * 0.35f))
+
+    when (enemy.kind) {
+        EnemyKind.UNDERGROUND_SLIME -> {
+            drawRoundRect(enemy.kind.primaryColor, Offset(cx - r, cy - r * 0.7f + bob), Size(r * 2f, r * 1.45f), CornerRadius(r * 0.8f))
+            drawCircle(enemy.kind.accentColor, r * 0.35f, Offset(cx - r * 0.25f, cy - r * 0.2f + bob))
+        }
+        EnemyKind.CRYSTAL_GUARD, EnemyKind.BOSS_CRYSTAL_DRAGON -> {
+            drawCircle(enemy.kind.accentColor.copy(alpha = 0.28f), r * 1.35f, Offset(cx, cy + bob))
+            val diamond = Path().apply {
+                moveTo(cx, cy - r * 1.15f + bob)
+                lineTo(cx + r, cy + bob)
+                lineTo(cx, cy + r * 1.05f + bob)
+                lineTo(cx - r, cy + bob)
+                close()
+            }
+            drawPath(diamond, enemy.kind.primaryColor)
+            drawCircle(Color.White, r * 0.22f, Offset(cx, cy - r * 0.2f + bob))
+        }
+        else -> {
+            drawCircle(enemy.kind.primaryColor, r, Offset(cx, cy + bob))
+            drawCircle(enemy.kind.accentColor, r * 0.48f, Offset(cx, cy - r * 0.1f + bob))
+            // Glowing enemy eyes
+            drawCircle(Color(0xFFFF4D6D), r * 0.16f, Offset(cx - r * 0.30f, cy - r * 0.15f + bob))
+            drawCircle(Color(0xFFFF4D6D), r * 0.16f, Offset(cx + r * 0.30f, cy - r * 0.15f + bob))
+        }
+    }
+
+    // Overhead HP Bar
+    if (enemy.hp < enemy.maxHp || isBoss) {
+        val barW = cell * (if (isBoss) 1.25f else 0.75f)
+        val barH = cell * 0.11f
+        val barTop = cy - r - cell * 0.22f
+        drawRoundRect(Color(0xFF141820).copy(alpha = 0.82f), Offset(cx - barW * 0.5f, barTop), Size(barW, barH), CornerRadius(barH * 0.5f))
+        val ratio = (enemy.hp / enemy.maxHp).coerceIn(0f, 1f)
+        drawRoundRect(Color(0xFFFF5E6C), Offset(cx - barW * 0.5f, barTop), Size(barW * ratio, barH), CornerRadius(barH * 0.5f))
     }
 }
 
@@ -469,49 +570,29 @@ private fun DrawScope.drawStructure(
     rotate(degrees = struct.rotation * 90f, pivot = Offset(cx, cy)) {
         when (struct.type) {
             SurvivalItemType.WOOD_FLOOR, SurvivalItemType.WOOD_BRIDGE -> {
-                drawRoundRect(
-                    color = struct.type.primaryColor,
-                    topLeft = Offset(cx - cell * 0.46f, cy - cell * 0.46f),
-                    size = Size(cell * 0.92f, cell * 0.92f),
-                    cornerRadius = CornerRadius(cell * 0.08f)
-                )
+                drawRoundRect(struct.type.primaryColor, Offset(cx - cell * 0.46f, cy - cell * 0.46f), Size(cell * 0.92f, cell * 0.92f), CornerRadius(cell * 0.08f))
                 drawLine(struct.type.accentColor, Offset(cx - cell * 0.40f, cy - cell * 0.15f), Offset(cx + cell * 0.40f, cy - cell * 0.15f), cell * 0.04f)
                 drawLine(struct.type.accentColor, Offset(cx - cell * 0.40f, cy + cell * 0.15f), Offset(cx + cell * 0.40f, cy + cell * 0.15f), cell * 0.04f)
             }
-
             SurvivalItemType.WOOD_WALL, SurvivalItemType.STONE_WALL -> {
-                drawRoundRect(
-                    color = struct.type.primaryColor,
-                    topLeft = Offset(cx - cell * 0.42f, cy - cell * 0.42f),
-                    size = Size(cell * 0.84f, cell * 0.84f),
-                    cornerRadius = CornerRadius(cell * 0.14f)
-                )
-                drawRoundRect(
-                    color = struct.type.accentColor.copy(alpha = 0.65f),
-                    topLeft = Offset(cx - cell * 0.28f, cy - cell * 0.28f),
-                    size = Size(cell * 0.56f, cell * 0.24f),
-                    cornerRadius = CornerRadius(cell * 0.08f)
-                )
+                drawRoundRect(struct.type.primaryColor, Offset(cx - cell * 0.42f, cy - cell * 0.42f), Size(cell * 0.84f, cell * 0.84f), CornerRadius(cell * 0.14f))
+                drawRoundRect(struct.type.accentColor.copy(alpha = 0.65f), Offset(cx - cell * 0.28f, cy - cell * 0.28f), Size(cell * 0.56f, cell * 0.24f), CornerRadius(cell * 0.08f))
             }
-
             SurvivalItemType.FENCE -> {
                 drawRoundRect(struct.type.primaryColor, Offset(cx - cell * 0.36f, cy - cell * 0.10f), Size(cell * 0.72f, cell * 0.20f), CornerRadius(cell * 0.06f))
                 drawCircle(struct.type.accentColor, cell * 0.14f, Offset(cx - cell * 0.24f, cy))
                 drawCircle(struct.type.accentColor, cell * 0.14f, Offset(cx + cell * 0.24f, cy))
             }
-
             SurvivalItemType.GATE -> {
                 drawRoundRect(struct.type.primaryColor, Offset(cx - cell * 0.38f, cy - cell * 0.34f), Size(cell * 0.18f, cell * 0.68f), CornerRadius(cell * 0.06f))
                 drawRoundRect(struct.type.primaryColor, Offset(cx + cell * 0.20f, cy - cell * 0.34f), Size(cell * 0.18f, cell * 0.68f), CornerRadius(cell * 0.06f))
                 drawRoundRect(struct.type.accentColor.copy(alpha = 0.6f), Offset(cx - cell * 0.20f, cy - cell * 0.05f), Size(cell * 0.40f, cell * 0.10f), CornerRadius(cell * 0.04f))
             }
-
             SurvivalItemType.CHEST, SurvivalItemType.IMPROVED_CHEST -> {
                 drawRoundRect(struct.type.primaryColor, Offset(cx - cell * 0.34f, cy - cell * 0.26f), Size(cell * 0.68f, cell * 0.52f), CornerRadius(cell * 0.12f))
                 drawRoundRect(struct.type.accentColor, Offset(cx - cell * 0.34f, cy - cell * 0.04f), Size(cell * 0.68f, cell * 0.10f), CornerRadius(cell * 0.03f))
                 drawCircle(Color.White, cell * 0.06f, Offset(cx, cy + cell * 0.02f))
             }
-
             SurvivalItemType.CAMPFIRE -> {
                 val flicker = 0.85f + 0.15f * sin(time * 9f + struct.gx)
                 drawCircle(
@@ -527,13 +608,11 @@ private fun DrawScope.drawStructure(
                 drawCircle(Color(0xFFFF682B), cell * 0.20f * flicker, Offset(cx, cy - cell * 0.04f))
                 drawCircle(Color(0xFFFFE57F), cell * 0.11f * flicker, Offset(cx, cy - cell * 0.06f))
             }
-
             SurvivalItemType.WORKBENCH -> {
                 drawRoundRect(struct.type.primaryColor, Offset(cx - cell * 0.36f, cy - cell * 0.28f), Size(cell * 0.72f, cell * 0.56f), CornerRadius(cell * 0.12f))
                 drawRoundRect(struct.type.accentColor, Offset(cx - cell * 0.26f, cy - cell * 0.18f), Size(cell * 0.32f, cell * 0.16f), CornerRadius(cell * 0.05f))
                 drawCircle(Color(0xFFD6E2ED), cell * 0.08f, Offset(cx + cell * 0.16f, cy + cell * 0.08f))
             }
-
             SurvivalItemType.TORCH, SurvivalItemType.LANTERN -> {
                 val flicker = 0.88f + 0.12f * sin(time * 7f + struct.gy)
                 drawCircle(
@@ -548,37 +627,29 @@ private fun DrawScope.drawStructure(
                 drawCircle(struct.type.primaryColor, cell * 0.16f, Offset(cx, cy))
                 drawCircle(Color(0xFFFFF8B8), cell * 0.10f * flicker, Offset(cx, cy))
             }
-
             SurvivalItemType.BED -> {
                 drawRoundRect(Color(0xFF8F5F38), Offset(cx - cell * 0.34f, cy - cell * 0.40f), Size(cell * 0.68f, cell * 0.80f), CornerRadius(cell * 0.12f))
                 drawRoundRect(Color(0xFFFFF5EB), Offset(cx - cell * 0.24f, cy - cell * 0.32f), Size(cell * 0.48f, cell * 0.20f), CornerRadius(cell * 0.08f))
                 drawRoundRect(struct.type.primaryColor, Offset(cx - cell * 0.26f, cy - cell * 0.08f), Size(cell * 0.52f, cell * 0.40f), CornerRadius(cell * 0.08f))
             }
-
             SurvivalItemType.RESOURCE_TRAP -> {
                 drawRoundRect(struct.type.primaryColor, Offset(cx - cell * 0.30f, cy - cell * 0.30f), Size(cell * 0.60f, cell * 0.60f), CornerRadius(cell * 0.14f), style = Stroke(width = cell * 0.08f))
                 drawCircle(struct.type.accentColor, cell * 0.14f, Offset(cx, cy))
             }
-
             SurvivalItemType.DECOR_PLANT -> {
                 drawCircle(struct.type.primaryColor, cell * 0.28f, Offset(cx, cy))
                 drawCircle(struct.type.accentColor, cell * 0.08f, Offset(cx - cell * 0.09f, cy - cell * 0.06f))
                 drawCircle(struct.type.accentColor, cell * 0.08f, Offset(cx + cell * 0.08f, cy + cell * 0.05f))
             }
-
             SurvivalItemType.FURNITURE_TABLE -> {
                 drawRoundRect(struct.type.primaryColor, Offset(cx - cell * 0.34f, cy - cell * 0.26f), Size(cell * 0.68f, cell * 0.52f), CornerRadius(cell * 0.12f))
                 drawCircle(struct.type.accentColor, cell * 0.12f, Offset(cx, cy))
             }
-
             SurvivalItemType.ANIMAL_PEN -> {
                 drawRoundRect(struct.type.primaryColor, Offset(cx - cell * 0.38f, cy - cell * 0.38f), Size(cell * 0.76f, cell * 0.76f), CornerRadius(cell * 0.16f), style = Stroke(width = cell * 0.07f))
                 drawCircle(struct.type.accentColor.copy(alpha = 0.7f), cell * 0.18f, Offset(cx, cy))
             }
-
-            else -> {
-                drawRoundRect(struct.type.primaryColor, Offset(cx - cell * 0.32f, cy - cell * 0.32f), Size(cell * 0.64f, cell * 0.64f), CornerRadius(cell * 0.12f))
-            }
+            else -> drawRoundRect(struct.type.primaryColor, Offset(cx - cell * 0.32f, cy - cell * 0.32f), Size(cell * 0.64f, cell * 0.64f), CornerRadius(cell * 0.12f))
         }
     }
 }
@@ -628,131 +699,96 @@ private fun DrawScope.drawCreature(
         }
     }
 
-    if (creature.tamed) {
-        drawCircle(Color(0xFFFF6B9D), cell * 0.08f, Offset(cx, y - cell * 0.28f))
-    }
-    if (creature.hasProduce) {
-        drawCircle(Color(0xFFFFE066), cell * 0.07f, Offset(cx + cell * 0.18f, y - cell * 0.22f))
-    }
+    if (creature.tamed) drawCircle(Color(0xFFFF6B9D), cell * 0.08f, Offset(cx, y - cell * 0.28f))
+    if (creature.hasProduce) drawCircle(Color(0xFFFFE066), cell * 0.07f, Offset(cx + cell * 0.18f, y - cell * 0.22f))
 }
 
-private fun DrawScope.drawMerchant(
-    npc: MerchantNpc,
-    cx: Float,
-    cy: Float,
-    cell: Float,
-    time: Float
-) {
+private fun DrawScope.drawMerchant(npc: MerchantNpc, cx: Float, cy: Float, cell: Float, time: Float) {
     val bob = sin(time * 2.5f) * cell * 0.04f
     drawCircle(Color.Black.copy(alpha = 0.18f), cell * 0.30f, Offset(cx, cy + cell * 0.22f))
     drawRoundRect(Color(0xFF2B6E57), Offset(cx - cell * 0.26f, cy - cell * 0.22f + bob), Size(cell * 0.52f, cell * 0.52f), CornerRadius(cell * 0.20f))
     drawCircle(Color(0xFFFFD8A8), cell * 0.18f, Offset(cx, cy - cell * 0.18f + bob))
     drawCircle(Color(0xFF3A2942), cell * 0.21f, Offset(cx, cy - cell * 0.24f + bob))
-    // Golden Coin Halo Overhead
     drawCircle(Color(0xFFFFD54F), cell * 0.11f, Offset(cx, cy - cell * 0.54f + bob))
     drawCircle(Color(0xFFFFF7C2), cell * 0.05f, Offset(cx - cell * 0.02f, cy - cell * 0.56f + bob))
 }
 
-private fun DrawScope.drawSurvivalSnake(
+private fun DrawScope.drawContinuousSnake(
     state: SurvivalRenderState,
     skin: SnakeSkin,
     halfW: Float,
     halfH: Float,
     cell: Float
 ) {
-    val segments = state.snakeSegments
-    val prev = state.prevSnakeSegments
-    if (segments.isEmpty()) return
-
-    val t = state.moveProgress.coerceIn(0f, 1f)
+    val pts = state.snakePoints
+    if (pts.isEmpty()) return
+    val n = pts.size
     val camX = state.cameraX
     val camY = state.cameraY
-    val n = segments.size
+    val growthActive = state.growthAnimTimer > 0f
 
+    // Smoothly connected body beads from tail to head
     for (i in n - 1 downTo 0) {
-        val cur = segments[i]
-        val prv = prev.getOrElse(i) { cur }
-        val wx = prv.x + (cur.x - prv.x) * t
-        val wy = prv.y + (cur.y - prv.y) * t
-        val sx = halfW + (wx - camX) * cell
-        val sy = halfH + (wy - camY) * cell
+        val p = pts[i]
+        val sx = halfW + (p.x - camX) * cell
+        val sy = halfH + (p.y - camY) * cell
 
         val ratio = if (n <= 1) 0f else i.toFloat() / (n - 1).toFloat()
-        val wave = sin(state.elapsedTime * 4.5f - i * 0.6f) * 0.02f
-        val sizeScale = if (i == 0) 0.94f else (0.84f - ratio * 0.22f + wave).coerceIn(0.58f, 0.88f)
-        val segPx = cell * sizeScale
-        val corner = segPx * if (i == 0) 0.34f else 0.28f
+        val growthWave = if (growthActive) {
+            0.14f * abs(sin(state.growthAnimTimer * 10f - i * 0.5f))
+        } else 0f
+        val sizeScale = (if (i == 0) 0.90f else (0.76f - ratio * 0.22f)) + growthWave
+        val radius = cell * sizeScale * 0.5f
 
-        val segColor = if (i == 0) skin.headColor else lerpColor(skin.bodyStartColor, skin.bodyEndColor, ratio)
+        val segColor = if (i == 0) {
+            skin.headColor
+        } else {
+            lerpColor(skin.bodyStartColor, skin.bodyEndColor, ratio)
+        }
 
-        drawRoundRect(
+        drawCircle(
             color = Color.Black.copy(alpha = 0.14f),
-            topLeft = Offset(sx - segPx * 0.5f + cell * 0.04f, sy - segPx * 0.5f + cell * 0.07f),
-            size = Size(segPx, segPx),
-            cornerRadius = CornerRadius(corner)
+            radius = radius,
+            center = Offset(sx + cell * 0.03f, sy + cell * 0.06f)
         )
 
         if (i == 0) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(skin.glowColor, Color.Transparent),
+                    colors = listOf(if (growthActive) Color(0xFF70F5A0).copy(alpha = 0.55f) else skin.glowColor, Color.Transparent),
                     center = Offset(sx, sy),
-                    radius = cell * 0.95f
+                    radius = cell * 0.92f
                 ),
-                radius = cell * 0.95f,
+                radius = cell * 0.92f,
                 center = Offset(sx, sy)
             )
         }
 
-        drawRoundRect(
+        drawCircle(
             color = segColor,
-            topLeft = Offset(sx - segPx * 0.5f, sy - segPx * 0.5f),
-            size = Size(segPx, segPx),
-            cornerRadius = CornerRadius(corner)
+            radius = radius,
+            center = Offset(sx, sy)
         )
 
-        // Reverse indicator ring on tail segment
-        if (i == n - 1 && state.isReversing) {
-            drawCircle(
-                color = Color(0xFFFFD54F),
-                radius = segPx * 0.32f,
-                center = Offset(sx, sy),
-                style = Stroke(width = cell * 0.06f)
-            )
-        }
-
         if (i == 0) {
-            drawHeadEyes(sx, sy, segPx, state.direction, skin.eyeColor)
+            val deg = (state.headAngleRad * 180f / PI.toFloat())
+            rotate(degrees = deg, pivot = Offset(sx, sy)) {
+                val headPx = radius * 2f
+                val forward = headPx * 0.18f
+                val spread = headPx * 0.22f
+                val eyeR = headPx * 0.12f
+                val pupilR = eyeR * 0.45f
+                val e1 = Offset(sx + forward, sy - spread)
+                val e2 = Offset(sx + forward, sy + spread)
+                drawCircle(Color.White, eyeR * 1.2f, e1)
+                drawCircle(Color.White, eyeR * 1.2f, e2)
+                drawCircle(skin.eyeColor, eyeR * 0.8f, e1 + Offset(eyeR * 0.2f, 0f))
+                drawCircle(skin.eyeColor, eyeR * 0.8f, e2 + Offset(eyeR * 0.2f, 0f))
+                drawCircle(Color.White, pupilR, e1 + Offset(eyeR * 0.35f, -pupilR * 0.3f))
+                drawCircle(Color.White, pupilR, e2 + Offset(eyeR * 0.35f, -pupilR * 0.3f))
+            }
         }
     }
-}
-
-private fun DrawScope.drawHeadEyes(
-    cx: Float,
-    cy: Float,
-    headSize: Float,
-    dir: Direction,
-    eyeColor: Color
-) {
-    val forward = headSize * 0.17f
-    val spread = headSize * 0.22f
-    val eyeR = headSize * 0.115f
-    val pupilR = eyeR * 0.42f
-
-    val (e1, e2) = when (dir) {
-        Direction.RIGHT -> Offset(cx + forward, cy - spread) to Offset(cx + forward, cy + spread)
-        Direction.LEFT -> Offset(cx - forward, cy - spread) to Offset(cx - forward, cy + spread)
-        Direction.UP -> Offset(cx - spread, cy - forward) to Offset(cx + spread, cy - forward)
-        Direction.DOWN -> Offset(cx - spread, cy + forward) to Offset(cx + spread, cy + forward)
-    }
-
-    val lookOffset = Offset(dir.dx * eyeR * 0.25f, dir.dy * eyeR * 0.25f)
-    drawCircle(Color.White.copy(alpha = 0.95f), eyeR * 1.25f, e1)
-    drawCircle(Color.White.copy(alpha = 0.95f), eyeR * 1.25f, e2)
-    drawCircle(eyeColor, eyeR * 0.82f, e1 + lookOffset)
-    drawCircle(eyeColor, eyeR * 0.82f, e2 + lookOffset)
-    drawCircle(Color.White, pupilR, e1 + lookOffset - Offset(pupilR * 0.4f, pupilR * 0.4f))
-    drawCircle(Color.White, pupilR, e2 + lookOffset - Offset(pupilR * 0.4f, pupilR * 0.4f))
 }
 
 private fun DrawScope.drawLightingAndWeatherOverlay(
@@ -761,7 +797,6 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
     halfH: Float,
     cell: Float
 ) {
-    // Weather atmosphere mist / storm tint
     when (state.weather) {
         WeatherType.FOG -> drawRect(Color(0xFFD6E2EA).copy(alpha = 0.18f))
         WeatherType.SANDSTORM -> drawRect(Color(0xFFE5B45C).copy(alpha = 0.20f))
@@ -769,26 +804,24 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
         else -> Unit
     }
 
-    val darknessAlpha = when {
-        state.isUnderground -> 0.72f
-        else -> state.dayPhase.darknessAlpha
-    }
+    val darknessAlpha = if (state.isUnderground) 0.68f else state.dayPhase.darknessAlpha
     val overlayColor = if (state.isUnderground) Color(0xFF0A0D16) else state.dayPhase.tintColor
 
     if (darknessAlpha > 0.01f) {
+        val hasTorchOrLantern = SurvivalInventoryHelper.countItem(state.inventory, SurvivalItemType.LANTERN) > 0 ||
+            SurvivalInventoryHelper.countItem(state.inventory, SurvivalItemType.TORCH) > 0
+        val playerLightMult = if (hasTorchOrLantern) 7.4f else 5.4f
+
         drawIntoCanvas { canvas ->
             val bounds = androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height)
             canvas.saveLayer(bounds, Paint())
             drawRect(color = overlayColor.copy(alpha = darknessAlpha))
 
-            // Light pool around player head
-            val head = state.snakeSegments.firstOrNull()
+            val head = state.snakePoints.firstOrNull()
             if (head != null) {
-                val t = state.moveProgress.coerceIn(0f, 1f)
-                val prv = state.prevSnakeSegments.firstOrNull() ?: head
-                val hx = halfW + ((prv.x + (head.x - prv.x) * t) - state.cameraX) * cell
-                val hy = halfH + ((prv.y + (head.y - prv.y) * t) - state.cameraY) * cell
-                val playerRadius = cell * (if (state.isUnderground) 5.2f else 5.8f)
+                val hx = halfW + (head.x - state.cameraX) * cell
+                val hy = halfH + (head.y - state.cameraY) * cell
+                val playerRadius = cell * playerLightMult
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(Color.Black, Color.Transparent),
@@ -801,7 +834,6 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
                 )
             }
 
-            // Light pools around placed Torches, Lanterns, Campfires & glowing crystals underground
             for (struct in state.structures) {
                 if (struct.type == SurvivalItemType.TORCH ||
                     struct.type == SurvivalItemType.LANTERN ||
@@ -809,14 +841,10 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
                 ) {
                     val lx = halfW + (struct.gx - state.cameraX) * cell
                     val ly = halfH + (struct.gy - state.cameraY) * cell
-                    val lightRadius = cell * 5.6f
+                    val r = cell * (if (struct.type == SurvivalItemType.LANTERN) 6.4f else 5.4f)
                     drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color.Black, Color.Transparent),
-                            center = Offset(lx, ly),
-                            radius = lightRadius
-                        ),
-                        radius = lightRadius,
+                        brush = Brush.radialGradient(listOf(Color.Black, Color.Transparent), Offset(lx, ly), r),
+                        radius = r,
                         center = Offset(lx, ly),
                         blendMode = BlendMode.DstOut
                     )
@@ -827,17 +855,14 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
                 for (node in state.visibleNodes) {
                     if (node.type == ResourceNodeType.CRYSTAL_CLUSTER ||
                         node.type == ResourceNodeType.GLOW_MUSHROOM_PICK ||
-                        node.type == ResourceNodeType.UNDERGROUND_EXIT
+                        node.type == ResourceNodeType.UNDERGROUND_EXIT ||
+                        node.type.chestTier != null
                     ) {
                         val lx = halfW + (node.gx - state.cameraX) * cell
                         val ly = halfH + (node.gy - state.cameraY) * cell
                         drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent),
-                                center = Offset(lx, ly),
-                                radius = cell * 2.8f
-                            ),
-                            radius = cell * 2.8f,
+                            brush = Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent), Offset(lx, ly), cell * 2.9f),
+                            radius = cell * 2.9f,
                             center = Offset(lx, ly),
                             blendMode = BlendMode.DstOut
                         )
@@ -849,7 +874,6 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
         }
     }
 
-    // Gentle stars in upper night sky margin
     if (!state.isUnderground && state.dayPhase == DayPhase.NIGHT) {
         for (i in 0 until 14) {
             val sx = ((i * 97 + 41) % 100) / 100f * size.width

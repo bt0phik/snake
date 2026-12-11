@@ -9,6 +9,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,24 +37,19 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Handyman
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.RotateRight
-import androidx.compose.material.icons.rounded.SlowMotionVideo
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -61,24 +59,33 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.model.Direction
 import com.example.survival.model.SurvivalPanel
 import com.example.survival.model.SurvivalRenderState
 import com.example.survival.model.WeatherType
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 @Composable
@@ -86,10 +93,7 @@ fun SurvivalHud(
     state: SurvivalRenderState,
     onToggleHideHud: () -> Unit,
     onPauseClick: () -> Unit,
-    onToggleStop: () -> Unit,
-    onToggleReverse: () -> Unit,
-    onToggleCreep: () -> Unit,
-    onDirectionClick: (Direction) -> Unit,
+    onJoystickChange: (Float, Float) -> Unit,
     onContextAction: () -> Unit,
     onOpenPanel: (SurvivalPanel) -> Unit,
     onOpenBuildTab: () -> Unit,
@@ -131,148 +135,255 @@ fun SurvivalHud(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // TOP STATUS BAR
+        // TOP STATUS BAR & MINIMAP
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
-                // Hunger, Energy, Level, Coins Capsule
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-                    tonalElevation = 4.dp
+                // Left column: Stats + Location/Weather + Buffs
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                        tonalElevation = 4.dp
                     ) {
-                        MiniGauge(
-                            icon = Icons.Rounded.Restaurant,
-                            value = state.hunger / 100f,
-                            label = "${state.hunger.toInt()}%",
-                            color = Color(0xFFE86F52)
-                        )
-                        MiniGauge(
-                            icon = Icons.Rounded.Bolt,
-                            value = state.energy / 100f,
-                            label = "${state.energy.toInt()}%",
-                            color = Color(0xFF4FB3E8)
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Star, contentDescription = "Уровень", tint = Color(0xFF4F9D7A), modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = "Ур.${state.level}",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                MiniGauge(
+                                    icon = Icons.Rounded.Favorite,
+                                    value = state.hp / state.maxHp.coerceAtLeast(1f),
+                                    label = "${state.hp.toInt()}/${state.maxHp.toInt()}",
+                                    color = Color(0xFFE84F6B),
+                                    widthDp = 62
+                                )
+                                MiniGauge(
+                                    icon = Icons.Rounded.Restaurant,
+                                    value = state.hunger / 100f,
+                                    label = "${state.hunger.toInt()}%",
+                                    color = Color(0xFFE87A48),
+                                    widthDp = 50
+                                )
+                                MiniGauge(
+                                    icon = Icons.Rounded.Bolt,
+                                    value = state.energy / 100f,
+                                    label = "${state.energy.toInt()}%",
+                                    color = Color(0xFF4FB3E8),
+                                    widthDp = 50
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Timeline, contentDescription = "Длина", tint = Color(0xFF56D47A), modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "Длина ${state.snakeLength}/${state.maxSnakeLength}",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Star, contentDescription = "Уровень", tint = Color(0xFF4F9D7A), modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    Text(
+                                        text = "Ур.${state.level}",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.MonetizationOn, contentDescription = "Монеты", tint = Color(0xFFE8A838), modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    Text(
+                                        text = state.coins.toString(),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.MonetizationOn, contentDescription = "Монеты", tint = Color(0xFFE8A838), modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = state.coins.toString(),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
+                    }
+
+                    // Location / Time / Weather strip
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                        tonalElevation = 3.dp
+                    ) {
+                        val areaTitle = if (state.isUnderground) {
+                            state.currentDungeonType?.titleRu ?: "Подземелье"
+                        } else {
+                            state.currentBiome.titleRu
+                        }
+                        val areaAccent = if (state.isUnderground) {
+                            state.currentDungeonType?.accentColor ?: Color(0xFF4BE6DC)
+                        } else {
+                            state.currentBiome.accentColor
+                        }
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(areaAccent)
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = areaTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (state.isUnderground) " • Глубины" else " • ${state.dayPhase.titleRu}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (!state.isUnderground && state.weather != WeatherType.CLEAR) {
+                                Text(
+                                    text = " • ${state.weather.titleRu}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    // Active Buffs
+                    if (state.buffs.hasteRemainingSec > 0f ||
+                        state.buffs.speedRemainingSec > 0f ||
+                        state.buffs.coldShieldRemainingSec > 0f
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (state.buffs.hasteRemainingSec > 0f) {
+                                SmallBuffBadge(Icons.Rounded.Handyman, "${ceil(state.buffs.hasteRemainingSec).toInt()}с", Color(0xFF4F9D7A))
+                            }
+                            if (state.buffs.speedRemainingSec > 0f) {
+                                SmallBuffBadge(Icons.Rounded.Bolt, "${ceil(state.buffs.speedRemainingSec).toInt()}с", Color(0xFF8E5CD9))
+                            }
+                            if (state.buffs.coldShieldRemainingSec > 0f) {
+                                SmallBuffBadge(Icons.Rounded.AcUnit, "${ceil(state.buffs.coldShieldRemainingSec).toInt()}с", Color(0xFF4EB4F0))
+                            }
                         }
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                        tonalElevation = 4.dp
-                    ) {
-                        IconButton(
-                            onClick = onToggleHideHud,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("survival_hide_hud_button")
+                Spacer(modifier = Modifier.width(8.dp))
+
+                // Top-Right: Hide HUD, Pause, and Compact Minimap right below
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                            tonalElevation = 4.dp
                         ) {
-                            Icon(Icons.Rounded.VisibilityOff, contentDescription = "Скрыть интерфейс", modifier = Modifier.size(20.dp))
+                            IconButton(
+                                onClick = onToggleHideHud,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("survival_hide_hud_button")
+                            ) {
+                                Icon(Icons.Rounded.VisibilityOff, contentDescription = "Скрыть интерфейс", modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                            tonalElevation = 4.dp
+                        ) {
+                            IconButton(
+                                onClick = onPauseClick,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("survival_pause_button")
+                            ) {
+                                Icon(Icons.Rounded.Pause, contentDescription = "Пауза")
+                            }
                         }
                     }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                        tonalElevation = 4.dp
-                    ) {
-                        IconButton(
-                            onClick = onPauseClick,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("survival_pause_button")
-                        ) {
-                            Icon(Icons.Rounded.Pause, contentDescription = "Пауза")
-                        }
-                    }
+
+                    SurvivalMinimapCard(
+                        state = state,
+                        onClick = onOpenMapModal,
+                        modifier = Modifier.testTag("survival_minimap")
+                    )
                 }
             }
 
-            // Biome + Time of Day + Weather Strip
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            // Boss Health Bar when inside a Boss Chamber
+            state.activeBoss?.let { boss ->
+                Spacer(modifier = Modifier.height(6.dp))
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                    tonalElevation = 3.dp
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF21141C).copy(alpha = 0.92f),
+                    tonalElevation = 6.dp,
+                    modifier = Modifier
+                        .widthIn(max = 360.dp)
+                        .fillMaxWidth()
+                        .border(1.dp, boss.kind.accentColor.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(state.currentBiome.accentColor)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (state.isUnderground) "Подземные пещеры" else state.currentBiome.titleRu,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = " • ${if (state.isUnderground) "Темно" else state.dayPhase.titleRu}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (!state.isUnderground && state.weather != WeatherType.CLEAR) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Warning, contentDescription = null, tint = boss.kind.accentColor, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = boss.kind.titleRu,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White
+                                )
+                            }
                             Text(
-                                text = " • ${state.weather.titleRu}",
+                                text = "${boss.hp.toInt()} / ${boss.maxHp.toInt()}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
+                                color = Color(0xFFFFD6DF)
                             )
                         }
-                    }
-                }
-
-                // Active Buffs
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (state.buffs.hasteRemainingSec > 0f) {
-                        SmallBuffBadge(Icons.Rounded.Handyman, "${ceil(state.buffs.hasteRemainingSec).toInt()}с", Color(0xFF4F9D7A))
-                    }
-                    if (state.buffs.speedRemainingSec > 0f) {
-                        SmallBuffBadge(Icons.Rounded.Bolt, "${ceil(state.buffs.speedRemainingSec).toInt()}с", Color(0xFF8E5CD9))
-                    }
-                    if (state.buffs.coldShieldRemainingSec > 0f) {
-                        SmallBuffBadge(Icons.Rounded.AcUnit, "${ceil(state.buffs.coldShieldRemainingSec).toInt()}с", Color(0xFF4EB4F0))
+                        LinearProgressIndicator(
+                            progress = { (boss.hp / boss.maxHp.coerceAtLeast(1f)).coerceIn(0f, 1f) },
+                            color = boss.kind.accentColor,
+                            trackColor = Color.White.copy(alpha = 0.16f),
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                        )
                     }
                 }
             }
@@ -282,7 +393,7 @@ fun SurvivalHud(
                 visible = state.activeNotice != null,
                 enter = fadeIn() + slideInVertically { -it / 2 },
                 exit = fadeOut() + slideOutVertically { -it / 2 },
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier.padding(top = 6.dp)
             ) {
                 state.activeNotice?.let { notice ->
                     val accent = Color(notice.accentHex.toInt())
@@ -304,28 +415,28 @@ fun SurvivalHud(
             }
         }
 
-        // BOTTOM AREA: Minimap + Movement / Building / Action Bars
+        // BOTTOM AREA: Analog Joystick (Left) + Context/Build (Right) + Menu Bar
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Building Mode Floating Bar OR Context Action Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
-                // Minimap + Tap to open Full Map
-                SurvivalMinimapCard(
-                    state = state,
-                    onClick = onOpenMapModal,
-                    modifier = Modifier.testTag("survival_minimap")
+                // Virtual Analog Joystick — release stops the snake smoothly
+                AnalogJoystickPad(
+                    isReversing = state.isReversing,
+                    onVectorChange = onJoystickChange,
+                    modifier = Modifier.testTag("survival_analog_joystick")
                 )
 
+                // Right floating actions: Context Action OR Build Toolbar
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -335,11 +446,18 @@ fun SurvivalHud(
                             onClick = onContextAction,
                             shape = RoundedCornerShape(18.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B6E57), contentColor = Color.White),
-                            modifier = Modifier.testTag("survival_context_action_button")
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("survival_context_action_button")
                         ) {
                             Icon(Icons.Rounded.TouchApp, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = state.contextActionLabel, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = state.contextActionLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
@@ -377,56 +495,10 @@ fun SurvivalHud(
                             }
                         }
                     }
-
-                    // Movement Precision Cluster (Stop, Reverse, Creep + Compact D-Pad)
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.End) {
-                            GearTogglePill(
-                                label = if (state.isStopped) "Идти" else "Стоп",
-                                icon = if (state.isStopped) Icons.Rounded.PlayArrow else Icons.Rounded.Stop,
-                                active = state.isStopped,
-                                activeColor = Color(0xFFE86F52),
-                                onClick = onToggleStop,
-                                testTag = "survival_stop_button"
-                            )
-                            GearTogglePill(
-                                label = "Назад",
-                                icon = Icons.Rounded.Undo,
-                                active = state.isReversing,
-                                activeColor = Color(0xFFE8A838),
-                                onClick = onToggleReverse,
-                                testTag = "survival_reverse_button"
-                            )
-                            GearTogglePill(
-                                label = "Медл.",
-                                icon = Icons.Rounded.SlowMotionVideo,
-                                active = state.isCreepSlow,
-                                activeColor = Color(0xFF4FB3E8),
-                                onClick = onToggleCreep,
-                                testTag = "survival_creep_button"
-                            )
-                        }
-
-                        // Compact 4-way directional pad for fine coiling
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            SmallDirBtn(Icons.Rounded.KeyboardArrowUp, "Вверх", "surv_dpad_up") { onDirectionClick(Direction.UP) }
-                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                SmallDirBtn(Icons.Rounded.KeyboardArrowLeft, "Влево", "surv_dpad_left") { onDirectionClick(Direction.LEFT) }
-                                SmallDirBtn(Icons.Rounded.KeyboardArrowDown, "Вниз", "surv_dpad_down") { onDirectionClick(Direction.DOWN) }
-                                SmallDirBtn(Icons.Rounded.KeyboardArrowRight, "Вправо", "surv_dpad_right") { onDirectionClick(Direction.RIGHT) }
-                            }
-                        }
-                    }
                 }
             }
 
-            // Bottom Action Bar: Inventory, Craft, Build, Map/Skills
+            // Bottom Action Bar: Inventory, Craft, Build, Map, Skills
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
@@ -481,17 +553,128 @@ fun SurvivalHud(
 }
 
 @Composable
+private fun AnalogJoystickPad(
+    isReversing: Boolean,
+    onVectorChange: (Float, Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val latestCallback by rememberUpdatedState(onVectorChange)
+    var knobNorm by remember { mutableStateOf(Offset.Zero) }
+    var isPressed by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .size(124.dp)
+            .clip(CircleShape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    isPressed = true
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    val maxTravel = (size.width * 0.5f - 26.dp.toPx()).coerceAtLeast(18f)
+
+                    fun emitFromPos(pos: Offset) {
+                        val rawDx = pos.x - cx
+                        val rawDy = pos.y - cy
+                        val dist = hypot(rawDx, rawDy)
+                        val clamped = dist.coerceAtMost(maxTravel)
+                        val normX = if (dist > 0.5f) (rawDx / dist) * (clamped / maxTravel) else 0f
+                        val normY = if (dist > 0.5f) (rawDy / dist) * (clamped / maxTravel) else 0f
+                        knobNorm = Offset(normX, normY)
+                        latestCallback(normX, normY)
+                    }
+
+                    emitFromPos(down.position)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val active = event.changes.firstOrNull { it.id == down.id }
+                        if (active == null || !active.pressed) {
+                            break
+                        }
+                        active.consume()
+                        emitFromPos(active.position)
+                    }
+                    isPressed = false
+                    knobNorm = Offset.Zero
+                    latestCallback(0f, 0f)
+                }
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width * 0.5f, size.height * 0.5f)
+            val outerR = size.minDimension * 0.48f
+            val maxTravel = outerR - 22.dp.toPx()
+
+            drawCircle(
+                color = Color(0xFF16202A).copy(alpha = if (isPressed) 0.62f else 0.44f),
+                radius = outerR,
+                center = center
+            )
+            drawCircle(
+                color = if (isReversing) Color(0xFFE8A838).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.34f),
+                radius = outerR,
+                center = center,
+                style = Stroke(width = 2.dp.toPx())
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.14f),
+                radius = outerR * 0.52f,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
+            )
+
+            // Subtle directional ticks
+            for (i in 0 until 4) {
+                val a = i * 1.570796f
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.28f),
+                    radius = 2.5.dp.toPx(),
+                    center = Offset(center.x + cos(a) * (outerR * 0.78f), center.y + sin(a) * (outerR * 0.78f))
+                )
+            }
+
+            // Movable thumb knob
+            val knobCenter = Offset(
+                center.x + knobNorm.x * maxTravel,
+                center.y + knobNorm.y * maxTravel
+            )
+            val knobR = 23.dp.toPx()
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        if (isPressed) Color(0xFF7BF2AE) else Color(0xFFDCEBF7),
+                        if (isPressed) Color(0xFF39A86E) else Color(0xFF7B93AB)
+                    ),
+                    center = knobCenter,
+                    radius = knobR
+                ),
+                radius = knobR,
+                center = knobCenter
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.55f),
+                radius = knobR,
+                center = knobCenter,
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+        }
+    }
+}
+
+@Composable
 private fun MiniGauge(
     icon: ImageVector,
     value: Float,
     label: String,
-    color: Color
+    color: Color,
+    widthDp: Int = 54
 ) {
-    Column(horizontalAlignment = Alignment.Start, modifier = Modifier.width(56.dp)) {
+    Column(horizontalAlignment = Alignment.Start, modifier = Modifier.width(widthDp.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
             Spacer(modifier = Modifier.width(3.dp))
-            Text(text = label, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+            Text(text = label, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
         }
         Spacer(modifier = Modifier.height(2.dp))
         LinearProgressIndicator(
@@ -514,65 +697,6 @@ private fun SmallBuffBadge(icon: ImageVector, text: String, color: Color) {
             Spacer(modifier = Modifier.width(3.dp))
             Text(text = text, style = MaterialTheme.typography.labelSmall)
         }
-    }
-}
-
-@Composable
-private fun GearTogglePill(
-    label: String,
-    icon: ImageVector,
-    active: Boolean,
-    activeColor: Color,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (active) activeColor else MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-        tonalElevation = 3.dp,
-        modifier = Modifier
-            .height(48.dp)
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = if (active) Color.White else MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
-}
-
-@Composable
-private fun SmallDirBtn(
-    icon: ImageVector,
-    contentDesc: String,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.80f))
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(13.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = contentDesc, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -619,7 +743,7 @@ private fun SurvivalMinimapCard(
         color = Color(0xFF161D26).copy(alpha = 0.86f),
         tonalElevation = 4.dp,
         modifier = modifier
-            .size(86.dp)
+            .size(80.dp)
             .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
     ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
@@ -630,7 +754,7 @@ private fun SurvivalMinimapCard(
             for (pt in state.minimapPoints) {
                 val px = cx + pt.dx * scale
                 val py = cy + pt.dy * scale
-                val dotSize = if (pt.kind == 1) scale * 2.6f else scale * 2.1f
+                val dotSize = if (pt.kind == 1 || pt.kind == 2) scale * 2.8f else scale * 2.1f
                 drawRect(
                     color = Color(pt.colorArgb),
                     topLeft = Offset(px - dotSize * 0.5f, py - dotSize * 0.5f),
@@ -638,7 +762,6 @@ private fun SurvivalMinimapCard(
                 )
             }
 
-            // Magic Compass bearing arrow around minimap edge
             state.compassBearing?.let { (bx, by) ->
                 val ang = atan2(by, bx)
                 val r = size.minDimension * 0.42f
@@ -649,8 +772,7 @@ private fun SurvivalMinimapCard(
                 )
             }
 
-            // Player dot
-            drawCircle(Color.White, 3.2.dp.toPx(), Offset(cx, cy))
+            drawCircle(Color.White, 3.dp.toPx(), Offset(cx, cy))
         }
     }
 }
