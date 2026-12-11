@@ -24,6 +24,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -60,6 +61,7 @@ import com.example.ui.survival.SurvivalMenuOverlayHost
 import com.example.ui.survival.SurvivalSaveSlotsDialog
 import com.example.ui.theme.SnakeWorldTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -88,12 +90,19 @@ class MainActivity : ComponentActivity() {
                                 "APPLICATION_KEY missing from CreationExtras"
                             }
                             val db = SnakeDatabase.getInstance(app)
-                            val firestoreDb = FirebaseFirestore.getInstance(
-                                app.getString(R.string.firestore_database_id)
-                            )
+                            val transport = if (FirebaseApp.getApps(app).isNotEmpty()) {
+                                runCatching {
+                                    val firestoreDb = FirebaseFirestore.getInstance(
+                                        app.getString(R.string.firestore_database_id)
+                                    )
+                                    FirestoreMultiplayerTransport(firestoreDb)
+                                }.getOrNull()
+                            } else {
+                                null
+                            }
                             SurvivalViewModel(
                                 survivalRepo = SurvivalRepository(db.survivalDao()),
-                                firestoreTransport = FirestoreMultiplayerTransport(firestoreDb)
+                                firestoreTransport = transport
                             )
                         }
                     }
@@ -123,10 +132,15 @@ fun SnakeWorldApp(
     val survivalLevel by survivalViewModel.savedLevel.collectAsStateWithLifecycle()
     val saveSlots by survivalViewModel.saveSlots.collectAsStateWithLifecycle()
     val lobbyState by survivalViewModel.lobbyState.collectAsStateWithLifecycle()
+    val appContext = LocalContext.current.applicationContext
 
     LaunchedEffect(Unit) {
-        Firebase.auth.authStateFlow().collect { user ->
-            survivalViewModel.syncFirebaseAuthUser(user)
+        if (FirebaseApp.getApps(appContext).isNotEmpty()) {
+            runCatching { Firebase.auth.authStateFlow() }
+                .getOrNull()
+                ?.collect { user ->
+                    survivalViewModel.syncFirebaseAuthUser(user)
+                }
         }
     }
 

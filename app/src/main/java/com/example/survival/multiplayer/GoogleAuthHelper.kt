@@ -14,6 +14,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -42,6 +43,9 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     awaitClose { removeAuthStateListener(listener) }
 }
 
+fun isFirebaseConfigured(context: Context): Boolean =
+    runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)
+
 private fun resolveWebClientId(context: Context): String? {
     val resId = context.resources.getIdentifier(
         "default_web_client_id",
@@ -61,7 +65,11 @@ fun attemptSilentGoogleSignIn(
     scope: CoroutineScope,
     onResult: (FirebaseUser?) -> Unit
 ) {
-    val current = Firebase.auth.currentUser
+    if (!isFirebaseConfigured(context)) {
+        onResult(null)
+        return
+    }
+    val current = runCatching { Firebase.auth.currentUser }.getOrNull()
     if (current != null) {
         onResult(current)
         return
@@ -109,6 +117,10 @@ fun launchInteractiveGoogleSignIn(
     onAuthError: (String) -> Unit,
     onAuthCancelled: () -> Unit = {}
 ) {
+    if (!isFirebaseConfigured(context)) {
+        onAuthError("В этой сборке отсутствует google-services.json — используйте локальный Wi-Fi или добавьте конфиг Firebase при сборке")
+        return
+    }
     val activity = context.findActivity() ?: run {
         onAuthError("Не удалось запустить вход Google без окна приложения")
         return
@@ -158,7 +170,9 @@ fun signOutGoogleAccount(
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                if (isFirebaseConfigured(context)) {
+                    runCatching { Firebase.auth.signOut() }
+                }
                 onComplete()
             }
         }

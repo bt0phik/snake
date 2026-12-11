@@ -58,6 +58,7 @@ import com.example.survival.model.MultiplayerRole
 import com.example.survival.multiplayer.LanProtocol
 import com.example.survival.multiplayer.MultiplayerLobbyState
 import com.example.survival.multiplayer.attemptSilentGoogleSignIn
+import com.example.survival.multiplayer.isFirebaseConfigured
 import com.example.survival.multiplayer.launchInteractiveGoogleSignIn
 import com.example.survival.multiplayer.signOutGoogleAccount
 import com.google.firebase.auth.FirebaseUser
@@ -91,13 +92,43 @@ fun MultiplayerOnlineSection(
     var joinCodeInput by remember { mutableStateOf("") }
     var copiedCodeBanner by remember { mutableStateOf(false) }
 
-    LaunchedEffect(lobbyState.isSignedIn) {
-        if (!lobbyState.isSignedIn && !silentTried) {
+    val firebaseReady = remember(context) { isFirebaseConfigured(context) }
+
+    LaunchedEffect(lobbyState.isSignedIn, firebaseReady) {
+        if (firebaseReady && !lobbyState.isSignedIn && !silentTried) {
             silentTried = true
             attemptSilentGoogleSignIn(context, scope) { user ->
                 if (user != null) onAuthUserChanged(user)
             }
         }
+    }
+
+    if (!firebaseReady) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 3.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Rounded.Public, contentDescription = null, tint = Color(0xFF2B6E57), modifier = Modifier.size(26.dp))
+                    Text(
+                        text = "Онлайн-серверы не подключены к этой сборке",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+                Text(
+                    text = "При сборке APK на GitHub не был передан файл конфигурации Firebase (google-services.json). Добавьте его содержимое в GitHub Secret GOOGLE_SERVICES_JSON (или GOOGLE_SERVICES_JSON_BASE64) и перезапустите сборку, либо используйте вкладку «Локальный Wi-Fi».",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        return
     }
 
     if (!lobbyState.isSignedIn) {
