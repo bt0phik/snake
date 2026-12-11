@@ -100,11 +100,11 @@ enum class ResourceNodeType(
     val requiredSnakeLength: Int = 4,
     val chestTier: ChestTier? = null
 ) {
-    YOUNG_TREE("Молодое дерево", requiresLoop = true, blocksMovement = true, Color(0xFF6BC47D), Color(0xFF9C724D), 0.50f, requiredSnakeLength = 6),
-    TREE("Обычное дерево", requiresLoop = true, blocksMovement = true, Color(0xFF4E945F), Color(0xFF8B6B52), 0.70f, requiredSnakeLength = 10),
-    LARGE_TREE("Крупное дерево", requiresLoop = true, blocksMovement = true, Color(0xFF2E7346), Color(0xFF6E4B32), 1.00f, requiredSnakeLength = 18),
-    CACTUS_TREE("Кактус", requiresLoop = true, blocksMovement = true, Color(0xFF4CA862), Color(0xFF83D496), 0.65f, requiredSnakeLength = 8),
-    MAGIC_TREE("Магическое дерево", requiresLoop = true, blocksMovement = true, Color(0xFF8E5CD9), Color(0xFFD5B0FF), 0.85f, requiredSnakeLength = 12),
+    YOUNG_TREE("Молодое дерево", requiresLoop = true, blocksMovement = true, Color(0xFF6BC47D), Color(0xFF9C724D), 0.55f, requiredSnakeLength = 6),
+    TREE("Обычное дерево", requiresLoop = true, blocksMovement = true, Color(0xFF4E945F), Color(0xFF8B6B52), 0.75f, requiredSnakeLength = 10),
+    LARGE_TREE("Крупное дерево", requiresLoop = true, blocksMovement = true, Color(0xFF2E7346), Color(0xFF6E4B32), 1.05f, requiredSnakeLength = 18),
+    CACTUS_TREE("Кактус", requiresLoop = true, blocksMovement = true, Color(0xFF4CA862), Color(0xFF83D496), 0.70f, requiredSnakeLength = 8),
+    MAGIC_TREE("Магическое дерево", requiresLoop = true, blocksMovement = true, Color(0xFF8E5CD9), Color(0xFFD5B0FF), 0.90f, requiredSnakeLength = 12),
     MUSHROOM_TREE("Гигантский гриб", requiresLoop = true, blocksMovement = true, Color(0xFFDF68AB), Color(0xFFFFD1EE), 0.75f, requiredSnakeLength = 10),
     ROCK("Камень", requiresLoop = true, blocksMovement = true, Color(0xFF7D8794), Color(0xFFB5BFC9), 0.75f, requiredSnakeLength = 8),
     IRON_VEIN("Железная руда", requiresLoop = true, blocksMovement = true, Color(0xFF8A6756), Color(0xFFE0B499), 0.85f, requiredSnakeLength = 10),
@@ -142,6 +142,7 @@ data class ResourceNode(
     val type: ResourceNodeType,
     val subtypeItem: SurvivalItemType? = null,
     val harvestProgress: Float = 0f,
+    val wrapPreviewRatio: Float = 0f,
     val regrowthRemainingSec: Float = 0f,
     val looted: Boolean = false,
     val dungeonType: DungeonType? = null,
@@ -164,19 +165,22 @@ enum class EnemyKind(
     val moveSpeed: Float,
     val primaryColor: Color,
     val accentColor: Color,
-    val isBoss: Boolean = false
+    val isBoss: Boolean = false,
+    val defense: Float = 2f,
+    val physicalResist: Float = 0.10f,
+    val magicResist: Float = 0.10f
 ) {
-    STONE_BEETLE("Каменный жук", 40f, 10f, 1.55f, Color(0xFF636B78), Color(0xFFE0B46B)),
-    GLOW_SHROOM_FIEND("Грибное существо", 48f, 12f, 1.45f, Color(0xFFD95BB0), Color(0xFFFFD6F4)),
-    UNDERGROUND_SLIME("Подземный слизень", 36f, 9f, 1.95f, Color(0xFF52D17A), Color(0xFFC2FFD6)),
-    CRYSTAL_GUARD("Кристальный страж", 58f, 14f, 2.15f, Color(0xFF39C9D6), Color(0xFFE0FFFF)),
-    ANCIENT_GUARDIAN("Древний страж", 64f, 15f, 1.75f, Color(0xFF4A5363), Color(0xFFF5C84C)),
+    STONE_BEETLE("Каменный жук", 68f, 11f, 1.50f, Color(0xFF636B78), Color(0xFFE0B46B), defense = 5f, physicalResist = 0.30f, magicResist = 0.05f),
+    GLOW_SHROOM_FIEND("Грибное существо", 76f, 12f, 1.45f, Color(0xFFD95BB0), Color(0xFFFFD6F4), defense = 3f, physicalResist = 0.10f, magicResist = 0.25f),
+    UNDERGROUND_SLIME("Подземный слизень", 56f, 9f, 1.90f, Color(0xFF52D17A), Color(0xFFC2FFD6), defense = 2f, physicalResist = 0.20f, magicResist = 0.05f),
+    CRYSTAL_GUARD("Кристальный страж", 94f, 14f, 2.05f, Color(0xFF39C9D6), Color(0xFFE0FFFF), defense = 4f, physicalResist = 0.15f, magicResist = 0.42f),
+    ANCIENT_GUARDIAN("Древний страж", 108f, 15f, 1.70f, Color(0xFF4A5363), Color(0xFFF5C84C), defense = 6f, physicalResist = 0.25f, magicResist = 0.25f),
 
     // Bosses
-    BOSS_STONE_GOLEM("БОСС: Каменный голем", 170f, 18f, 1.35f, Color(0xFF5A6270), Color(0xFFFF9B42), isBoss = true),
-    BOSS_MUSHROOM_WARDEN("БОСС: Грибной страж", 185f, 19f, 1.55f, Color(0xFFC94494), Color(0xFFFFE0F4), isBoss = true),
-    BOSS_CRYSTAL_DRAGON("БОСС: Кристальный дракон", 210f, 21f, 2.05f, Color(0xFF2FB8D6), Color(0xFFBFFBFF), isBoss = true),
-    BOSS_ANCIENT_KEEPER("БОСС: Древний хранитель", 230f, 22f, 1.75f, Color(0xFF343C4A), Color(0xFFFFD54F), isBoss = true)
+    BOSS_STONE_GOLEM("БОСС: Каменный голем", 240f, 19f, 1.32f, Color(0xFF5A6270), Color(0xFFFF9B42), isBoss = true, defense = 8f, physicalResist = 0.35f, magicResist = 0.12f),
+    BOSS_MUSHROOM_WARDEN("БОСС: Грибной страж", 260f, 20f, 1.50f, Color(0xFFC94494), Color(0xFFFFE0F4), isBoss = true, defense = 6f, physicalResist = 0.18f, magicResist = 0.32f),
+    BOSS_CRYSTAL_DRAGON("БОСС: Кристальный дракон", 290f, 22f, 1.95f, Color(0xFF2FB8D6), Color(0xFFBFFBFF), isBoss = true, defense = 7f, physicalResist = 0.20f, magicResist = 0.45f),
+    BOSS_ANCIENT_KEEPER("БОСС: Древний хранитель", 320f, 24f, 1.70f, Color(0xFF343C4A), Color(0xFFFFD54F), isBoss = true, defense = 9f, physicalResist = 0.28f, magicResist = 0.28f)
 }
 
 data class DungeonEnemy(
@@ -189,7 +193,12 @@ data class DungeonEnemy(
     val hp: Float = kind.maxHp,
     val maxHp: Float = kind.maxHp,
     val actionTimer: Float = 2f,
-    val pulseAlpha: Float = 0f
+    val pulseAlpha: Float = 0f,
+    val hitCooldownSec: Float = 0f,
+    val hurtFlashSec: Float = 0f,
+    val knockbackVx: Float = 0f,
+    val knockbackVy: Float = 0f,
+    val lastDamageText: String? = null
 )
 
 enum class DungeonTileKind {
@@ -329,9 +338,11 @@ data class SurvivalBuffState(
 enum class SurvivalPanel {
     NONE,
     INVENTORY,
+    EQUIPMENT,
     CRAFTING,
     SKILLS_QUESTS,
-    MERCHANT
+    MERCHANT,
+    TRADE
 }
 
 data class SurvivalHudNotice(
@@ -345,7 +356,50 @@ data class SurvivalMinimapPoint(
     val dx: Int,
     val dy: Int,
     val colorArgb: Int,
-    val kind: Int // 0 = terrain, 1 = structure, 2 = dungeon/chest/merchant, 3 = pet/enemy
+    val kind: Int // 0 = terrain, 1 = structure, 2 = dungeon/chest/merchant, 3 = pet/enemy, 4 = remote player
+)
+
+enum class MultiplayerRole {
+    SOLO,
+    HOST,
+    CLIENT
+}
+
+data class RemotePlayerState(
+    val playerId: String,
+    val name: String,
+    val colorArgb: Int,
+    val snakePoints: List<SnakePoint> = emptyList(),
+    val headAngleRad: Float = 0f,
+    val hp: Float = 100f,
+    val maxHp: Float = 100f,
+    val level: Int = 1,
+    val isUnderground: Boolean = false,
+    val dungeonId: String? = null,
+    val armorTier: ArmorMaterialTier? = null
+)
+
+data class TradeOfferEntry(
+    val item: SurvivalItemType,
+    val count: Int
+)
+
+data class TradeSessionState(
+    val sessionId: String,
+    val partnerId: String,
+    val partnerName: String,
+    val myOffer: List<TradeOfferEntry> = emptyList(),
+    val myCoins: Int = 0,
+    val myConfirmed: Boolean = false,
+    val partnerOffer: List<TradeOfferEntry> = emptyList(),
+    val partnerCoins: Int = 0,
+    val partnerConfirmed: Boolean = false
+)
+
+data class IncomingTradeInvite(
+    val sessionId: String,
+    val fromPlayerId: String,
+    val fromPlayerName: String
 )
 
 data class SurvivalRenderState(
@@ -360,6 +414,8 @@ data class SurvivalRenderState(
     val maxSnakeLength: Int = 24,
     val growthAnimTimer: Float = 0f,
     val isReversing: Boolean = false,
+    val isMoving: Boolean = false,
+    val touchTargetWorld: SnakePoint? = null,
     val cameraX: Float = 0f,
     val cameraY: Float = 0f,
     val elapsedTime: Float = 0f,
@@ -385,6 +441,9 @@ data class SurvivalRenderState(
     val buffs: SurvivalBuffState = SurvivalBuffState(),
     val inventory: List<InventorySlot> = emptyList(),
     val inventoryCapacity: Int = 20,
+    val equipment: Map<EquipmentSlot, SurvivalItemType?> = emptyMap(),
+    val equipmentBonuses: ComputedEquipmentBonuses = ComputedEquipmentBonuses(),
+    val craftHoldingSlot: InventorySlot? = null,
     val baseStorage: List<InventorySlot> = emptyList(),
     val baseStorageCapacity: Int = 24,
     val structures: List<PlacedStructure> = emptyList(),
@@ -407,8 +466,18 @@ data class SurvivalRenderState(
     val nearBed: Boolean = false,
     val nearMerchant: MerchantNpc? = null,
     val contextActionLabel: String? = null,
+    val attackCooldownRatio: Float = 0f,
     val activeNotice: SurvivalHudNotice? = null,
     val chestReveal: ChestLootReveal? = null,
     val compassBearing: Pair<Float, Float>? = null,
-    val minimapPoints: List<SurvivalMinimapPoint> = emptyList()
+    val minimapPoints: List<SurvivalMinimapPoint> = emptyList(),
+    val multiplayerRole: MultiplayerRole = MultiplayerRole.SOLO,
+    val multiplayerRoomLabel: String? = null,
+    val connectionWarning: String? = null,
+    val remotePlayers: List<RemotePlayerState> = emptyList(),
+    val incomingTrade: IncomingTradeInvite? = null,
+    val activeTrade: TradeSessionState? = null,
+    val activeSlotName: String = "Мой мир",
+    val activeWorldSeed: Long = 0L,
+    val onlineRoomCode: String? = null
 )

@@ -178,34 +178,115 @@ class SurvivalWorldManager(
         return getBaseSurfaceChunkNodes(cx, cy).firstOrNull { it.gx == gx && it.gy == gy }
     }
 
-    fun isMovementBlocked(gx: Int, gy: Int, isUnderground: Boolean, activeDungeon: DungeonInstance? = null): Boolean {
+    fun obstacleHalfExtentAt(gx: Int, gy: Int, isUnderground: Boolean, activeDungeon: DungeonInstance? = null): Float {
         if (isUnderground && activeDungeon != null) {
-            if (gx !in 0 until activeDungeon.width || gy !in 0 until activeDungeon.height) return true
+            if (gx !in 0 until activeDungeon.width || gy !in 0 until activeDungeon.height) return 0.49f
             val tile = activeDungeon.tiles[gy * activeDungeon.width + gx]
             if (tile == DungeonTileKind.WALL || tile == DungeonTileKind.VOID || tile == DungeonTileKind.SECRET_WALL) {
-                return true
+                return 0.48f
             }
         }
         val struct = getStructureAt(gx, gy, isUnderground, activeDungeon?.id)
-        if (struct != null) {
-            return struct.type.blocksMovement
+        if (struct != null && struct.type.blocksMovement) {
+            return 0.43f
         }
-        val node = getNodeAt(gx, gy, isUnderground, activeDungeon) ?: return false
-        return node.type.blocksMovement && !node.looted && node.regrowthRemainingSec <= 0f
+        val node = getNodeAt(gx, gy, isUnderground, activeDungeon) ?: return 0f
+        if (!node.type.blocksMovement || node.looted || node.regrowthRemainingSec > 0f) return 0f
+        return when (node.type) {
+            ResourceNodeType.LARGE_TREE -> 0.40f
+            else -> 0.34f
+        }
     }
 
-    fun isContinuousPositionBlocked(fx: Float, fy: Float, isUnderground: Boolean, activeDungeon: DungeonInstance?): Boolean {
-        val r = 0.32f
-        val samples = arrayOf(
-            fx.roundToInt() to fy.roundToInt(),
-            (fx - r).roundToInt() to (fy - r).roundToInt(),
-            (fx + r).roundToInt() to (fy - r).roundToInt(),
-            (fx - r).roundToInt() to (fy + r).roundToInt(),
-            (fx + r).roundToInt() to (fy + r).roundToInt()
-        )
-        for ((gx, gy) in samples) {
-            if (isMovementBlocked(gx, gy, isUnderground, activeDungeon)) {
-                return true
+    fun isMovementBlocked(gx: Int, gy: Int, isUnderground: Boolean, activeDungeon: DungeonInstance? = null): Boolean {
+        return obstacleHalfExtentAt(gx, gy, isUnderground, activeDungeon) > 0f
+    }
+
+    /**
+     * Unified Circle-vs-Tile-AABB collision push-out resolver.
+     * Ensures the snake head and body segments slide cleanly along walls, corners,
+     * trees, and structures without ever penetrating or snagging between objects.
+     */
+    fun resolveCircleCollision(
+        fx: Float,
+        fy: Float,
+        radius: Float,
+        isUnderground: Boolean,
+        activeDungeon: DungeonInstance?
+    ): Pair<Float, Float> {
+        var cx = fx
+        var cy = fy
+
+        repeat(3) {
+            val baseGx = cx.roundToInt()
+            val baseGy = cy.roundToInt()
+            for (gy in (baseGy - 1)..(baseGy + 1)) {
+                for (gx in (baseGx - 1)..(baseGx + 1)) {
+                    val half = obstacleHalfExtentAt(gx, gy, isUnderground, activeDungeon)
+                    if (half <= 0f) continue
+
+                    val minX = gx - half
+                    val maxX = gx + half
+                    val minY = gy - half
+                    val maxY = gy + half
+
+                    val closestX = cx.coerceIn(minX, maxX)
+                    val closestY = cy.coerceIn(minY, maxY)
+                    val dx = cx - closestX
+                    val dy = cy - closestY
+                    val distSq = dx * dx + dy * dy
+
+                    if (distSq < radius * radius) {
+                        if (distSq > 1e-6f) {
+                            val dist = kotlin.math.sqrt(distSq)
+                            val push = radius - dist + 0.002f
+                            cx += (dx / dist) * push
+                            cy += (dy / dist) * push
+                        } else {
+                            // Deep inside obstacle center -> eject toward nearest unblocked neighbor face
+                            val leftBlocked = obstacleHalfExtentAt(gx - 1, gy, isUnderground, activeDungeon) > 0f
+                            val rightBlocked = obstacleHalfExtentAt(gx + 1, gy, isUnderground, activeDungeon) > 0f
+                            val topBlocked = obstacleHalfExtentAt(gx, gy - 1, isUnderground, activeDungeon) > 0f
+                            val bottomBlocked = obstacleHalfExtentAt(gx, gy + 1, isUnderground, activeDungeon) > 0f
+                            val leftDist = abs(cx - minX) + if (leftBlocked) 10f else 0f
+                            val rightDist = abs(maxX - cx) + if (rightBlocked) 10f else 0f
+                            val topDist = abs(cy - minY) + if (topBlocked) 10f else 0f
+                            val bottomDist = abs(maxY - cy) + if (bottomBlocked) 10f else 0f
+                            val minEdge = minOf(leftDist, rightDist, topDist, bottomDist)
+                            when (minEdge) {
+                                leftDist -> cx = minX - radius - 0.005f
+                                rightDist -> cx = maxX + radius + 0.005f
+                                topDist -> cy = minY - radius - 0.005f
+                                else -> cy = maxY + radius + 0.005f
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return cx to cy
+    }
+
+    fun isContinuousPositionBlocked(
+        fx: Float,
+        fy: Float,
+        isUnderground: Boolean,
+        activeDungeon: DungeonInstance?,
+        radius: Float = 0.27f
+    ): Boolean {
+        val baseGx = fx.roundToInt()
+        val baseGy = fy.roundToInt()
+        for (gy in (baseGy - 1)..(baseGy + 1)) {
+            for (gx in (baseGx - 1)..(baseGx + 1)) {
+                val half = obstacleHalfExtentAt(gx, gy, isUnderground, activeDungeon)
+                if (half <= 0f) continue
+                val closestX = fx.coerceIn(gx - half, gx + half)
+                val closestY = fy.coerceIn(gy - half, gy + half)
+                val dx = fx - closestX
+                val dy = fy - closestY
+                if (dx * dx + dy * dy < radius * radius) {
+                    return true
+                }
             }
         }
         return false

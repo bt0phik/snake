@@ -1,6 +1,7 @@
 package com.example.survival.data
 
 import com.example.data.SurvivalDao
+import com.example.data.SurvivalSlotEntity
 import com.example.data.SurvivalStateEntity
 import com.example.model.BiomeType
 import com.example.model.Direction
@@ -8,6 +9,7 @@ import com.example.model.GridPos
 import com.example.survival.engine.PersistedDungeonSummary
 import com.example.survival.model.CreatureKind
 import com.example.survival.model.DungeonType
+import com.example.survival.model.EquipmentSlot
 import com.example.survival.model.InventorySlot
 import com.example.survival.model.PlacedStructure
 import com.example.survival.model.ResourceNode
@@ -16,6 +18,8 @@ import com.example.survival.model.SkillBranch
 import com.example.survival.model.SnakePoint
 import com.example.survival.model.SurvivalItemType
 import com.example.survival.model.WorldCreature
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -46,28 +50,110 @@ data class SurvivalSaveData(
     val unlockedRecipes: Set<String>,
     val questProgress: Map<String, Int>,
     val completedQuests: Set<String>,
-    val dungeons: List<PersistedDungeonSummary> = emptyList()
+    val dungeons: List<PersistedDungeonSummary> = emptyList(),
+    val equipment: Map<EquipmentSlot, SurvivalItemType?> = emptyMap(),
+    val craftHoldingSlot: InventorySlot? = null,
+    val mpName: String = "Игрок",
+    val mpColorArgb: Int = 0xFF47B581.toInt()
+)
+
+data class SurvivalSlotSummary(
+    val slotId: Int,
+    val slotName: String,
+    val seed: Long,
+    val level: Int,
+    val updatedAtMs: Long
 )
 
 class SurvivalRepository(private val dao: SurvivalDao) {
 
-    suspend fun getSavedSummary(): Pair<Boolean, Int> {
-        val entity = dao.getSurvivalOnce()
-        return if (entity == null || entity.stateJson.isBlank()) {
-            false to 1
+    val slotsFlow: Flow<List<SurvivalSlotSummary>> = dao.observeSlots().map { list ->
+        list.map { it.toSummary() }
+    }
+
+    private fun SurvivalSlotEntity.toSummary(): SurvivalSlotSummary {
+        val resolvedSeed = if (seed != 0L) {
+            seed
         } else {
-            true to entity.level.coerceAtLeast(1)
+            runCatching { JSONObject(stateJson).optLong("seed", 0L) }.getOrDefault(0L)
+        }
+        return SurvivalSlotSummary(
+            slotId = slotId,
+            slotName = slotName.ifBlank { "Мир #$slotId" },
+            seed = resolvedSeed,
+            level = level.coerceAtLeast(1),
+            updatedAtMs = updatedAtMs
+        )
+    }
+
+    suspend fun listSlots(): List<SurvivalSlotSummary> {
+        var existing = dao.getSlotsOnce()
+        if (existing.isEmpty()) {
+            val legacy = dao.getSurvivalOnce()
+            if (legacy != null && legacy.stateJson.isNotBlank()) {
+                val parsedSeed = runCatching { JSONObject(legacy.stateJson).optLong("seed", 0L) }.getOrDefault(0L)
+                dao.upsertSlot(
+                    SurvivalSlotEntity(
+                        slotId = 0,
+                        slotName = "Мой мир",
+                        seed = parsedSeed,
+                        level = legacy.level.coerceAtLeast(1),
+                        updatedAtMs = System.currentTimeMillis(),
+                        stateJson = legacy.stateJson
+                    )
+                )
+                existing = dao.getSlotsOnce()
+            }
+        }
+        return existing.map { it.toSummary() }
+    }
+
+    suspend fun getSavedSummary(): Pair<Boolean, Int> {
+        val slots = listSlots()
+        val top = slots.firstOrNull()
+        return if (top != null) {
+            true to top.level
+        } else {
+            false to 1
         }
     }
 
     suspend fun load(): SurvivalSaveData? {
+        val slots = listSlots()
+        val first = slots.firstOrNull()
+        if (first != null) {
+            return loadSlot(first.slotId)
+        }
         val entity = dao.getSurvivalOnce() ?: return null
         if (entity.stateJson.isBlank()) return null
         return runCatching { decodeJson(entity.stateJson) }.getOrNull()
     }
 
-    suspend fun save(data: SurvivalSaveData) {
+    suspend fun loadSlot(slotId: Int): SurvivalSaveData? {
+        val entity = dao.getSlotById(slotId) ?: return null
+        if (entity.stateJson.isBlank()) return null
+        return runCatching { decodeJson(entity.stateJson) }.getOrNull()
+    }
+
+    suspend fun saveToSlot(slotId: Int?, slotName: String?, data: SurvivalSaveData): Int {
         val json = encodeJson(data)
+        val now = System.currentTimeMillis()
+        val existing = if (slotId != null && slotId > 0) dao.getSlotById(slotId) else null
+        val cleanName = slotName?.trim()?.take(24)?.ifEmpty { null }
+            ?: existing?.slotName
+            ?: "Мир"
+
+        val rowId = dao.upsertSlot(
+            SurvivalSlotEntity(
+                slotId = existing?.slotId ?: 0,
+                slotName = cleanName,
+                seed = data.seed,
+                level = data.level.coerceAtLeast(1),
+                updatedAtMs = now,
+                stateJson = json
+            )
+        )
+        // Keep legacy id=1 mirror updated cleanly
         dao.upsertSurvival(
             SurvivalStateEntity(
                 id = 1,
@@ -75,6 +161,23 @@ class SurvivalRepository(private val dao: SurvivalDao) {
                 stateJson = json
             )
         )
+        return existing?.slotId ?: rowId.toInt()
+    }
+
+    suspend fun renameSlot(slotId: Int, newName: String) {
+        val clean = newName.trim().take(24)
+        if (clean.isNotEmpty()) {
+            dao.renameSlot(slotId, clean, System.currentTimeMillis())
+        }
+    }
+
+    suspend fun deleteSlot(slotId: Int) {
+        dao.deleteSlotById(slotId)
+    }
+
+    suspend fun save(data: SurvivalSaveData) {
+        val first = listSlots().firstOrNull()
+        saveToSlot(first?.slotId, first?.slotName, data)
     }
 
     suspend fun clear() {
@@ -168,6 +271,23 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             })
         }
         root.put("dungeons", dunArr)
+
+        val eqObj = JSONObject()
+        data.equipment.forEach { (slot, item) ->
+            if (item != null) eqObj.put(slot.id, item.id)
+        }
+        root.put("equip", eqObj)
+
+        data.craftHoldingSlot?.let { hold ->
+            if (!hold.isEmpty && hold.item != null) {
+                root.put("craftHold", JSONObject().apply {
+                    put("id", hold.item.id)
+                    put("c", hold.count)
+                })
+            }
+        }
+        root.put("mpName", data.mpName)
+        root.put("mpCol", data.mpColorArgb)
 
         return root.toString()
     }
@@ -347,6 +467,28 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             }
         }
 
+        val eqMap = mutableMapOf<EquipmentSlot, SurvivalItemType?>()
+        val eqObj = root.optJSONObject("equip")
+        if (eqObj != null) {
+            EquipmentSlot.entries.forEach { slot ->
+                val id = eqObj.optString(slot.id, "")
+                if (id.isNotEmpty()) {
+                    SurvivalItemType.fromId(id)?.let { item -> eqMap[slot] = item }
+                }
+            }
+        }
+
+        val holdObj = root.optJSONObject("craftHold")
+        val craftHold = if (holdObj != null) {
+            val id = holdObj.optString("id", "")
+            val c = holdObj.optInt("c", 0)
+            val item = if (id.isNotEmpty()) SurvivalItemType.fromId(id) else null
+            if (item != null && c > 0) InventorySlot(item, c) else null
+        } else null
+
+        val mpName = root.optString("mpName", "Игрок").ifBlank { "Игрок" }
+        val mpCol = root.optInt("mpCol", 0xFF47B581.toInt())
+
         return SurvivalSaveData(
             seed = seed,
             segments = segs.ifEmpty { (0 until 14).map { GridPos(-it, 0) } },
@@ -374,7 +516,11 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             unlockedRecipes = recipes,
             questProgress = qp,
             completedQuests = compQuests,
-            dungeons = dungeons
+            dungeons = dungeons,
+            equipment = eqMap,
+            craftHoldingSlot = craftHold,
+            mpName = mpName,
+            mpColorArgb = mpCol
         )
     }
 

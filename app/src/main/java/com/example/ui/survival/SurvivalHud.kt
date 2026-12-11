@@ -9,8 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +26,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,14 +44,18 @@ import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -59,33 +63,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.survival.model.EquipmentSlot
+import com.example.survival.model.MultiplayerRole
 import com.example.survival.model.SurvivalPanel
 import com.example.survival.model.SurvivalRenderState
 import com.example.survival.model.WeatherType
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.sin
 
 @Composable
@@ -93,8 +90,8 @@ fun SurvivalHud(
     state: SurvivalRenderState,
     onToggleHideHud: () -> Unit,
     onPauseClick: () -> Unit,
-    onJoystickChange: (Float, Float) -> Unit,
     onContextAction: () -> Unit,
+    onQuickUseItem: () -> Unit,
     onOpenPanel: (SurvivalPanel) -> Unit,
     onOpenBuildTab: () -> Unit,
     onOpenMapModal: () -> Unit,
@@ -102,6 +99,7 @@ fun SurvivalHud(
     onPlaceBuild: () -> Unit,
     onDismantleBuild: () -> Unit,
     onExitBuild: () -> Unit,
+    onRequestTradeWithPlayer: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (state.hideHud) {
@@ -148,7 +146,6 @@ fun SurvivalHud(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                // Left column: Stats + Location/Weather + Buffs
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -178,25 +175,25 @@ fun SurvivalHud(
                                     value = state.hunger / 100f,
                                     label = "${state.hunger.toInt()}%",
                                     color = Color(0xFFE87A48),
-                                    widthDp = 50
+                                    widthDp = 48
                                 )
                                 MiniGauge(
                                     icon = Icons.Rounded.Bolt,
                                     value = state.energy / 100f,
                                     label = "${state.energy.toInt()}%",
                                     color = Color(0xFF4FB3E8),
-                                    widthDp = 50
+                                    widthDp = 48
                                 )
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Rounded.Timeline, contentDescription = "Длина", tint = Color(0xFF56D47A), modifier = Modifier.size(14.dp))
-                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Spacer(modifier = Modifier.width(2.dp))
                                     Text(
-                                        text = "Длина ${state.snakeLength}/${state.maxSnakeLength}",
+                                        text = "${state.snakeLength}/${state.maxSnakeLength}",
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -218,6 +215,18 @@ fun SurvivalHud(
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
+                                }
+                                val totalDefPct = ((state.equipmentBonuses.physicalDefense + state.equipmentBonuses.magicDefense) * 50f).toInt()
+                                if (totalDefPct > 0) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Shield, contentDescription = "Защита", tint = Color(0xFF7FD5FA), modifier = Modifier.size(13.dp))
+                                        Spacer(modifier = Modifier.width(2.dp))
+                                        Text(
+                                            text = "${totalDefPct}%",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -274,6 +283,75 @@ fun SurvivalHud(
                         }
                     }
 
+                    // Multiplayer Room & Teammates Bar (tap player chip to trade!)
+                    if (state.multiplayerRole != MultiplayerRole.SOLO) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            state.multiplayerRoomLabel?.let { lbl ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFF1F3647).copy(alpha = 0.90f),
+                                    tonalElevation = 2.dp
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.Wifi, contentDescription = null, tint = Color(0xFF56F29A), modifier = Modifier.size(13.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = lbl,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            if (state.remotePlayers.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    state.remotePlayers.forEach { rp ->
+                                        Surface(
+                                            onClick = { onRequestTradeWithPlayer(rp.playerId) },
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                                            tonalElevation = 3.dp,
+                                            modifier = Modifier.testTag("hud_player_${rp.playerId}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(rp.colorArgb))
+                                                )
+                                                Spacer(Modifier.width(5.dp))
+                                                Text(
+                                                    text = "${rp.name} (${rp.hp.toInt()})",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    maxLines = 1
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                                Icon(
+                                                    Icons.Rounded.SwapHoriz,
+                                                    contentDescription = "Предложить обмен",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Active Buffs
                     if (state.buffs.hasteRemainingSec > 0f ||
                         state.buffs.speedRemainingSec > 0f ||
@@ -295,7 +373,6 @@ fun SurvivalHud(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // Top-Right: Hide HUD, Pause, and Compact Minimap right below
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -336,6 +413,26 @@ fun SurvivalHud(
                         onClick = onOpenMapModal,
                         modifier = Modifier.testTag("survival_minimap")
                     )
+                }
+            }
+
+            // Connection Warning Banner in LAN Multiplayer
+            state.connectionWarning?.let { warn ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF4D1E24).copy(alpha = 0.92f),
+                    tonalElevation = 5.dp,
+                    modifier = Modifier.widthIn(max = 380.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(warn, style = MaterialTheme.typography.labelMedium, color = Color.White)
+                    }
                 }
             }
 
@@ -415,26 +512,42 @@ fun SurvivalHud(
             }
         }
 
-        // BOTTOM AREA: Analog Joystick (Left) + Context/Build (Right) + Menu Bar
+        // BOTTOM AREA: Touch Hint + Quick Item + Context/Build + Menu Bar (NO Virtual Joystick)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
-                // Virtual Analog Joystick — release stops the snake smoothly
-                AnalogJoystickPad(
-                    isReversing = state.isReversing,
-                    onVectorChange = onJoystickChange,
-                    modifier = Modifier.testTag("survival_analog_joystick")
-                )
+                // Equipped Quick-Use Item button (Left/Bottom if assigned)
+                val quickItem = state.equipment[EquipmentSlot.QUICK_ITEM]
+                if (quickItem != null) {
+                    FilledTonalButton(
+                        onClick = onQuickUseItem,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("survival_quick_item_button")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(quickItem.primaryColor)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(quickItem.titleRu, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
 
                 // Right floating actions: Context Action OR Build Toolbar
                 Column(
@@ -442,10 +555,15 @@ fun SurvivalHud(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (state.contextActionLabel != null && state.buildModeItem == null) {
+                        val onCd = state.attackCooldownRatio > 0.05f && state.contextActionLabel.startsWith("Ударить")
                         Button(
                             onClick = onContextAction,
+                            enabled = !onCd,
                             shape = RoundedCornerShape(18.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B6E57), contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (state.contextActionLabel.startsWith("Ударить")) Color(0xFFB83A4E) else Color(0xFF2B6E57),
+                                contentColor = Color.White
+                            ),
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("survival_context_action_button")
@@ -498,7 +616,7 @@ fun SurvivalHud(
                 }
             }
 
-            // Bottom Action Bar: Inventory, Craft, Build, Map, Skills
+            // Bottom Action Bar: Inventory(+Equipment), Craft, Build, Map, Skills
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
@@ -514,13 +632,13 @@ fun SurvivalHud(
                     HudTabButton(
                         icon = Icons.Rounded.Backpack,
                         label = "Инвентарь",
-                        selected = state.openPanel == SurvivalPanel.INVENTORY,
+                        selected = state.openPanel == SurvivalPanel.INVENTORY || state.openPanel == SurvivalPanel.EQUIPMENT,
                         onClick = { onOpenPanel(SurvivalPanel.INVENTORY) },
                         testTag = "survival_inventory_button"
                     )
                     HudTabButton(
                         icon = Icons.Rounded.Handyman,
-                        label = "Крафт",
+                        label = if (state.craftHoldingSlot != null) "Крафт (!)" else "Крафт",
                         selected = state.openPanel == SurvivalPanel.CRAFTING,
                         onClick = { onOpenPanel(SurvivalPanel.CRAFTING) },
                         testTag = "survival_craft_button"
@@ -548,116 +666,6 @@ fun SurvivalHud(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun AnalogJoystickPad(
-    isReversing: Boolean,
-    onVectorChange: (Float, Float) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val latestCallback by rememberUpdatedState(onVectorChange)
-    var knobNorm by remember { mutableStateOf(Offset.Zero) }
-    var isPressed by remember { mutableStateOf(false) }
-
-    Box(
-        modifier = modifier
-            .size(124.dp)
-            .clip(CircleShape)
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    isPressed = true
-                    val cx = size.width * 0.5f
-                    val cy = size.height * 0.5f
-                    val maxTravel = (size.width * 0.5f - 26.dp.toPx()).coerceAtLeast(18f)
-
-                    fun emitFromPos(pos: Offset) {
-                        val rawDx = pos.x - cx
-                        val rawDy = pos.y - cy
-                        val dist = hypot(rawDx, rawDy)
-                        val clamped = dist.coerceAtMost(maxTravel)
-                        val normX = if (dist > 0.5f) (rawDx / dist) * (clamped / maxTravel) else 0f
-                        val normY = if (dist > 0.5f) (rawDy / dist) * (clamped / maxTravel) else 0f
-                        knobNorm = Offset(normX, normY)
-                        latestCallback(normX, normY)
-                    }
-
-                    emitFromPos(down.position)
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val active = event.changes.firstOrNull { it.id == down.id }
-                        if (active == null || !active.pressed) {
-                            break
-                        }
-                        active.consume()
-                        emitFromPos(active.position)
-                    }
-                    isPressed = false
-                    knobNorm = Offset.Zero
-                    latestCallback(0f, 0f)
-                }
-            }
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width * 0.5f, size.height * 0.5f)
-            val outerR = size.minDimension * 0.48f
-            val maxTravel = outerR - 22.dp.toPx()
-
-            drawCircle(
-                color = Color(0xFF16202A).copy(alpha = if (isPressed) 0.62f else 0.44f),
-                radius = outerR,
-                center = center
-            )
-            drawCircle(
-                color = if (isReversing) Color(0xFFE8A838).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.34f),
-                radius = outerR,
-                center = center,
-                style = Stroke(width = 2.dp.toPx())
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = 0.14f),
-                radius = outerR * 0.52f,
-                center = center,
-                style = Stroke(width = 1.dp.toPx())
-            )
-
-            // Subtle directional ticks
-            for (i in 0 until 4) {
-                val a = i * 1.570796f
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.28f),
-                    radius = 2.5.dp.toPx(),
-                    center = Offset(center.x + cos(a) * (outerR * 0.78f), center.y + sin(a) * (outerR * 0.78f))
-                )
-            }
-
-            // Movable thumb knob
-            val knobCenter = Offset(
-                center.x + knobNorm.x * maxTravel,
-                center.y + knobNorm.y * maxTravel
-            )
-            val knobR = 23.dp.toPx()
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        if (isPressed) Color(0xFF7BF2AE) else Color(0xFFDCEBF7),
-                        if (isPressed) Color(0xFF39A86E) else Color(0xFF7B93AB)
-                    ),
-                    center = knobCenter,
-                    radius = knobR
-                ),
-                radius = knobR,
-                center = knobCenter
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = 0.55f),
-                radius = knobR,
-                center = knobCenter,
-                style = Stroke(width = 1.6.dp.toPx())
-            )
         }
     }
 }
@@ -754,7 +762,7 @@ private fun SurvivalMinimapCard(
             for (pt in state.minimapPoints) {
                 val px = cx + pt.dx * scale
                 val py = cy + pt.dy * scale
-                val dotSize = if (pt.kind == 1 || pt.kind == 2) scale * 2.8f else scale * 2.1f
+                val dotSize = if (pt.kind == 1 || pt.kind == 2 || pt.kind == 4) scale * 2.9f else scale * 2.1f
                 drawRect(
                     color = Color(pt.colorArgb),
                     topLeft = Offset(px - dotSize * 0.5f, py - dotSize * 0.5f),

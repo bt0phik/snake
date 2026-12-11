@@ -43,18 +43,25 @@ import com.example.survival.SurvivalViewModel
 import com.example.survival.data.SurvivalRepository
 import com.example.survival.model.ItemCategory
 import com.example.survival.model.SurvivalPanel
+import com.example.survival.multiplayer.FirestoreMultiplayerTransport
+import com.example.survival.multiplayer.authStateFlow
 import com.example.ui.components.HudOverlay
 import com.example.ui.components.WorldCanvas
 import com.example.ui.screens.CodexScreen
 import com.example.ui.screens.GameOverOverlay
 import com.example.ui.screens.MainMenuScreen
+import com.example.ui.screens.MultiplayerScreen
 import com.example.ui.screens.PauseOverlay
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SkinsScreen
 import com.example.ui.survival.SurvivalCanvas
 import com.example.ui.survival.SurvivalHud
 import com.example.ui.survival.SurvivalMenuOverlayHost
+import com.example.ui.survival.SurvivalSaveSlotsDialog
 import com.example.ui.theme.SnakeWorldTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,7 +88,13 @@ class MainActivity : ComponentActivity() {
                                 "APPLICATION_KEY missing from CreationExtras"
                             }
                             val db = SnakeDatabase.getInstance(app)
-                            SurvivalViewModel(survivalRepo = SurvivalRepository(db.survivalDao()))
+                            val firestoreDb = FirebaseFirestore.getInstance(
+                                app.getString(R.string.firestore_database_id)
+                            )
+                            SurvivalViewModel(
+                                survivalRepo = SurvivalRepository(db.survivalDao()),
+                                firestoreTransport = FirestoreMultiplayerTransport(firestoreDb)
+                            )
                         }
                     }
                 )
@@ -108,6 +121,14 @@ fun SnakeWorldApp(
     val survivalParticles by survivalViewModel.particles.collectAsStateWithLifecycle()
     val survivalHasSave by survivalViewModel.hasSave.collectAsStateWithLifecycle()
     val survivalLevel by survivalViewModel.savedLevel.collectAsStateWithLifecycle()
+    val saveSlots by survivalViewModel.saveSlots.collectAsStateWithLifecycle()
+    val lobbyState by survivalViewModel.lobbyState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        Firebase.auth.authStateFlow().collect { user ->
+            survivalViewModel.syncFirebaseAuthUser(user)
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, currentScreen) {
@@ -136,6 +157,8 @@ fun SnakeWorldApp(
     ) { screen ->
         when (screen) {
             ScreenRoute.MAIN_MENU -> {
+                var showSaveSlotsDialog by remember { mutableStateOf(false) }
+
                 MainMenuScreen(
                     progress = progress,
                     currentGameStatus = renderState.status,
@@ -147,13 +170,34 @@ fun SnakeWorldApp(
                         viewModel.resumeGame()
                     },
                     onSurvivalClick = {
-                        survivalViewModel.startOrContinueSurvival(forceNewWorld = false)
-                        viewModel.navigateTo(ScreenRoute.SURVIVAL)
+                        showSaveSlotsDialog = true
+                    },
+                    onMultiplayerClick = {
+                        viewModel.navigateTo(ScreenRoute.MULTIPLAYER)
                     },
                     onSkinsClick = { viewModel.navigateTo(ScreenRoute.SKINS) },
                     onCodexClick = { viewModel.navigateTo(ScreenRoute.CODEX) },
                     onSettingsClick = { viewModel.navigateTo(ScreenRoute.SETTINGS) }
                 )
+
+                if (showSaveSlotsDialog) {
+                    SurvivalSaveSlotsDialog(
+                        slots = saveSlots,
+                        onDismiss = { showSaveSlotsDialog = false },
+                        onPlaySlot = { slotId ->
+                            showSaveSlotsDialog = false
+                            survivalViewModel.startSurvivalSlot(slotId)
+                            viewModel.navigateTo(ScreenRoute.SURVIVAL)
+                        },
+                        onCreateSlot = { slotName, seedInput ->
+                            showSaveSlotsDialog = false
+                            survivalViewModel.createAndStartSurvivalSlot(slotName, seedInput)
+                            viewModel.navigateTo(ScreenRoute.SURVIVAL)
+                        },
+                        onRenameSlot = survivalViewModel::renameSurvivalSlot,
+                        onDeleteSlot = survivalViewModel::deleteSurvivalSlot
+                    )
+                }
             }
 
             ScreenRoute.GAME -> {
@@ -284,6 +328,8 @@ fun SnakeWorldApp(
                 BackHandler {
                     when {
                         survivalState.chestReveal != null -> survivalViewModel.dismissChestReveal()
+                        survivalState.incomingTrade != null -> survivalViewModel.respondTradeInvite(false)
+                        survivalState.activeTrade != null -> survivalViewModel.cancelTradeSession()
                         showMapModal -> showMapModal = false
                         survivalState.openPanel != SurvivalPanel.NONE -> survivalViewModel.openPanel(SurvivalPanel.NONE)
                         survivalState.buildModeItem != null -> survivalViewModel.exitBuildMode()
@@ -332,15 +378,16 @@ fun SnakeWorldApp(
                         renderState = survivalState,
                         particles = survivalParticles,
                         skin = activeSkin,
-                        getSurfaceTileArgb = survivalViewModel::getSurfaceTileArgb
+                        getSurfaceTileArgb = survivalViewModel::getSurfaceTileArgb,
+                        onTouchMoveInput = survivalViewModel::onTouchMoveInput
                     )
 
                     SurvivalHud(
                         state = survivalState,
                         onToggleHideHud = survivalViewModel::toggleHideHud,
                         onPauseClick = { survivalViewModel.setPaused(true) },
-                        onJoystickChange = survivalViewModel::onJoystickInput,
                         onContextAction = survivalViewModel::performContextAction,
+                        onQuickUseItem = survivalViewModel::useQuickEquippedItem,
                         onOpenPanel = { panel ->
                             initialInventoryCat = null
                             survivalViewModel.openPanel(panel)
@@ -357,7 +404,8 @@ fun SnakeWorldApp(
                         onRotateBuild = survivalViewModel::rotateBuild,
                         onPlaceBuild = survivalViewModel::placeBuilding,
                         onDismantleBuild = survivalViewModel::dismantleStructureInFront,
-                        onExitBuild = survivalViewModel::exitBuildMode
+                        onExitBuild = survivalViewModel::exitBuildMode,
+                        onRequestTradeWithPlayer = survivalViewModel::requestTradeWithPlayer
                     )
 
                     SurvivalMenuOverlayHost(
@@ -374,16 +422,65 @@ fun SnakeWorldApp(
                             viewModel.navigateTo(ScreenRoute.MAIN_MENU)
                         },
                         onUseSlot = survivalViewModel::useOrEquipSlot,
+                        onEquipSlot = survivalViewModel::equipInventorySlot,
+                        onUnequipSlot = survivalViewModel::unequipEquipmentSlot,
                         onDropSlot = survivalViewModel::dropSlot,
                         onSwapSlots = survivalViewModel::swapSlots,
                         onSortInventory = survivalViewModel::sortInventory,
                         onTransferToStorage = survivalViewModel::transferToStorage,
                         onWithdrawFromStorage = survivalViewModel::withdrawFromStorage,
                         onCraftRecipe = survivalViewModel::craftRecipe,
+                        onClaimHoldingSlot = survivalViewModel::claimCraftHoldingSlot,
                         onUpgradeSkill = survivalViewModel::upgradeSkill,
-                        onExecuteTrade = survivalViewModel::executeTrade
+                        onExecuteTrade = survivalViewModel::executeTrade,
+                        onRespondTradeInvite = survivalViewModel::respondTradeInvite,
+                        onAdjustTradeItem = survivalViewModel::adjustTradeOfferItem,
+                        onAdjustTradeCoins = survivalViewModel::adjustTradeCoins,
+                        onConfirmTrade = survivalViewModel::confirmTradeSession,
+                        onCancelTrade = survivalViewModel::cancelTradeSession
                     )
                 }
+            }
+
+            ScreenRoute.MULTIPLAYER -> {
+                BackHandler {
+                    survivalViewModel.leaveMultiplayerLobby()
+                    viewModel.navigateTo(ScreenRoute.MAIN_MENU)
+                }
+                MultiplayerScreen(
+                    lobbyState = lobbyState,
+                    saveSlots = saveSlots,
+                    onSelectMode = survivalViewModel::setMultiplayerMode,
+                    onAuthUserChanged = survivalViewModel::syncFirebaseAuthUser,
+                    onStartDiscovery = survivalViewModel::startLanDiscovery,
+                    onStopDiscovery = survivalViewModel::stopLanDiscovery,
+                    onUpdateProfile = survivalViewModel::updateMultiplayerProfile,
+                    onCreateLanRoom = { useExistingSave, slotId, customSlotName, seedInput ->
+                        survivalViewModel.createHostRoom(
+                            useExistingSave = useExistingSave,
+                            slotId = slotId,
+                            customSlotName = customSlotName,
+                            customSeedInput = seedInput
+                        )
+                    },
+                    onCreateOnlineServer = survivalViewModel::createOnlineHostServer,
+                    onEnterHostedWorld = {
+                        survivalViewModel.enterHostedWorld()
+                        viewModel.navigateTo(ScreenRoute.SURVIVAL)
+                    },
+                    onJoinLanRoom = { ip, port ->
+                        survivalViewModel.joinLanRoom(ip, port) {
+                            viewModel.navigateTo(ScreenRoute.SURVIVAL)
+                        }
+                    },
+                    onJoinOnlineByCode = { roomCode ->
+                        survivalViewModel.joinOnlineServerByCode(roomCode) {
+                            viewModel.navigateTo(ScreenRoute.SURVIVAL)
+                        }
+                    },
+                    onLeaveLobby = survivalViewModel::leaveMultiplayerLobby,
+                    onBackClick = { viewModel.navigateTo(ScreenRoute.MAIN_MENU) }
+                )
             }
 
             ScreenRoute.SKINS -> {

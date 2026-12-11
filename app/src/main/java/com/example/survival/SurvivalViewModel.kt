@@ -11,23 +11,32 @@ import com.example.model.FloatingParticle
 import com.example.model.GridPos
 import com.example.survival.data.SurvivalRepository
 import com.example.survival.data.SurvivalSaveData
+import com.example.survival.data.SurvivalSeedHelper
+import com.example.survival.data.SurvivalSlotSummary
 import com.example.survival.engine.PersistedDungeonSummary
+import com.example.survival.engine.SurvivalCombatHelper
 import com.example.survival.engine.SurvivalInventoryHelper
 import com.example.survival.engine.SurvivalMovementEngine
 import com.example.survival.engine.SurvivalWorldManager
 import com.example.survival.model.ChestLootReveal
 import com.example.survival.model.ChestTier
+import com.example.survival.model.ComputedEquipmentBonuses
 import com.example.survival.model.CraftRecipe
 import com.example.survival.model.DayPhase
 import com.example.survival.model.DungeonEnemy
 import com.example.survival.model.DungeonInstance
 import com.example.survival.model.DungeonTileKind
+import com.example.survival.model.EnemyKind
+import com.example.survival.model.EquipmentSlot
 import com.example.survival.model.FoodEffectType
+import com.example.survival.model.IncomingTradeInvite
 import com.example.survival.model.InventorySlot
 import com.example.survival.model.ItemCategory
 import com.example.survival.model.MerchantNpc
 import com.example.survival.model.MerchantOffer
+import com.example.survival.model.MultiplayerRole
 import com.example.survival.model.PlacedStructure
+import com.example.survival.model.RemotePlayerState
 import com.example.survival.model.ResourceNode
 import com.example.survival.model.ResourceNodeType
 import com.example.survival.model.SkillBranch
@@ -40,8 +49,27 @@ import com.example.survival.model.SurvivalPanel
 import com.example.survival.model.SurvivalQuest
 import com.example.survival.model.SurvivalRecipes
 import com.example.survival.model.SurvivalRenderState
+import com.example.survival.model.TradeOfferEntry
+import com.example.survival.model.TradeSessionState
 import com.example.survival.model.WeatherType
+import com.example.survival.multiplayer.DiscoveredLanRoom
+import com.example.survival.multiplayer.FirestoreMultiplayerTransport
+import com.example.survival.multiplayer.LanMultiplayerTransport
+import com.example.survival.multiplayer.LanProtocol
+import com.example.survival.multiplayer.LobbyPlayerSummary
+import com.example.survival.multiplayer.MultiplayerCodec
+import com.example.survival.multiplayer.MultiplayerLobbyState
+import com.example.survival.multiplayer.MultiplayerMode
+import com.example.survival.multiplayer.OperationType
+import com.example.survival.multiplayer.handleFirestoreError
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,20 +77,28 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.EnumMap
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
 class SurvivalViewModel(
-    private val survivalRepo: SurvivalRepository
+    private val survivalRepo: SurvivalRepository,
+    private val firestoreTransport: FirestoreMultiplayerTransport? = null
 ) : ViewModel() {
 
     private val soundEngine = SoundEngine()
     private val world = SurvivalWorldManager()
     private val random = Random(System.currentTimeMillis())
+    private val lanTransport = LanMultiplayerTransport()
 
     private val _renderState = MutableStateFlow(SurvivalRenderState())
     val renderState: StateFlow<SurvivalRenderState> = _renderState.asStateFlow()
@@ -76,14 +112,30 @@ class SurvivalViewModel(
     private val _savedLevel = MutableStateFlow(1)
     val savedLevel: StateFlow<Int> = _savedLevel.asStateFlow()
 
+    private val _saveSlots = MutableStateFlow<List<SurvivalSlotSummary>>(emptyList())
+    val saveSlots: StateFlow<List<SurvivalSlotSummary>> = _saveSlots.asStateFlow()
+
+    private val _lobbyState = MutableStateFlow(
+        MultiplayerLobbyState(playerId = "p_${UUID.randomUUID().toString().take(8)}")
+    )
+    val lobbyState: StateFlow<MultiplayerLobbyState> = _lobbyState.asStateFlow()
+
     private var loopJob: Job? = null
+    private var mpSyncJob: Job? = null
+    private var reconnectJob: Job? = null
+    private var onlinePublicServersJob: Job? = null
     private val activeParticles = ArrayList<FloatingParticle>(96)
 
-    // Continuous Snake State
+    // Continuous Snake State & Touch Steering
     private val snakePoints = ArrayList<SnakePoint>(48)
     private var headAngleRad = 0f
-    private var joyInputX = 0f
-    private var joyInputY = 0f
+    private var touchActive = false
+    private var inputDirX = 0f
+    private var inputDirY = 0f
+    private var lastMoveDirX = 1f
+    private var lastMoveDirY = 0f
+    private var inputAllowReverse = false
+    private var touchSpeedRamp = 0f
     private var isReversing = false
     private var growthAnimTimer = 0f
 
@@ -102,6 +154,7 @@ class SurvivalViewModel(
     private var invulnTimer = 0f
     private var hurtFlashAlpha = 0f
     private var heatDamageTimer = 0f
+    private var playerAttackCooldownSec = 0f
     private var hunger = 100f
     private var energy = 100f
     private var coins = 20
@@ -118,8 +171,12 @@ class SurvivalViewModel(
     private var autoSaveTimer = 0f
     private var shortTreeHintCooldown = 0f
 
+    // Inventory, Equipment & Craft Holding Cell
     private val inventory = MutableList(20) { InventorySlot() }
     private val baseStorage = MutableList(24) { InventorySlot() }
+    private val equipment: MutableMap<EquipmentSlot, SurvivalItemType?> = EnumMap(EquipmentSlot::class.java)
+    private var craftHoldingSlot: InventorySlot? = null
+
     private val unlockedRecipes = mutableSetOf<String>()
     private val unlockedBiomes = mutableSetOf(BiomeType.GREEN_PLAINS.id)
     private val questProgress = mutableMapOf<String, Int>()
@@ -134,50 +191,177 @@ class SurvivalViewModel(
     private var noticeTimer = 0f
     private var chestReveal: ChestLootReveal? = null
 
+    // Active Save Slot State
+    private var activeSlotId: Int? = null
+    private var activeSlotName: String = "Мой мир"
+
+    // Multiplayer Runtime State
+    private var multiplayerRole = MultiplayerRole.SOLO
+    private var isOnlineSession = false
+    private var mpRoomId: String = ""
+    private var onlineRoomHostUid: String = ""
+    private var mpHostIp: String = "127.0.0.1"
+    private var mpHostPort: Int = LanProtocol.DEFAULT_TCP_PORT
+    private var mpConnectionWarning: String? = null
+    private val peerIdToPlayerId = ConcurrentHashMap<String, String>()
+    private val playerIdToPeerId = ConcurrentHashMap<String, String>()
+    private val playerIdToUid = ConcurrentHashMap<String, String>()
+    private val uidToPlayerId = ConcurrentHashMap<String, String>()
+    private val remotePlayersMap = ConcurrentHashMap<String, RemotePlayerState>()
+    private var incomingTrade: IncomingTradeInvite? = null
+    private var activeTrade: TradeSessionState? = null
+    private var lastTouchWorldPoint: SnakePoint? = null
+
     init {
         viewModelScope.launch {
-            val (saved, lvl) = survivalRepo.getSavedSummary()
-            _hasSave.value = saved
-            _savedLevel.value = lvl
+            val initialSlots = survivalRepo.listSlots()
+            _saveSlots.value = initialSlots
+            val top = initialSlots.firstOrNull()
+            if (top != null) {
+                activeSlotId = top.slotId
+                activeSlotName = top.slotName
+                _hasSave.value = true
+                _savedLevel.value = top.level
+                survivalRepo.loadSlot(top.slotId)?.let { save ->
+                    _lobbyState.update {
+                        it.copy(
+                            playerName = save.mpName,
+                            selectedColorArgb = save.mpColorArgb
+                        )
+                    }
+                }
+            }
+            survivalRepo.slotsFlow.collect { slots ->
+                _saveSlots.value = slots
+                val first = slots.firstOrNull()
+                _hasSave.value = first != null
+                _savedLevel.value = first?.level ?: 1
+            }
         }
     }
 
     fun getSurfaceTileArgb(gx: Int, gy: Int): Int = world.surfaceTileArgb(gx, gy)
 
     fun startOrContinueSurvival(forceNewWorld: Boolean = false) {
+        stopMultiplayerSession(disconnectClients = true, keepProfile = true)
+        multiplayerRole = MultiplayerRole.SOLO
+        isOnlineSession = false
         viewModelScope.launch {
-            val save = if (forceNewWorld) null else survivalRepo.load()
-            if (save != null) {
-                applySaveData(save)
+            val slots = survivalRepo.listSlots()
+            if (!forceNewWorld && slots.isNotEmpty()) {
+                val target = slots.first()
+                val save = survivalRepo.loadSlot(target.slotId)
+                if (save != null) {
+                    activeSlotId = target.slotId
+                    activeSlotName = target.slotName
+                    applySaveData(save)
+                } else {
+                    activeSlotId = null
+                    activeSlotName = target.slotName
+                    initFreshSurvivalWorld(slotName = activeSlotName)
+                }
             } else {
-                initFreshSurvivalWorld()
+                activeSlotId = null
+                activeSlotName = if (slots.isEmpty()) "Мой мир" else "Мир #${slots.size + 1}"
+                initFreshSurvivalWorld(slotName = activeSlotName)
             }
-            isPaused = false
-            openPanel = SurvivalPanel.NONE
-            buildModeItem = null
-            chestReveal = null
-            joyInputX = 0f
-            joyInputY = 0f
+            prepareRuntimeStart()
             publishRenderState()
             startLoop()
         }
     }
 
+    fun startSurvivalSlot(slotId: Int) {
+        stopMultiplayerSession(disconnectClients = true, keepProfile = true)
+        multiplayerRole = MultiplayerRole.SOLO
+        isOnlineSession = false
+        viewModelScope.launch {
+            val summary = _saveSlots.value.firstOrNull { it.slotId == slotId }
+            val loaded = survivalRepo.loadSlot(slotId)
+            activeSlotId = slotId
+            activeSlotName = summary?.slotName ?: "Мой мир"
+            if (loaded != null) {
+                applySaveData(loaded)
+            } else {
+                initFreshSurvivalWorld(customSeed = summary?.seed?.takeIf { it != 0L }, slotName = activeSlotName)
+            }
+            prepareRuntimeStart()
+            publishRenderState()
+            startLoop()
+        }
+    }
+
+    fun createAndStartSurvivalSlot(slotName: String, seedInput: String) {
+        stopMultiplayerSession(disconnectClients = true, keepProfile = true)
+        multiplayerRole = MultiplayerRole.SOLO
+        isOnlineSession = false
+        viewModelScope.launch {
+            val existingCount = survivalRepo.listSlots().size
+            val cleanName = slotName.trim().take(24).ifEmpty { "Мир #${existingCount + 1}" }
+            val parsedSeed = SurvivalSeedHelper.parseSeedInput(seedInput) ?: SurvivalSeedHelper.generateRandomSeed()
+            activeSlotId = null
+            activeSlotName = cleanName
+            initFreshSurvivalWorld(customSeed = parsedSeed, slotName = cleanName)
+            prepareRuntimeStart()
+            publishRenderState()
+            startLoop()
+        }
+    }
+
+    fun renameSurvivalSlot(slotId: Int, newName: String) {
+        val clean = newName.trim().take(24)
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            survivalRepo.renameSlot(slotId, clean)
+            if (activeSlotId == slotId) {
+                activeSlotName = clean
+                if (_renderState.value.isActive) {
+                    publishRenderState()
+                }
+            }
+        }
+    }
+
+    fun deleteSurvivalSlot(slotId: Int) {
+        viewModelScope.launch {
+            survivalRepo.deleteSlot(slotId)
+            if (activeSlotId == slotId) {
+                activeSlotId = null
+            }
+        }
+    }
+
+    private fun prepareRuntimeStart() {
+        isPaused = false
+        openPanel = SurvivalPanel.NONE
+        buildModeItem = null
+        chestReveal = null
+        incomingTrade = null
+        activeTrade = null
+        mpConnectionWarning = null
+        resetTouchInput()
+    }
+
     fun pauseAndExit() {
         loopJob?.cancel()
         loopJob = null
-        joyInputX = 0f
-        joyInputY = 0f
-        persistNow()
+        resetTouchInput()
+        if (multiplayerRole == MultiplayerRole.HOST) {
+            persistNow()
+        } else if (multiplayerRole == MultiplayerRole.SOLO) {
+            persistNow()
+        }
+        if (multiplayerRole != MultiplayerRole.SOLO) {
+            stopMultiplayerSession(disconnectClients = true, keepProfile = true)
+        }
         _renderState.update { it.copy(isActive = false, isPaused = false) }
     }
 
     fun setPaused(paused: Boolean) {
         isPaused = paused
         if (paused) {
-            joyInputX = 0f
-            joyInputY = 0f
-            persistNow()
+            resetTouchInput()
+            if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
         }
         publishRenderState()
     }
@@ -189,8 +373,7 @@ class SurvivalViewModel(
 
     fun openPanel(panel: SurvivalPanel) {
         soundEngine.playUiClick()
-        joyInputX = 0f
-        joyInputY = 0f
+        resetTouchInput()
         openPanel = if (openPanel == panel) SurvivalPanel.NONE else panel
         publishRenderState()
     }
@@ -200,18 +383,67 @@ class SurvivalViewModel(
         publishRenderState()
     }
 
-    fun onJoystickInput(dx: Float, dy: Float) {
-        if (isPaused || openPanel != SurvivalPanel.NONE || chestReveal != null) {
-            joyInputX = 0f
-            joyInputY = 0f
+    /**
+     * Touch-screen directional control relative to snake head:
+     * touching moves toward finger; releasing cleanly decelerates to 0.
+     */
+    fun onTouchMoveInput(
+        dirX: Float,
+        dirY: Float,
+        allowReverse: Boolean,
+        isTouching: Boolean,
+        touchWorldX: Float? = null,
+        touchWorldY: Float? = null
+    ) {
+        if (isPaused || (openPanel != SurvivalPanel.NONE && openPanel != SurvivalPanel.TRADE) || chestReveal != null) {
+            resetTouchInput()
             return
         }
-        joyInputX = dx.coerceIn(-1f, 1f)
-        joyInputY = dy.coerceIn(-1f, 1f)
+        touchActive = isTouching && hypot(dirX, dirY) >= 0.05f
+        if (touchActive) {
+            val len = hypot(dirX, dirY).coerceAtLeast(0.001f)
+            inputDirX = (dirX / len).coerceIn(-1f, 1f)
+            inputDirY = (dirY / len).coerceIn(-1f, 1f)
+            lastMoveDirX = inputDirX
+            lastMoveDirY = inputDirY
+            inputAllowReverse = allowReverse
+            lastTouchWorldPoint = if (touchWorldX != null && touchWorldY != null) SnakePoint(touchWorldX, touchWorldY) else null
+        } else {
+            inputDirX = 0f
+            inputDirY = 0f
+            inputAllowReverse = false
+            lastTouchWorldPoint = null
+        }
     }
 
-    private fun initFreshSurvivalWorld() {
-        val newSeed = random.nextLong() xor System.nanoTime()
+    // Legacy adapter for hardware keyboard WASD / arrow navigation
+    fun onJoystickInput(dx: Float, dy: Float) {
+        val len = hypot(dx, dy)
+        if (len >= 0.08f) {
+            onTouchMoveInput(dx / len, dy / len, allowReverse = true, isTouching = true)
+        } else {
+            onTouchMoveInput(0f, 0f, allowReverse = false, isTouching = false)
+        }
+    }
+
+    private fun resetTouchInput() {
+        touchActive = false
+        inputDirX = 0f
+        inputDirY = 0f
+        inputAllowReverse = false
+        touchSpeedRamp = 0f
+        lastTouchWorldPoint = null
+    }
+
+    // ==================== INITIALIZATION & SAVE ====================
+
+    private fun initFreshSurvivalWorld(
+        customSeed: Long? = null,
+        slotName: String = activeSlotName,
+        persistSlot: Boolean = true
+    ) {
+        val newSeed = customSeed?.takeIf { it != 0L } ?: SurvivalSeedHelper.generateRandomSeed()
+        activeSlotName = slotName.trim().take(24).ifEmpty { "Мой мир" }
         world.reset(newSeed)
         defeatedEnemiesByDungeon.clear()
         openedDungeonSecrets.clear()
@@ -229,9 +461,10 @@ class SurvivalViewModel(
         activeDungeon = null
 
         hp = 100f
+        playerAttackCooldownSec = 0f
         hunger = 100f
         energy = 100f
-        coins = 20
+        coins = 25
         level = 1
         xp = 0
         skillPoints = 1
@@ -239,10 +472,14 @@ class SurvivalViewModel(
         buffs = SurvivalBuffState()
         timeOfDaySec = 25f
         weather = WeatherType.CLEAR
+
         inventory.clear()
         repeat(20) { inventory.add(InventorySlot()) }
         baseStorage.clear()
         repeat(24) { baseStorage.add(InventorySlot()) }
+        equipment.clear()
+        craftHoldingSlot = null
+
         SurvivalInventoryHelper.addItem(inventory, 20, SurvivalItemType.RED_APPLE, 2)
         SurvivalInventoryHelper.addItem(inventory, 20, SurvivalItemType.BERRY, 4)
         SurvivalInventoryHelper.addItem(inventory, 20, SurvivalItemType.TORCH, 2)
@@ -256,8 +493,8 @@ class SurvivalViewModel(
         world.markExploredAround(0, 0, discoveryRadius(), false)
         world.ensureCreaturesAround(GridPos(0, 0), false, random)
         world.ensureMerchantNearby(GridPos(0, 0), false, random)
-        showNotice("Добро пожаловать в Выживание!", "Окружите молодое или обычное дерево телом для добычи брёвен", Color(0xFF4F9D7A))
-        persistNow()
+        showNotice("Добро пожаловать!", "Мир «$activeSlotName» • Сид: $newSeed", Color(0xFF4F9D7A))
+        if (persistSlot && multiplayerRole != MultiplayerRole.CLIENT) persistNow()
     }
 
     private fun applySaveData(save: SurvivalSaveData) {
@@ -272,7 +509,6 @@ class SurvivalViewModel(
         if (save.snakePoints.isNotEmpty()) {
             snakePoints.addAll(save.snakePoints)
         } else {
-            // Migrate legacy grid segments smoothly
             save.segments.forEach { s -> snakePoints.add(SnakePoint(s.x.toFloat(), s.y.toFloat())) }
         }
         if (snakePoints.isEmpty()) {
@@ -280,6 +516,13 @@ class SurvivalViewModel(
         }
         headAngleRad = save.headAngleRad
         isUnderground = save.isUnderground
+        skillLevels.clear()
+        skillLevels.putAll(save.skillLevels)
+
+        equipment.clear()
+        equipment.putAll(save.equipment)
+        craftHoldingSlot = save.craftHoldingSlot
+
         hp = save.hp.coerceIn(1f, maxHpValue())
         hunger = save.hunger
         energy = save.energy
@@ -287,8 +530,6 @@ class SurvivalViewModel(
         level = save.level
         xp = save.xp
         skillPoints = save.skillPoints
-        skillLevels.clear()
-        skillLevels.putAll(save.skillLevels)
         timeOfDaySec = save.timeOfDaySec
 
         val gatherer = skillLevels[SkillBranch.GATHERER] ?: 0
@@ -317,6 +558,13 @@ class SurvivalViewModel(
         questProgress.putAll(save.questProgress)
         completedQuests.clear()
         completedQuests.addAll(save.completedQuests)
+
+        _lobbyState.update {
+            it.copy(
+                playerName = save.mpName,
+                selectedColorArgb = save.mpColorArgb
+            )
+        }
 
         if (isUnderground && save.activeDungeonId != null) {
             val sum = world.savedDungeonSummaries[save.activeDungeonId]
@@ -348,6 +596,8 @@ class SurvivalViewModel(
         world.ensureMerchantNearby(gHead, isUnderground, random)
     }
 
+    // ==================== MAIN SIMULATION LOOP ====================
+
     private fun startLoop() {
         loopJob?.cancel()
         loopJob = viewModelScope.launch {
@@ -356,7 +606,7 @@ class SurvivalViewModel(
                 val now = System.nanoTime()
                 val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNs = now
-                if (!isPaused && openPanel == SurvivalPanel.NONE && chestReveal == null) {
+                if (!isPaused && (openPanel == SurvivalPanel.NONE || openPanel == SurvivalPanel.TRADE) && chestReveal == null) {
                     tickSimulation(dt)
                 }
                 delay(16L)
@@ -374,13 +624,24 @@ class SurvivalViewModel(
         if (invulnTimer > 0f) invulnTimer = (invulnTimer - dt).coerceAtLeast(0f)
         if (hurtFlashAlpha > 0f) hurtFlashAlpha = (hurtFlashAlpha - dt * 1.8f).coerceAtLeast(0f)
         if (shortTreeHintCooldown > 0f) shortTreeHintCooldown = (shortTreeHintCooldown - dt).coerceAtLeast(0f)
+        if (playerAttackCooldownSec > 0f) playerAttackCooldownSec = (playerAttackCooldownSec - dt).coerceAtLeast(0f)
 
         timeOfDaySec = (timeOfDaySec + dt) % 180f
 
-        val isMovingInput = hypot(joyInputX, joyInputY) >= 0.08f
-        val hungerDrain = if (isMovingInput) 0.28f else 0.10f
+        // Smooth ramp on touch press & gradual deceleration on release
+        touchSpeedRamp = if (touchActive) {
+            (touchSpeedRamp + dt * 11.5f).coerceAtMost(1f)
+        } else {
+            (touchSpeedRamp - dt * 5.8f).coerceAtLeast(0f)
+        }
+
+        val effectiveMoveX = if (touchActive) inputDirX else if (touchSpeedRamp > 0.02f) lastMoveDirX else 0f
+        val effectiveMoveY = if (touchActive) inputDirY else if (touchSpeedRamp > 0.02f) lastMoveDirY else 0f
+        val isMovingNow = touchSpeedRamp > 0.04f && hypot(effectiveMoveX, effectiveMoveY) > 0.05f
+
+        val hungerDrain = if (isMovingNow) 0.28f else 0.08f
         hunger = (hunger - hungerDrain * dt).coerceIn(0f, 100f)
-        energy = (energy + (if (isMovingInput) 1.5f else 7.5f) * dt).coerceIn(0f, 100f)
+        energy = (energy + (if (isMovingNow) 1.5f else 7.8f) * dt).coerceIn(0f, 100f)
         if (hunger > 55f && energy > 35f) {
             hp = (hp + 1.2f * dt).coerceAtMost(maxHpValue())
         }
@@ -391,39 +652,40 @@ class SurvivalViewModel(
             coldShieldRemainingSec = (buffs.coldShieldRemainingSec - dt).coerceAtLeast(0f)
         )
 
-        weatherTimer -= dt
-        if (weatherTimer <= 0f) {
-            advanceWeatherForCurrentBiome()
-            weatherTimer = 38f + random.nextFloat() * 25f
-        }
-        eventTimer -= dt
-        if (eventTimer <= 0f) {
-            triggerRandomWorldEvent()
-            eventTimer = 45f + random.nextFloat() * 35f
+        if (multiplayerRole != MultiplayerRole.CLIENT) {
+            weatherTimer -= dt
+            if (weatherTimer <= 0f) {
+                advanceWeatherForCurrentBiome()
+                weatherTimer = 38f + random.nextFloat() * 25f
+            }
+            eventTimer -= dt
+            if (eventTimer <= 0f) {
+                triggerRandomWorldEvent()
+                eventTimer = 45f + random.nextFloat() * 35f
+            }
+            trapTimer += dt
+            if (trapTimer >= 12f) {
+                trapTimer = 0f
+                tickResourceTraps()
+            }
+            tickRegrowthAndCreatures(dt)
         }
 
-        trapTimer += dt
-        if (trapTimer >= 12f) {
-            trapTimer = 0f
-            tickResourceTraps()
-        }
-
-        tickRegrowthAndCreatures(dt)
-
-        // Continuous Analog Movement (stops naturally when joystick released)
+        val equipBonuses = currentEquipBonuses()
         val buffMult = if (buffs.speedRemainingSec > 0f) 1.38f else 1.0f
         val weatherMult = if (weather == WeatherType.SNOW && !hasColdProtection() && !isUnderground) 0.85f else 1.0f
-        val maxSpeed = 5.4f * buffMult * weatherMult
+        val maxSpeed = 5.4f * equipBonuses.speedMultiplier * buffMult * weatherMult * touchSpeedRamp
 
         val moveRes = SurvivalMovementEngine.stepContinuousMovement(
             points = snakePoints,
             currentHeadAngleRad = headAngleRad,
-            inputX = joyInputX,
-            inputY = joyInputY,
+            inputX = effectiveMoveX,
+            inputY = effectiveMoveY,
+            allowReverse = inputAllowReverse && touchActive,
             maxSpeedTilesPerSec = maxSpeed,
             dt = dt
-        ) { fx, fy ->
-            world.isContinuousPositionBlocked(fx, fy, isUnderground, activeDungeon)
+        ) { fx, fy, radius ->
+            world.resolveCircleCollision(fx, fy, radius, isUnderground, activeDungeon)
         }
         headAngleRad = moveRes.headAngleRad
         isReversing = moveRes.isReversing
@@ -436,26 +698,30 @@ class SurvivalViewModel(
             onHeadMoved(head, GridPos(gx, gy))
         }
 
-        // Dungeon Secret Wall & Heated Floor & Enemy/Boss Simulation
         if (isUnderground && activeDungeon != null) {
             tickDungeonHazardsAndEnemies(dt, head, activeDungeon!!)
+        } else if (multiplayerRole == MultiplayerRole.HOST) {
+            // Tick any other dungeon where a client player is currently exploring
+            tickRemoteDungeonsForHost(dt)
         }
 
         // Smooth camera follow
-        val lerpAlpha = 1f - kotlin.math.exp(-10f * dt)
+        val lerpAlpha = 1f - exp(-10f * dt)
         cameraX += (head.x - cameraX) * lerpAlpha
         cameraY += (head.y - cameraY) * lerpAlpha
 
         // Enclosure Mining Check
-        tickEnclosureHarvest(dt)
+        tickEnclosureHarvest(dt, equipBonuses)
 
         // Particles
         updateParticles(dt)
 
-        autoSaveTimer += dt
-        if (autoSaveTimer >= 22f) {
-            autoSaveTimer = 0f
-            persistNow()
+        if (multiplayerRole != MultiplayerRole.CLIENT) {
+            autoSaveTimer += dt
+            if (autoSaveTimer >= 22f) {
+                autoSaveTimer = 0f
+                persistNow()
+            }
         }
 
         publishRenderState()
@@ -464,9 +730,10 @@ class SurvivalViewModel(
     private fun onHeadMoved(head: SnakePoint, gridHead: GridPos) {
         world.markExploredAround(gridHead.x, gridHead.y, discoveryRadius(), isUnderground)
         world.ensureCreaturesAround(gridHead, isUnderground, random)
-        world.ensureMerchantNearby(gridHead, isUnderground, random)
+        if (multiplayerRole != MultiplayerRole.CLIENT) {
+            world.ensureMerchantNearby(gridHead, isUnderground, random)
+        }
 
-        // Discover surface biome
         if (!isUnderground) {
             val biome = world.surfaceBiomeAt(gridHead.x, gridHead.y)
             if (biome.id !in unlockedBiomes) {
@@ -477,7 +744,6 @@ class SurvivalViewModel(
                 soundEngine.playNewBiome()
             }
         } else {
-            // Check secret door discovery near head
             activeDungeon?.let { d ->
                 for (dy in -1..1) {
                     for (dx in -1..1) {
@@ -490,6 +756,9 @@ class SurvivalViewModel(
                                 d.openedSecretTiles.add(idx)
                                 showNotice("Тайный проход!", "Скрытая комната подземелья открыта", Color(0xFFFFD54F))
                                 soundEngine.playDiscovery()
+                                if (multiplayerRole != MultiplayerRole.SOLO) {
+                                    broadcastSecretOpened(d.id, idx)
+                                }
                             }
                         }
                     }
@@ -497,7 +766,6 @@ class SurvivalViewModel(
             }
         }
 
-        // Touch-collectible surface & dungeon nodes
         val touchNode = world.getNodeAt(gridHead.x, gridHead.y, isUnderground, activeDungeon)
         if (touchNode != null &&
             !touchNode.type.requiresLoop &&
@@ -514,6 +782,22 @@ class SurvivalViewModel(
         }
     }
 
+    // ==================== MULTI-HIT COMBAT & DUNGEONS ====================
+
+    private fun tickRemoteDungeonsForHost(dt: Float) {
+        val activeDungeonIds = remotePlayersMap.values
+            .filter { it.isUnderground && it.dungeonId != null }
+            .mapNotNull { it.dungeonId }
+            .toSet()
+        for (dId in activeDungeonIds) {
+            val dun = world.dungeons[dId] ?: continue
+            val targetPlayer = remotePlayersMap.values.firstOrNull { it.dungeonId == dId && it.snakePoints.isNotEmpty() } ?: continue
+            val pHead = targetPlayer.snakePoints.first()
+            stepDungeonEnemiesAuthoritative(dt, pHead, dun, targetPlayerIsHost = false)
+            broadcastEnemiesSync(dun)
+        }
+    }
+
     private fun tickDungeonHazardsAndEnemies(dt: Float, head: SnakePoint, dungeon: DungeonInstance) {
         val gx = head.x.roundToInt()
         val gy = head.y.roundToInt()
@@ -524,25 +808,82 @@ class SurvivalViewModel(
                 if (heatDamageTimer <= 0f) {
                     heatDamageTimer = 1.1f
                     if (!hasColdProtection()) {
-                        damageSnake(6f, "Жар раскалённого пола!")
+                        damageSnake(7f, isMagicAttack = true, sourceLabel = "Жар раскалённого пола!")
                     }
                 }
             }
         }
 
-        val hasSpear = SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.IRON_SPEAR) > 0
-        val mageLvl = skillLevels[SkillBranch.MAGE] ?: 0
-        val coilDps = (16f + (if (hasSpear) 14f else 0f) + mageLvl * 4f)
+        if (multiplayerRole == MultiplayerRole.CLIENT) {
+            // Host runs authoritative AI & syncs enemies; client still checks local contact + hurt flashes smoothly
+            for (i in dungeon.enemies.indices) {
+                val en = dungeon.enemies[i]
+                val flash = (en.hurtFlashSec - dt).coerceAtLeast(0f)
+                val pulse = (en.pulseAlpha - dt * 1.6f).coerceAtLeast(0f)
+                val dist = hypot(en.x - head.x, en.y - head.y)
+                if (dist <= (if (en.kind.isBoss) 0.92f else 0.68f)) {
+                    damageSnake(en.kind.damage, isMagicAttack = false, sourceLabel = en.kind.titleRu)
+                }
+                dungeon.enemies[i] = en.copy(hurtFlashSec = flash, pulseAlpha = pulse)
+            }
+            return
+        }
+
+        stepDungeonEnemiesAuthoritative(dt, head, dungeon, targetPlayerIsHost = true)
+        if (multiplayerRole == MultiplayerRole.HOST) {
+            broadcastEnemiesSync(dungeon)
+        }
+    }
+
+    private fun stepDungeonEnemiesAuthoritative(
+        dt: Float,
+        head: SnakePoint,
+        dungeon: DungeonInstance,
+        targetPlayerIsHost: Boolean
+    ) {
+        val bonuses = currentEquipBonuses()
+        val coilBonuses = bonuses.copy(
+            attackDamage = bonuses.attackDamage * 0.72f,
+            magicDamage = bonuses.magicDamage * 0.75f
+        )
 
         val defeatedThisTick = ArrayList<DungeonEnemy>()
         for (i in dungeon.enemies.indices) {
             var en = dungeon.enemies[i]
+            val cooldown = (en.hitCooldownSec - dt).coerceAtLeast(0f)
+            val hurtFlash = (en.hurtFlashSec - dt).coerceAtLeast(0f)
             val dist = hypot(en.x - head.x, en.y - head.y)
 
-            // Coiling around enemy deals crushing damage!
-            if (SurvivalMovementEngine.isPointSurrounded(snakePoints, en.x, en.y)) {
-                en = en.copy(hp = en.hp - coilDps * dt, pulseAlpha = 0.8f)
-                if (random.nextFloat() < 0.35f) spawnBurst(en.x, en.y, en.kind.accentColor, 2)
+            // Coiling around enemy deals cooldown-gated multi-hit damage (never instant 1-frame melt)
+            if (targetPlayerIsHost &&
+                cooldown <= 0f &&
+                SurvivalMovementEngine.isPointSurrounded(snakePoints, en.x, en.y)
+            ) {
+                val hit = SurvivalCombatHelper.calculateEnemyHit(
+                    attackerX = head.x,
+                    attackerY = head.y,
+                    enemyX = en.x,
+                    enemyY = en.y,
+                    enemyKind = en.kind,
+                    bonuses = coilBonuses,
+                    random = random
+                )
+                en = en.copy(
+                    hp = en.hp - hit.finalDamage,
+                    pulseAlpha = 0.85f,
+                    hitCooldownSec = 0.55f,
+                    hurtFlashSec = 0.24f,
+                    knockbackVx = hit.knockbackVx * 0.45f,
+                    knockbackVy = hit.knockbackVy * 0.45f,
+                    lastDamageText = hit.damageLabel
+                )
+                spawnBurst(en.x, en.y, en.kind.accentColor, 5)
+            } else {
+                en = en.copy(
+                    hitCooldownSec = cooldown,
+                    hurtFlashSec = hurtFlash,
+                    lastDamageText = if (hurtFlash <= 0f) null else en.lastDamageText
+                )
             }
 
             if (en.hp <= 0f) {
@@ -550,51 +891,63 @@ class SurvivalViewModel(
                 continue
             }
 
-            // Enemy Movement AI
-            var nx = en.x
-            var ny = en.y
+            // Knockback physics + AI steering with unified circle collision
+            var kx = en.knockbackVx
+            var ky = en.knockbackVy
+            var nx = en.x + kx * dt
+            var ny = en.y + ky * dt
+            val damp = exp(-9.5f * dt)
+            kx *= damp
+            ky *= damp
+            if (hypot(kx, ky) < 0.08f) {
+                kx = 0f
+                ky = 0f
+            }
+
             var nvx = en.vx
             var nvy = en.vy
             var actTimer = en.actionTimer - dt
 
-            val aggroRange = if (en.kind.isBoss) 9.5f else 6.8f
-            if (dist < aggroRange && dist > 0.2f) {
-                val spd = en.kind.moveSpeed * (if (en.kind.isBoss && actTimer < 0.8f) 1.55f else 1f)
+            val aggroRange = if (en.kind.isBoss) 9.8f else 7.2f
+            if (dist < aggroRange && dist > 0.25f) {
+                val spd = en.kind.moveSpeed * (if (en.kind.isBoss && actTimer < 0.8f) 1.50f else 1f)
                 nvx = ((head.x - en.x) / dist) * spd
                 nvy = ((head.y - en.y) / dist) * spd
-                val candX = nx + nvx * dt
-                val candY = ny + nvy * dt
-                if (!world.isContinuousPositionBlocked(candX, ny, true, dungeon)) nx = candX
-                if (!world.isContinuousPositionBlocked(nx, candY, true, dungeon)) ny = candY
+                nx += nvx * dt
+                ny += nvy * dt
             } else if (actTimer <= 0f) {
                 nvx = (random.nextFloat() - 0.5f) * en.kind.moveSpeed
                 nvy = (random.nextFloat() - 0.5f) * en.kind.moveSpeed
                 actTimer = 2.0f + random.nextFloat() * 1.5f
             } else {
-                val candX = nx + nvx * dt * 0.5f
-                val candY = ny + nvy * dt * 0.5f
-                if (!world.isContinuousPositionBlocked(candX, candY, true, dungeon)) {
-                    nx = candX
-                    ny = candY
-                } else {
-                    nvx = -nvx
-                    nvy = -nvy
-                }
+                nx += nvx * dt * 0.5f
+                ny += nvy * dt * 0.5f
             }
 
-            // Periodic Boss / Ranged Spore/Rune Pulse Attack
+            val enemyRadius = if (en.kind.isBoss) 0.50f else 0.34f
+            val (rx, ry) = world.resolveCircleCollision(nx, ny, enemyRadius, true, dungeon)
+            if (abs(rx - nx) > 0.02f) nvx = -nvx
+            if (abs(ry - ny) > 0.02f) nvy = -nvy
+            nx = rx
+            ny = ry
+
             var pulse = (en.pulseAlpha - dt * 1.6f).coerceAtLeast(0f)
             if (actTimer <= 0f) {
                 actTimer = if (en.kind.isBoss) 3.4f else 2.8f
-                if ((en.kind.isBoss || en.kind == com.example.survival.model.EnemyKind.GLOW_SHROOM_FIEND || en.kind == com.example.survival.model.EnemyKind.ANCIENT_GUARDIAN) && dist <= 3.0f) {
+                val isMagicRanged = en.kind == EnemyKind.GLOW_SHROOM_FIEND ||
+                    en.kind == EnemyKind.CRYSTAL_GUARD ||
+                    en.kind == EnemyKind.BOSS_CRYSTAL_DRAGON ||
+                    en.kind == EnemyKind.BOSS_MUSHROOM_WARDEN
+                if ((en.kind.isBoss || isMagicRanged) && dist <= 3.1f) {
                     pulse = 1f
-                    damageSnake(en.kind.damage * 0.85f, en.kind.titleRu)
+                    if (targetPlayerIsHost) {
+                        damageSnake(en.kind.damage * 0.88f, isMagicAttack = isMagicRanged, sourceLabel = en.kind.titleRu)
+                    }
                 }
             }
 
-            // Contact Damage to snake head
-            if (hypot(nx - head.x, ny - head.y) <= (if (en.kind.isBoss) 0.92f else 0.68f)) {
-                damageSnake(en.kind.damage, en.kind.titleRu)
+            if (targetPlayerIsHost && hypot(nx - head.x, ny - head.y) <= (if (en.kind.isBoss) 0.92f else 0.68f)) {
+                damageSnake(en.kind.damage, isMagicAttack = false, sourceLabel = en.kind.titleRu)
             }
 
             dungeon.enemies[i] = en.copy(
@@ -603,7 +956,9 @@ class SurvivalViewModel(
                 vx = nvx,
                 vy = nvy,
                 actionTimer = actTimer,
-                pulseAlpha = pulse
+                pulseAlpha = pulse,
+                knockbackVx = kx,
+                knockbackVy = ky
             )
         }
 
@@ -637,20 +992,29 @@ class SurvivalViewModel(
                 else -> giveItemWithFeedback(SurvivalItemType.MAGIC_ESSENCE, 1)
             }
         }
-        persistNow()
+        if (multiplayerRole == MultiplayerRole.HOST) {
+            broadcastEnemiesSync(dungeon)
+            persistNow()
+        } else if (multiplayerRole == MultiplayerRole.SOLO) {
+            persistNow()
+        }
     }
 
-    private fun damageSnake(rawAmount: Float, sourceLabel: String) {
+    private fun damageSnake(rawAmount: Float, isMagicAttack: Boolean, sourceLabel: String) {
         if (invulnTimer > 0f) return
-        val hasShield = SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.PROTECTIVE_AMULET) > 0
-        val dmg = if (hasShield) rawAmount * 0.6f else rawAmount
+        val hasBackpackAmulet = SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.PROTECTIVE_AMULET) > 0
+        val dmg = SurvivalCombatHelper.calculatePlayerIncomingDamage(
+            rawDamage = rawAmount,
+            isMagicAttack = isMagicAttack,
+            bonuses = currentEquipBonuses(),
+            hasBackpackAmulet = hasBackpackAmulet
+        )
         hp = (hp - dmg).coerceAtLeast(0f)
         invulnTimer = 0.85f
         hurtFlashAlpha = 0.65f
         soundEngine.playUiClick()
 
         if (hp <= 0f) {
-            // Safe emergency rescue to surface camp without losing inventory/base!
             isUnderground = false
             activeDungeon = null
             resetSnakePosition(0f, 0f)
@@ -658,16 +1022,33 @@ class SurvivalViewModel(
             hunger = hunger.coerceAtLeast(35f)
             energy = energy.coerceAtLeast(40f)
             showNotice("Спасение в лагерь", "Вас отбросило из подземелья ($sourceLabel)", Color(0xFFE86F52))
-            persistNow()
+            if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
         }
     }
 
-    private fun tickEnclosureHarvest(dt: Float) {
+    // ==================== TREE ENCLOSURE HARVEST ====================
+
+    private fun tickEnclosureHarvest(dt: Float, equipBonuses: ComputedEquipmentBonuses) {
         val head = snakePoints.first()
         val gx = head.x.roundToInt()
         val gy = head.y.roundToInt()
         val nearbyNodes = world.getNodesInArea(gx - 12, gx + 12, gy - 12, gy + 12, isUnderground, activeDungeon)
         val result = SurvivalMovementEngine.evaluateEnclosure(snakePoints, nearbyNodes)
+
+        // Sync live wrap preview indicators (and clear stale preview ratios when unwrapping)
+        for (node in nearbyNodes) {
+            if (!node.type.requiresLoop || node.looted || node.type == ResourceNodeType.STUMP) continue
+            val ratio = result.wrapRatios[node.id] ?: 0f
+            val decayProgress = if (node.id in result.harvestableIds) node.harvestProgress else (node.harvestProgress - dt * 0.6f).coerceAtLeast(0f)
+            if (abs(node.wrapPreviewRatio - ratio) > 0.03f || abs(node.harvestProgress - decayProgress) > 0.01f) {
+                val updated = node.copy(wrapPreviewRatio = ratio, harvestProgress = decayProgress)
+                if (isUnderground && activeDungeon != null) {
+                    activeDungeon!!.nodes[node.id] = updated
+                } else {
+                    world.nodeOverrides[node.id] = updated
+                }
+            }
+        }
 
         if (result.tooShortNodes.isNotEmpty() && shortTreeHintCooldown <= 0f) {
             val firstNeed = result.tooShortNodes.first()
@@ -681,18 +1062,11 @@ class SurvivalViewModel(
 
         if (result.harvestableIds.isEmpty()) return
 
-        val hasAdvPick = SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.ADVANCED_PICKAXE) > 0
-        val hasPick = SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.WOOD_PICK) > 0
         val gathererLvl = skillLevels[SkillBranch.GATHERER] ?: 0
         val hungerFactor = if (hunger < 20f) 0.70f else 1f
         val energyFactor = if (energy < 15f) 0.75f else 1f
         val hasteFactor = if (buffs.hasteRemainingSec > 0f) 1.5f else 1f
-        val pickFactor = when {
-            hasAdvPick -> 1.90f
-            hasPick -> 1.35f
-            else -> 1f
-        }
-        val speedMult = (1f + gathererLvl * 0.22f) * hungerFactor * energyFactor * hasteFactor * pickFactor
+        val speedMult = (1f + gathererLvl * 0.22f) * hungerFactor * energyFactor * hasteFactor * equipBonuses.miningMultiplier
 
         for (node in nearbyNodes) {
             if (node.id in result.harvestableIds) {
@@ -701,7 +1075,7 @@ class SurvivalViewModel(
                 if (nextProg >= 1f) {
                     completeNodeHarvest(node)
                 } else {
-                    val updated = node.copy(harvestProgress = nextProg)
+                    val updated = node.copy(harvestProgress = nextProg, wrapPreviewRatio = 1f)
                     if (isUnderground && activeDungeon != null) {
                         activeDungeon!!.nodes[node.id] = updated
                     } else {
@@ -716,6 +1090,7 @@ class SurvivalViewModel(
     }
 
     private fun completeNodeHarvest(node: ResourceNode) {
+        val bonuses = currentEquipBonuses()
         val gatherer = skillLevels[SkillBranch.GATHERER] ?: 0
         val bonus = if (gatherer > 0 && random.nextFloat() < gatherer * 0.25f) 1 else 0
         val baseCount = when (node.type) {
@@ -734,14 +1109,14 @@ class SurvivalViewModel(
             giveItemWithFeedback(SurvivalItemType.RED_APPLE, 1)
             giveItemWithFeedback(SurvivalItemType.BERRY_SEEDS, 1)
         } else if (node.type == ResourceNodeType.TREE || node.type == ResourceNodeType.MUSHROOM_TREE || node.type == ResourceNodeType.YOUNG_TREE) {
-            val talisman = SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.FOREST_TALISMAN) > 0
-            if (random.nextFloat() < (if (talisman) 0.65f else 0.35f)) {
+            val chance = 0.35f + bonuses.rareDropBonus
+            if (random.nextFloat() < chance) {
                 giveItemWithFeedback(SurvivalItemType.BERRY_SEEDS, 1)
             }
             if (node.type == ResourceNodeType.MUSHROOM_TREE) {
                 giveItemWithFeedback(SurvivalItemType.MUSHROOM_FIBER, 1)
             }
-        } else if (node.type == ResourceNodeType.ROCK && random.nextFloat() < 0.35f) {
+        } else if (node.type == ResourceNodeType.ROCK && random.nextFloat() < 0.35f + bonuses.rareDropBonus) {
             giveItemWithFeedback(SurvivalItemType.COAL, 1)
         } else if (node.type == ResourceNodeType.METEORITE) {
             giveItemWithFeedback(SurvivalItemType.ENERGY_SHARD, 2)
@@ -760,22 +1135,31 @@ class SurvivalViewModel(
             else -> 75f
         }
         val updated = if (isTreeTier) {
-            node.copy(type = ResourceNodeType.STUMP, harvestProgress = 0f, regrowthRemainingSec = regrowSec)
+            node.copy(type = ResourceNodeType.STUMP, harvestProgress = 0f, wrapPreviewRatio = 0f, regrowthRemainingSec = regrowSec)
         } else {
-            node.copy(looted = true, harvestProgress = 0f, regrowthRemainingSec = 85f)
+            node.copy(looted = true, harvestProgress = 0f, wrapPreviewRatio = 0f, regrowthRemainingSec = 85f)
         }
 
-        if (isUnderground && activeDungeon != null) {
-            activeDungeon!!.nodes[node.id] = updated
-        } else {
-            world.nodeOverrides[node.id] = updated
-        }
+        applyNodeMutation(updated)
         spawnBurst(node.gx.toFloat(), node.gy.toFloat(), rewardItem.primaryColor, 12)
         soundEngine.playDiscovery()
         addXp(if (node.type == ResourceNodeType.LARGE_TREE) 24 else 14)
 
         if (rewardItem == SurvivalItemType.WOOD) {
             advanceQuest("gather_wood", baseCount)
+        }
+    }
+
+    private fun applyNodeMutation(updated: ResourceNode) {
+        if (updated.isUnderground && activeDungeon != null && (!isUnderground || activeDungeon != null)) {
+            activeDungeon!!.nodes[updated.id] = updated
+        } else {
+            world.nodeOverrides[updated.id] = updated
+        }
+        if (multiplayerRole == MultiplayerRole.HOST) {
+            broadcastNodeDelta(updated)
+        } else if (multiplayerRole == MultiplayerRole.CLIENT) {
+            sendClientNodeDelta(updated)
         }
     }
 
@@ -792,7 +1176,6 @@ class SurvivalViewModel(
             else -> SurvivalItemType.BERRY
         }
 
-        // Wild apples are eaten immediately for snake length growth (+3/+6/+8/+12) + hunger/HP!
         if (node.type == ResourceNodeType.APPLE_DROP) {
             applyFoodOrAppleConsumption(item)
         } else {
@@ -805,11 +1188,7 @@ class SurvivalViewModel(
         }
 
         val depleted = node.copy(looted = true, regrowthRemainingSec = 65f)
-        if (isUnderground && activeDungeon != null) {
-            activeDungeon!!.nodes[node.id] = depleted
-        } else {
-            world.nodeOverrides[node.id] = depleted
-        }
+        applyNodeMutation(depleted)
         spawnBurst(node.gx.toFloat(), node.gy.toFloat(), item.primaryColor, 9)
         addXp(8)
         if (item == SurvivalItemType.GLOW_MUSHROOM || item == SurvivalItemType.MUSHROOM) {
@@ -875,24 +1254,67 @@ class SurvivalViewModel(
         }
     }
 
+    // ==================== CONTEXT ACTION & COMBAT STRIKE ====================
+
     fun performContextAction() {
         val head = snakePoints.first()
 
-        // 1. Strike nearest dungeon enemy within 2.5 tiles
+        // 1. Multi-Hit Strike against nearest dungeon enemy within 2.55 tiles (gated by hit cooldowns!)
         if (isUnderground && activeDungeon != null) {
             val d = activeDungeon!!
-            val targetIdx = d.enemies.indexOfFirst { hypot(it.x - head.x, it.y - head.y) <= 2.5f }
+            val targetIdx = d.enemies.indexOfFirst { hypot(it.x - head.x, it.y - head.y) <= 2.55f }
             if (targetIdx >= 0) {
+                if (playerAttackCooldownSec > 0f) return
                 val en = d.enemies[targetIdx]
-                val hasSpear = SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.IRON_SPEAR) > 0
-                val dmg = (24f + (skillLevels[SkillBranch.MAGE] ?: 0) * 6f) * (if (hasSpear) 2f else 1f)
-                val remHp = en.hp - dmg
-                spawnBurst(en.x, en.y, en.kind.accentColor, 10)
+                if (en.hitCooldownSec > 0f) return
+
+                val bonuses = currentEquipBonuses()
+                val hit = SurvivalCombatHelper.calculateEnemyHit(
+                    attackerX = head.x,
+                    attackerY = head.y,
+                    enemyX = en.x,
+                    enemyY = en.y,
+                    enemyKind = en.kind,
+                    bonuses = bonuses,
+                    random = random
+                )
+                playerAttackCooldownSec = 0.42f
+
+                if (multiplayerRole == MultiplayerRole.CLIENT) {
+                    // Request authoritative hit on Host and preview local burst
+                    spawnBurst(en.x, en.y, if (hit.isCrit) Color(0xFFFFD54F) else en.kind.accentColor, 8)
+                    soundEngine.playUiClick()
+                    sendFromClientMsg(JSONObject().apply {
+                        put("type", "HIT_ENEMY")
+                        put("dunId", d.id)
+                        put("enemyId", en.id)
+                        put("dmg", hit.finalDamage.toDouble())
+                        put("kbX", hit.knockbackVx.toDouble())
+                        put("kbY", hit.knockbackVy.toDouble())
+                        put("lbl", hit.damageLabel)
+                    })
+                    publishRenderState()
+                    return
+                }
+
+                val remHp = en.hp - hit.finalDamage
+                spawnBurst(en.x, en.y, if (hit.isCrit) Color(0xFFFFD54F) else en.kind.accentColor, if (hit.isCrit) 14 else 9)
                 soundEngine.playUiClick()
                 if (remHp <= 0f) {
                     onEnemyDefeated(en, d)
                 } else {
-                    d.enemies[targetIdx] = en.copy(hp = remHp, pulseAlpha = 0.85f)
+                    d.enemies[targetIdx] = en.copy(
+                        hp = remHp,
+                        pulseAlpha = 0.85f,
+                        hitCooldownSec = 0.36f,
+                        hurtFlashSec = 0.28f,
+                        knockbackVx = hit.knockbackVx,
+                        knockbackVy = hit.knockbackVy,
+                        lastDamageText = hit.damageLabel
+                    )
+                    if (multiplayerRole == MultiplayerRole.HOST) {
+                        broadcastEnemiesSync(d)
+                    }
                 }
                 publishRenderState()
                 return
@@ -927,7 +1349,7 @@ class SurvivalViewModel(
                         soundEngine.playDiscovery()
                         addXp(25)
                         advanceQuest("tame_pet", 1)
-                        persistNow()
+                        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
                         publishRenderState()
                         return
                     }
@@ -968,7 +1390,7 @@ class SurvivalViewModel(
             }
         }
 
-        // 5. Base Structures (Bed, Workbench, Campfire, Chest)
+        // 5. Base Structures
         val gridHead = GridPos(gx, gy)
         if (isNearStructureType(gridHead, SurvivalItemType.BED)) {
             timeOfDaySec = 15f
@@ -977,7 +1399,7 @@ class SurvivalViewModel(
             hunger = (hunger - 5f).coerceAtLeast(15f)
             showNotice("Доброе утро!", "Здоровье и энергия полностью восстановлены", Color(0xFFFFD580))
             soundEngine.playNewBiome()
-            persistNow()
+            if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
             publishRenderState()
             return
         }
@@ -1010,7 +1432,17 @@ class SurvivalViewModel(
         advanceQuest("visit_cave", 1)
         showNotice(dungeon.type.titleRu, "Исследуйте залы, сундуки и победите босса!", dungeon.type.accentColor)
         soundEngine.playNewBiome()
-        persistNow()
+        if (multiplayerRole == MultiplayerRole.HOST) {
+            broadcastDungeonOpened(dungeon)
+            persistNow()
+        } else if (multiplayerRole == MultiplayerRole.CLIENT) {
+            sendFromClientMsg(JSONObject().apply {
+                put("type", "DUNGEON_ENTER")
+                put("node", MultiplayerCodec.encodeNode(node))
+            })
+        } else {
+            persistNow()
+        }
         publishRenderState()
     }
 
@@ -1022,7 +1454,7 @@ class SurvivalViewModel(
         resetSnakePosition(retX, retY)
         world.markExploredAround(retX.roundToInt(), retY.roundToInt(), discoveryRadius(), false)
         showNotice("На поверхность!", "Вы вернулись в открытый мир", Color(0xFF4F9D7A))
-        persistNow()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
         publishRenderState()
     }
 
@@ -1034,18 +1466,13 @@ class SurvivalViewModel(
         }
         cameraX = nx
         cameraY = ny
-        joyInputX = 0f
-        joyInputY = 0f
+        resetTouchInput()
     }
 
     private fun openChestNode(node: ResourceNode) {
         val tier = node.type.chestTier ?: ChestTier.WOODEN
         val updated = node.copy(looted = true)
-        if (isUnderground && activeDungeon != null) {
-            activeDungeon!!.nodes[node.id] = updated
-        } else {
-            world.nodeOverrides[node.id] = updated
-        }
+        applyNodeMutation(updated)
 
         val loot = ArrayList<Pair<SurvivalItemType, Int>>()
         val coinsDrop = when (tier) {
@@ -1114,7 +1541,80 @@ class SurvivalViewModel(
         soundEngine.playDiscovery()
         addXp(30)
         advanceQuest("find_ruins", 1)
-        persistNow()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
+    // ==================== INVENTORY, EQUIPMENT & CRAFTING SAFETY ====================
+
+    fun equipInventorySlot(slotIndex: Int, explicitSlot: EquipmentSlot? = null) {
+        if (slotIndex !in inventory.indices) return
+        val item = inventory[slotIndex].item ?: return
+        val ok = SurvivalInventoryHelper.equipItemFromInventory(
+            inventory = inventory,
+            capacity = currentInventoryCapacity(),
+            equipment = equipment,
+            slotIndex = slotIndex,
+            explicitSlot = explicitSlot
+        )
+        if (!ok) {
+            showNotice("Нельзя надеть", "Освободите 1 слот рюкзака для замены экипировки", Color(0xFFE86F52))
+            return
+        }
+        hp = hp.coerceAtMost(maxHpValue())
+        soundEngine.playUiClick()
+        showNotice("Надето!", item.titleRu, item.primaryColor)
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
+    fun unequipEquipmentSlot(slot: EquipmentSlot) {
+        val equipped = equipment[slot] ?: return
+        val ok = SurvivalInventoryHelper.unequipSlotToInventory(
+            inventory = inventory,
+            capacity = currentInventoryCapacity(),
+            equipment = equipment,
+            slot = slot
+        )
+        if (!ok) {
+            showNotice("Инвентарь полон", "Освободите слот, чтобы снять ${equipped.titleRu}", Color(0xFFE86F52))
+            return
+        }
+        hp = hp.coerceAtMost(maxHpValue())
+        soundEngine.playUiClick()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
+    fun useQuickEquippedItem() {
+        val item = equipment[EquipmentSlot.QUICK_ITEM] ?: return
+        if (item == SurvivalItemType.TELEPORT_CRYSTAL) {
+            equipment.remove(EquipmentSlot.QUICK_ITEM)
+            refillQuickSlotFromInventory(item)
+            triggerTeleportCamp()
+            return
+        }
+        applyFoodOrAppleConsumption(item)
+        equipment.remove(EquipmentSlot.QUICK_ITEM)
+        refillQuickSlotFromInventory(item)
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
+    private fun refillQuickSlotFromInventory(item: SurvivalItemType) {
+        if (SurvivalInventoryHelper.removeItem(inventory, item, 1)) {
+            equipment[EquipmentSlot.QUICK_ITEM] = item
+        }
+    }
+
+    private fun triggerTeleportCamp() {
+        isUnderground = false
+        activeDungeon = null
+        resetSnakePosition(0f, 0f)
+        openPanel = SurvivalPanel.NONE
+        showNotice("Телепортация!", "Вы вернулись в безопасный лагерь на поверхности", Color(0xFFB36BFF))
+        soundEngine.playNewBiome()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
         publishRenderState()
     }
 
@@ -1125,14 +1625,7 @@ class SurvivalViewModel(
 
         if (item == SurvivalItemType.TELEPORT_CRYSTAL) {
             consumeAtSlot(slotIndex, 1)
-            isUnderground = false
-            activeDungeon = null
-            resetSnakePosition(0f, 0f)
-            openPanel = SurvivalPanel.NONE
-            showNotice("Телепортация!", "Вы вернулись в безопасный лагерь на поверхности", Color(0xFFB36BFF))
-            soundEngine.playNewBiome()
-            persistNow()
-            publishRenderState()
+            triggerTeleportCamp()
             return
         }
 
@@ -1154,7 +1647,9 @@ class SurvivalViewModel(
                     else -> SurvivalItemType.GLOW_MUSHROOM
                 }
                 val id = world.keyAt(isUnderground, target.x, target.y)
-                world.dynamicNodes[id] = ResourceNode(id, target.x, target.y, isUnderground, ResourceNodeType.PLANTED_CROP, yieldItem, regrowthRemainingSec = 20f)
+                val planted = ResourceNode(id, target.x, target.y, isUnderground, ResourceNodeType.PLANTED_CROP, yieldItem, regrowthRemainingSec = 20f)
+                world.dynamicNodes[id] = planted
+                if (multiplayerRole == MultiplayerRole.HOST) broadcastNodeDelta(planted)
                 consumeAtSlot(slotIndex, 1)
                 showNotice("Посажено!", "Скоро вырастет урожай", Color(0xFF66BA7E))
                 openPanel = SurvivalPanel.NONE
@@ -1167,6 +1662,11 @@ class SurvivalViewModel(
             applyFoodOrAppleConsumption(item)
             consumeAtSlot(slotIndex, 1)
             publishRenderState()
+            return
+        }
+
+        if (item.equipStats != null) {
+            equipInventorySlot(slotIndex)
         }
     }
 
@@ -1200,6 +1700,7 @@ class SurvivalViewModel(
         val added = SurvivalInventoryHelper.addItem(baseStorage, storageCapacity(), item, sl.count)
         if (added > 0) {
             consumeAtSlot(slotIndex, added)
+            if (multiplayerRole != MultiplayerRole.SOLO) broadcastSharedStorage()
             publishRenderState()
         }
     }
@@ -1212,31 +1713,77 @@ class SurvivalViewModel(
         if (added > 0) {
             val rem = sl.count - added
             baseStorage[storageIndex] = if (rem > 0) sl.copy(count = rem) else InventorySlot()
+            if (multiplayerRole != MultiplayerRole.SOLO) broadcastSharedStorage()
             publishRenderState()
         }
     }
 
     fun craftRecipe(recipe: CraftRecipe) {
+        if (craftHoldingSlot != null && !craftHoldingSlot!!.isEmpty) {
+            showNotice("Ячейка получения занята", "Сначала заберите предмет из ячейки получения", Color(0xFFE8A838))
+            return
+        }
         val head = gridHeadPos()
         val nearWb = isNearStructureType(head, SurvivalItemType.WORKBENCH)
         val nearFire = isNearStructureType(head, SurvivalItemType.CAMPFIRE)
         if (!SurvivalInventoryHelper.canCraft(recipe, inventory, nearWb, nearFire, level, unlockedRecipes, skillLevels)) {
             return
         }
+
         val builderLvl = skillLevels[SkillBranch.BUILDER] ?: 0
+        val cap = currentInventoryCapacity()
+
+        // Critical Space Guard BEFORE subtracting ingredients!
+        val fitCount = SurvivalInventoryHelper.simulateCraftOutputFit(recipe, inventory, cap, builderLvl)
+        if (fitCount <= 0) {
+            showNotice("Недостаточно места в инвентаре", "Ресурсы не списаны. Освободите место в рюкзаке", Color(0xFFE86F52))
+            soundEngine.playUiClick()
+            publishRenderState()
+            return
+        }
+
         for ((item, qty) in recipe.ingredients) {
             val eff = SurvivalInventoryHelper.effectiveIngredientCount(recipe, qty, builderLvl)
             SurvivalInventoryHelper.removeItem(inventory, item, eff)
         }
-        giveItemWithFeedback(recipe.output, recipe.outputCount)
+
+        val added = SurvivalInventoryHelper.addItem(inventory, cap, recipe.output, recipe.outputCount)
+        val overflow = recipe.outputCount - added
+        if (overflow > 0) {
+            craftHoldingSlot = InventorySlot(recipe.output, overflow)
+            showNotice("Частично в ячейку получения", "Заберите x$overflow ${recipe.output.titleRu} в окне крафта", Color(0xFFFFD54F))
+        } else if (added > 0 && openPanel == SurvivalPanel.NONE) {
+            showNotice("Создано!", "${recipe.output.titleRu} x$added", recipe.output.primaryColor)
+        }
+
         soundEngine.playDiscovery()
         addXp(16)
         if (recipe.output == SurvivalItemType.WORKBENCH) {
             advanceQuest("craft_workbench", 1)
         }
-        persistNow()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
         publishRenderState()
     }
+
+    fun claimCraftHoldingSlot() {
+        val hold = craftHoldingSlot ?: return
+        val item = hold.item ?: run {
+            craftHoldingSlot = null
+            return
+        }
+        val added = SurvivalInventoryHelper.addItem(inventory, currentInventoryCapacity(), item, hold.count)
+        if (added <= 0) {
+            showNotice("Недостаточно места в инвентаре", "Освободите 1 слот, чтобы забрать ${item.titleRu}", Color(0xFFE86F52))
+            return
+        }
+        val rem = hold.count - added
+        craftHoldingSlot = if (rem > 0) InventorySlot(item, rem) else null
+        soundEngine.playUiClick()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
+    // ==================== BUILDING & SKILLS & MERCHANT ====================
 
     fun rotateBuild() {
         buildRotation = (buildRotation + 1) % 4
@@ -1259,7 +1806,17 @@ class SurvivalViewModel(
         }
         val dId = activeDungeon?.id
         val key = if (isUnderground && dId != null) "$dId:${target.x}:${target.y}" else world.keyAt(isUnderground, target.x, target.y)
-        world.structures[key] = PlacedStructure(key, target.x, target.y, isUnderground, item, buildRotation)
+        val struct = PlacedStructure(key, target.x, target.y, isUnderground, item, buildRotation)
+        world.structures[key] = struct
+        if (multiplayerRole == MultiplayerRole.HOST) {
+            broadcastStructDelta(struct, removedKey = null)
+        } else if (multiplayerRole == MultiplayerRole.CLIENT) {
+            sendFromClientMsg(JSONObject().apply {
+                put("type", "PLACE_STRUCT")
+                put("struct", MultiplayerCodec.encodeStructure(struct))
+            })
+        }
+
         spawnBurst(target.x.toFloat(), target.y.toFloat(), item.primaryColor, 10)
         soundEngine.playUiClick()
         val builderXp = 12 + (skillLevels[SkillBranch.BUILDER] ?: 0) * 4
@@ -1269,7 +1826,7 @@ class SurvivalViewModel(
         if (SurvivalInventoryHelper.countItem(inventory, item) <= 0) {
             buildModeItem = null
         }
-        persistNow()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
         publishRenderState()
     }
 
@@ -1278,9 +1835,17 @@ class SurvivalViewModel(
         val dId = activeDungeon?.id
         val key = if (isUnderground && dId != null) "$dId:${target.x}:${target.y}" else world.keyAt(isUnderground, target.x, target.y)
         val existing = world.structures.remove(key) ?: return
+        if (multiplayerRole == MultiplayerRole.HOST) {
+            broadcastStructDelta(null, removedKey = key)
+        } else if (multiplayerRole == MultiplayerRole.CLIENT) {
+            sendFromClientMsg(JSONObject().apply {
+                put("type", "DISMANTLE_STRUCT")
+                put("key", key)
+            })
+        }
         giveItemWithFeedback(existing.type, 1)
         soundEngine.playUiClick()
-        persistNow()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
         publishRenderState()
     }
 
@@ -1294,7 +1859,7 @@ class SurvivalViewModel(
         SurvivalInventoryHelper.normalizeSlots(inventory, cap)
         if (branch == SkillBranch.BUILDER) hp = (hp + 10f).coerceAtMost(maxHpValue())
         soundEngine.playDiscovery()
-        persistNow()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
         publishRenderState()
     }
 
@@ -1306,6 +1871,11 @@ class SurvivalViewModel(
                 showNotice("Продано!", "+${offer.sellCoinsReward} монет", Color(0xFFFFD54F))
             }
         } else {
+            val fit = SurvivalInventoryHelper.calculateFitCount(inventory, currentInventoryCapacity(), offer.rewardItem, offer.rewardCount)
+            if (fit <= 0) {
+                showNotice("Недостаточно места в инвентаре", "Освободите слот перед покупкой", Color(0xFFE86F52))
+                return
+            }
             if (coins >= offer.costCoins) {
                 coins -= offer.costCoins
                 giveItemWithFeedback(offer.rewardItem, offer.rewardCount)
@@ -1313,9 +1883,1552 @@ class SurvivalViewModel(
                 showNotice("Куплено!", offer.rewardItem.titleRu, offer.rewardItem.primaryColor)
             }
         }
-        persistNow()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
         publishRenderState()
     }
+
+    // ==================== CLOUD ONLINE + LAN WIFI MULTIPLAYER & TRADING ====================
+
+    fun setMultiplayerMode(mode: MultiplayerMode) {
+        _lobbyState.update { it.copy(mode = mode, errorText = null) }
+    }
+
+    fun syncFirebaseAuthUser(user: FirebaseUser?) {
+        val currentName = _lobbyState.value.playerName
+        val suggestedName = if (user != null && currentName == "Игрок") {
+            user.displayName?.trim()?.take(18)?.ifEmpty { null } ?: currentName
+        } else {
+            currentName
+        }
+
+        _lobbyState.update {
+            it.copy(
+                isSignedIn = user != null,
+                signedInEmail = user?.email ?: user?.displayName,
+                signedInUid = user?.uid,
+                playerName = suggestedName,
+                errorText = null
+            )
+        }
+
+        onlinePublicServersJob?.cancel()
+        onlinePublicServersJob = null
+
+        val transport = firestoreTransport
+        if (user == null || transport == null) {
+            _lobbyState.update { it.copy(onlineServers = emptyList()) }
+            if (isOnlineSession) {
+                stopMultiplayerSession(disconnectClients = false, keepProfile = true)
+            }
+            return
+        }
+
+        onlinePublicServersJob = viewModelScope.launch {
+            try {
+                transport.observePublicRooms().collect { servers ->
+                    _lobbyState.update { it.copy(onlineServers = servers) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val fsEx = (e as? FirebaseFirestoreException) ?: (e.cause as? FirebaseFirestoreException)
+                handleFirestoreError(fsEx ?: e, OperationType.LIST, "online_rooms")
+                _lobbyState.update {
+                    it.copy(errorText = (fsEx ?: e).localizedMessage ?: "Не удалось загрузить онлайн-серверы")
+                }
+            }
+        }
+    }
+
+    fun startLanDiscovery() {
+        _lobbyState.update { it.copy(isScanning = true, errorText = null) }
+        lanTransport.startDiscovery { rooms ->
+            _lobbyState.update { it.copy(discoveredRooms = rooms) }
+        }
+    }
+
+    fun stopLanDiscovery() {
+        lanTransport.stopDiscovery()
+        _lobbyState.update { it.copy(isScanning = false) }
+    }
+
+    fun updateMultiplayerProfile(name: String, colorArgb: Int) {
+        val cleanName = name.trim().take(18).ifEmpty { "Игрок" }
+        _lobbyState.update {
+            it.copy(
+                playerName = cleanName,
+                selectedColorArgb = colorArgb
+            )
+        }
+        // Keep persistent profile name/color
+        if (_hasSave.value && multiplayerRole == MultiplayerRole.SOLO) {
+            viewModelScope.launch {
+                val slots = survivalRepo.listSlots()
+                val targetId = activeSlotId ?: slots.firstOrNull()?.slotId ?: return@launch
+                val cur = survivalRepo.loadSlot(targetId) ?: return@launch
+                val targetName = slots.firstOrNull { it.slotId == targetId }?.slotName ?: activeSlotName
+                survivalRepo.saveToSlot(targetId, targetName, cur.copy(mpName = cleanName, mpColorArgb = colorArgb))
+            }
+        }
+    }
+
+    fun createHostRoom(
+        useExistingSave: Boolean,
+        slotId: Int? = null,
+        customSlotName: String = "",
+        customSeedInput: String = ""
+    ) {
+        stopMultiplayerSession(disconnectClients = true, keepProfile = true)
+        viewModelScope.launch {
+            val profile = _lobbyState.value
+            val slots = survivalRepo.listSlots()
+            val targetSlot = when {
+                slotId != null -> slots.firstOrNull { it.slotId == slotId }
+                useExistingSave -> slots.firstOrNull()
+                else -> null
+            }
+            val loaded = if (targetSlot != null) survivalRepo.loadSlot(targetSlot.slotId) else null
+            if (loaded != null && targetSlot != null) {
+                activeSlotId = targetSlot.slotId
+                activeSlotName = targetSlot.slotName
+                applySaveData(loaded)
+            } else {
+                activeSlotId = null
+                val newName = customSlotName.trim().take(24).ifEmpty { "Сетевой мир #${slots.size + 1}" }
+                val parsedSeed = SurvivalSeedHelper.parseSeedInput(customSeedInput)
+                initFreshSurvivalWorld(customSeed = parsedSeed, slotName = newName)
+            }
+            _lobbyState.update {
+                it.copy(playerName = profile.playerName, selectedColorArgb = profile.selectedColorArgb)
+            }
+
+            mpRoomId = "room_${System.nanoTime().toString().takeLast(6)}"
+            multiplayerRole = MultiplayerRole.HOST
+            isOnlineSession = false
+            remotePlayersMap.clear()
+            peerIdToPlayerId.clear()
+            playerIdToPeerId.clear()
+            playerIdToUid.clear()
+            uidToPlayerId.clear()
+
+            val res = lanTransport.startHost(
+                preferredPort = LanProtocol.DEFAULT_TCP_PORT,
+                enableBeacon = true,
+                listener = hostListener
+            )
+            val boundPort = res.getOrNull()
+            if (boundPort == null) {
+                multiplayerRole = MultiplayerRole.SOLO
+                _lobbyState.update { it.copy(errorText = "Не удалось открыть порт локальной сети") }
+                return@launch
+            }
+            mpHostPort = boundPort
+            val wifiIp = lanTransport.getLocalWifiIpAddress()
+            _lobbyState.update {
+                it.copy(
+                    role = MultiplayerRole.HOST,
+                    isRoomOpen = true,
+                    isOnlineSession = false,
+                    isScanning = false,
+                    isConnecting = false,
+                    hostIpDisplay = wifiIp,
+                    hostPort = boundPort,
+                    statusText = "Комната открыта ($wifiIp:$boundPort)",
+                    errorText = null
+                )
+            }
+            refreshLobbyRoster()
+        }
+    }
+
+    fun createOnlineHostServer(
+        slotId: Int?,
+        newSlotName: String,
+        seedInput: String,
+        roomName: String,
+        publicRoom: Boolean
+    ) {
+        val transport = firestoreTransport
+        val profile = _lobbyState.value
+        val myUid = profile.signedInUid
+        if (transport == null || myUid.isNullOrBlank()) {
+            _lobbyState.update { it.copy(errorText = "Войдите через Google, чтобы создать онлайн-сервер") }
+            return
+        }
+
+        stopMultiplayerSession(disconnectClients = true, keepProfile = true)
+        viewModelScope.launch {
+            _lobbyState.update { it.copy(isConnecting = true, errorText = null, statusText = "Запуск онлайн-сервера...") }
+
+            val slots = survivalRepo.listSlots()
+            val chosenSlot = slotId?.let { id -> slots.firstOrNull { it.slotId == id } }
+            val loaded = if (chosenSlot != null) survivalRepo.loadSlot(chosenSlot.slotId) else null
+            if (loaded != null && chosenSlot != null) {
+                activeSlotId = chosenSlot.slotId
+                activeSlotName = chosenSlot.slotName
+                applySaveData(loaded)
+            } else {
+                activeSlotId = null
+                val cleanName = newSlotName.trim().take(24).ifEmpty { "Онлайн мир #${slots.size + 1}" }
+                val parsedSeed = SurvivalSeedHelper.parseSeedInput(seedInput)
+                initFreshSurvivalWorld(customSeed = parsedSeed, slotName = cleanName)
+            }
+
+            _lobbyState.update {
+                it.copy(playerName = profile.playerName, selectedColorArgb = profile.selectedColorArgb)
+            }
+
+            multiplayerRole = MultiplayerRole.HOST
+            isOnlineSession = true
+            onlineRoomHostUid = myUid
+            remotePlayersMap.clear()
+            peerIdToPlayerId.clear()
+            playerIdToPeerId.clear()
+            playerIdToUid.clear()
+            uidToPlayerId.clear()
+
+            val generatedCode = transport.generateRoomCode()
+            val cleanRoomName = roomName.trim().take(36).ifEmpty { "Сервер ${profile.playerName}" }
+            val welcomeSnapshot = buildHostWelcomeJson(
+                assignedName = profile.playerName,
+                assignedColor = profile.selectedColorArgb
+            ).toString()
+            val rosterJson = buildRosterJsonString()
+
+            val createRes = transport.createOnlineRoom(
+                roomCode = generatedCode,
+                roomName = cleanRoomName,
+                hostName = profile.playerName,
+                seed = world.seed,
+                publicRoom = publicRoom,
+                rosterJson = rosterJson,
+                worldSnapshotJson = welcomeSnapshot
+            )
+
+            createRes.fold(
+                onSuccess = { finalCode ->
+                    mpRoomId = finalCode
+                    transport.upsertLocalPlayerState(finalCode, buildLocalRemotePlayerSnapshot())
+                    attachOnlineListeners(finalCode, isHost = true)
+                    _lobbyState.update {
+                        it.copy(
+                            role = MultiplayerRole.HOST,
+                            isRoomOpen = true,
+                            isOnlineSession = true,
+                            isConnecting = false,
+                            isScanning = false,
+                            onlineRoomCode = finalCode,
+                            onlineRoomName = cleanRoomName,
+                            onlinePublicRoom = publicRoom,
+                            statusText = "Сервер открыт • Код: $finalCode",
+                            errorText = null
+                        )
+                    }
+                    refreshLobbyRoster()
+                },
+                onFailure = { err ->
+                    multiplayerRole = MultiplayerRole.SOLO
+                    isOnlineSession = false
+                    onlineRoomHostUid = ""
+                    _lobbyState.update {
+                        it.copy(
+                            role = MultiplayerRole.SOLO,
+                            isRoomOpen = false,
+                            isOnlineSession = false,
+                            isConnecting = false,
+                            errorText = err.localizedMessage ?: "Не удалось создать онлайн-сервер"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun joinOnlineServerByCode(roomCode: String, onJoinedWorld: () -> Unit) {
+        val transport = firestoreTransport
+        val myUid = _lobbyState.value.signedInUid
+        if (transport == null || myUid.isNullOrBlank()) {
+            _lobbyState.update { it.copy(errorText = "Войдите через Google, чтобы подключиться к серверу") }
+            return
+        }
+        val cleanCode = roomCode.trim().uppercase()
+        if (cleanCode.length < 4) {
+            _lobbyState.update { it.copy(errorText = "Введите код комнаты сервера") }
+            return
+        }
+
+        stopMultiplayerSession(disconnectClients = true, keepProfile = true)
+        multiplayerRole = MultiplayerRole.CLIENT
+        isOnlineSession = true
+        remotePlayersMap.clear()
+        peerIdToPlayerId.clear()
+        playerIdToPeerId.clear()
+        playerIdToUid.clear()
+        uidToPlayerId.clear()
+
+        _lobbyState.update {
+            it.copy(
+                role = MultiplayerRole.CLIENT,
+                isConnecting = true,
+                isRoomOpen = false,
+                isOnlineSession = true,
+                onlineRoomCode = cleanCode,
+                statusText = "Подключение к серверу $cleanCode...",
+                errorText = null
+            )
+        }
+
+        viewModelScope.launch {
+            val joinRes = transport.joinOnlineRoomByCode(cleanCode)
+            joinRes.fold(
+                onSuccess = { room ->
+                    val resolvedCode = room.roomCode.ifBlank { room.docId }
+                    mpRoomId = resolvedCode
+                    onlineRoomHostUid = room.hostUid
+
+                    val profile = _lobbyState.value
+                    val snapshotObj = runCatching { JSONObject(room.worldSnapshotJson) }
+                        .getOrElse { JSONObject().put("seed", room.seed) }
+                    snapshotObj.put("assignedName", profile.playerName)
+                    snapshotObj.put("assignedColor", profile.selectedColorArgb)
+
+                    applyHostWelcomeSnapshot(snapshotObj, isOnlineClient = true)
+                    transport.upsertLocalPlayerState(resolvedCode, buildLocalRemotePlayerSnapshot())
+                    attachOnlineListeners(resolvedCode, isHost = false)
+
+                    _lobbyState.update {
+                        it.copy(
+                            isConnecting = false,
+                            isRoomOpen = true,
+                            isOnlineSession = true,
+                            onlineRoomCode = resolvedCode,
+                            onlineRoomName = room.roomName.ifBlank { "Сервер ${room.hostName}" },
+                            statusText = "Подключено: ${room.roomName.ifBlank { resolvedCode }}",
+                            errorText = null
+                        )
+                    }
+                    refreshLobbyRoster()
+                    onJoinedWorld()
+                },
+                onFailure = { err ->
+                    multiplayerRole = MultiplayerRole.SOLO
+                    isOnlineSession = false
+                    mpRoomId = ""
+                    onlineRoomHostUid = ""
+                    _lobbyState.update {
+                        it.copy(
+                            role = MultiplayerRole.SOLO,
+                            isConnecting = false,
+                            isRoomOpen = false,
+                            isOnlineSession = false,
+                            onlineRoomCode = "",
+                            errorText = err.localizedMessage ?: "Не удалось подключиться к серверу $cleanCode"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    private fun attachOnlineListeners(roomCode: String, isHost: Boolean) {
+        val transport = firestoreTransport ?: return
+        val myUid = _lobbyState.value.signedInUid ?: return
+        transport.attachRoomListeners(
+            roomCode = roomCode,
+            skipInitialEvents = true,
+            onRoomUpdated = { room ->
+                viewModelScope.launch {
+                    if (!room.active && !isHost && multiplayerRole == MultiplayerRole.CLIENT && isOnlineSession) {
+                        mpConnectionWarning = "Хост закрыл онлайн-сервер"
+                        showNotice("Сервер закрыт", "Хост завершил игровую сессию", Color(0xFFE86F52))
+                        _lobbyState.update {
+                            it.copy(isConnecting = false, errorText = "Хост закрыл сервер", statusText = "Сервер закрыт")
+                        }
+                        if (activeTrade != null) {
+                            activeTrade = null
+                            if (openPanel == SurvivalPanel.TRADE) openPanel = SurvivalPanel.NONE
+                        }
+                        publishRenderState()
+                    }
+                }
+            },
+            onPlayersUpdated = { playerDocs ->
+                viewModelScope.launch {
+                    val seenPlayerIds = HashSet<String>()
+                    val prevRemoteIds = remotePlayersMap.keys.toSet()
+                    for (doc in playerDocs) {
+                        val docUid = doc.uid.ifBlank { doc.docId }
+                        if (docUid.isBlank() || docUid == myUid) continue
+                        val parsed = runCatching {
+                            if (doc.payloadJson.isNotBlank() && doc.payloadJson != "{}") {
+                                MultiplayerCodec.decodePlayerState(JSONObject(doc.payloadJson))
+                            } else null
+                        }.getOrNull() ?: RemotePlayerState(
+                            playerId = doc.playerId.ifBlank { docUid },
+                            name = doc.name.ifBlank { "Игрок" },
+                            colorArgb = doc.colorArgb.toInt(),
+                            snakePoints = listOf(SnakePoint(1.5f, 1.5f))
+                        )
+                        if (parsed.playerId.isNotBlank()) {
+                            seenPlayerIds.add(parsed.playerId)
+                            val wasNew = parsed.playerId !in prevRemoteIds
+                            remotePlayersMap[parsed.playerId] = parsed
+                            playerIdToUid[parsed.playerId] = docUid
+                            uidToPlayerId[docUid] = parsed.playerId
+                            if (wasNew && _renderState.value.isActive) {
+                                showNotice("Игрок присоединился", "${parsed.name} вошёл в мир", Color(parsed.colorArgb))
+                            }
+                        }
+                    }
+
+                    val departedIds = remotePlayersMap.keys.filter { it !in seenPlayerIds }
+                    departedIds.forEach { depId ->
+                        val left = remotePlayersMap.remove(depId)
+                        val depUid = playerIdToUid.remove(depId)
+                        if (depUid != null) uidToPlayerId.remove(depUid)
+                        if (activeTrade?.partnerId == depId) {
+                            activeTrade = null
+                            if (openPanel == SurvivalPanel.TRADE) openPanel = SurvivalPanel.NONE
+                            showNotice("Игрок вышел", "${left?.name ?: "Участник"} покинул обмен", Color(0xFFE8A838))
+                        } else if (left != null && _renderState.value.isActive) {
+                            showNotice("Игрок вышел", "${left.name} покинул сервер", Color(0xFFE8A838))
+                        }
+                    }
+
+                    refreshLobbyRoster()
+                    if (isHost && departedIds.isNotEmpty()) {
+                        transport.updateHostRoomSnapshot(roomCode, buildRosterJsonString())
+                    }
+                    if (_renderState.value.isActive) {
+                        publishRenderState()
+                    }
+                }
+            },
+            onEventReceived = { ev ->
+                viewModelScope.launch {
+                    if (ev.senderUid == myUid) return@launch
+                    if (ev.targetUid.isNotEmpty() && ev.targetUid != myUid) return@launch
+                    val payload = runCatching { JSONObject(ev.payloadJson) }.getOrNull() ?: return@launch
+                    val evType = payload.optString("type").ifBlank { ev.eventType }
+                    if (!payload.has("type") && evType.isNotBlank()) {
+                        payload.put("type", evType)
+                    }
+                    if (isHost) {
+                        when (evType) {
+                            "TRADE_INVITE", "TRADE_DECLINE", "TRADE_ACCEPT", "TRADE_UPDATE", "TRADE_CONFIRM", "TRADE_CANCEL", "TRADE_COMPLETE" -> {
+                                handleTradeMessage(payload)
+                            }
+                            else -> handleHostReceivedMessage(ev.senderUid, payload)
+                        }
+                    } else {
+                        val orig = payload.optString("orig", "")
+                        if (orig.isNotEmpty() && orig == myUid) return@launch
+                        handleClientReceivedMessage(payload)
+                    }
+                }
+            },
+            onError = { errMsg ->
+                viewModelScope.launch {
+                    mpConnectionWarning = errMsg
+                    _lobbyState.update { it.copy(errorText = errMsg) }
+                    if (_renderState.value.isActive) publishRenderState()
+                }
+            }
+        )
+    }
+
+    private fun buildHostWelcomeJson(assignedName: String, assignedColor: Int): JSONObject =
+        JSONObject().apply {
+            put("type", "WELCOME")
+            put("assignedName", assignedName)
+            put("assignedColor", assignedColor)
+            put("seed", world.seed)
+            put("tod", timeOfDaySec.toDouble())
+            put("weather", weather.name)
+
+            val structArr = JSONArray()
+            world.structures.values.forEach { structArr.put(MultiplayerCodec.encodeStructure(it)) }
+            put("structures", structArr)
+
+            val nodeArr = JSONArray()
+            world.nodeOverrides.values.forEach { nodeArr.put(MultiplayerCodec.encodeNode(it)) }
+            put("nodes", nodeArr)
+
+            val dynArr = JSONArray()
+            world.dynamicNodes.values.forEach { dynArr.put(MultiplayerCodec.encodeNode(it)) }
+            put("dynamicNodes", dynArr)
+
+            val dunArr = JSONArray()
+            world.exportDungeonSummaries().forEach { dunArr.put(MultiplayerCodec.encodeDungeonSummary(it)) }
+            put("dungeons", dunArr)
+
+            put("storage", MultiplayerCodec.encodeSlots(baseStorage))
+        }
+
+    private fun buildRosterJsonString(): String {
+        val arr = JSONArray()
+        val prof = _lobbyState.value
+        arr.put(JSONObject().apply {
+            put("id", prof.playerId)
+            put("name", prof.playerName)
+            put("col", prof.selectedColorArgb)
+            put("host", multiplayerRole == MultiplayerRole.HOST)
+        })
+        remotePlayersMap.values.forEach { rp ->
+            arr.put(JSONObject().apply {
+                put("id", rp.playerId)
+                put("name", rp.name)
+                put("col", rp.colorArgb)
+                put("host", false)
+            })
+        }
+        return arr.toString()
+    }
+
+    fun enterHostedWorld() {
+        if (multiplayerRole != MultiplayerRole.HOST) return
+        prepareRuntimeStart()
+        publishRenderState()
+        startLoop()
+        startMpSyncLoop()
+    }
+
+    fun joinLanRoom(hostIp: String, port: Int = LanProtocol.DEFAULT_TCP_PORT, onJoinedWorld: () -> Unit) {
+        val cleanIp = hostIp.trim().ifEmpty { "127.0.0.1" }
+        stopMultiplayerSession(disconnectClients = true, keepProfile = true)
+        mpHostIp = cleanIp
+        mpHostPort = port
+        multiplayerRole = MultiplayerRole.CLIENT
+        isOnlineSession = false
+        remotePlayersMap.clear()
+        peerIdToPlayerId.clear()
+        playerIdToPeerId.clear()
+        playerIdToUid.clear()
+        uidToPlayerId.clear()
+
+        _lobbyState.update {
+            it.copy(
+                role = MultiplayerRole.CLIENT,
+                isConnecting = true,
+                isRoomOpen = false,
+                isOnlineSession = false,
+                hostIpDisplay = cleanIp,
+                hostPort = port,
+                statusText = "Подключение к $cleanIp:$port...",
+                errorText = null
+            )
+        }
+
+        lanTransport.connectToHost(
+            hostIp = cleanIp,
+            port = port,
+            listener = createClientListener(onJoinedWorld)
+        )
+    }
+
+    fun leaveMultiplayerLobby() {
+        stopMultiplayerSession(disconnectClients = true, keepProfile = true)
+    }
+
+    private fun stopMultiplayerSession(disconnectClients: Boolean, keepProfile: Boolean) {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        mpSyncJob?.cancel()
+        mpSyncJob = null
+
+        val wasOnline = isOnlineSession
+        val wasHost = multiplayerRole == MultiplayerRole.HOST
+        val leavingRoomCode = mpRoomId
+
+        firestoreTransport?.detachRoomListeners()
+        if (wasOnline && leavingRoomCode.isNotBlank() && disconnectClients) {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO + NonCancellable).launch {
+                if (wasHost) {
+                    firestoreTransport?.closeHostRoom(leavingRoomCode)
+                } else {
+                    firestoreTransport?.leaveOnlineRoom(leavingRoomCode)
+                }
+            }
+        }
+
+        lanTransport.stopAll(sendHostClosing = disconnectClients)
+        remotePlayersMap.clear()
+        peerIdToPlayerId.clear()
+        playerIdToPeerId.clear()
+        playerIdToUid.clear()
+        uidToPlayerId.clear()
+        incomingTrade = null
+        activeTrade = null
+        mpConnectionWarning = null
+        multiplayerRole = MultiplayerRole.SOLO
+        isOnlineSession = false
+        mpRoomId = ""
+        onlineRoomHostUid = ""
+
+        _lobbyState.update { cur ->
+            MultiplayerLobbyState(
+                mode = cur.mode,
+                role = MultiplayerRole.SOLO,
+                playerId = cur.playerId,
+                playerName = if (keepProfile) cur.playerName else "Игрок",
+                selectedColorArgb = if (keepProfile) cur.selectedColorArgb else LanProtocol.PRESET_PLAYER_COLORS.first(),
+                onlineServers = cur.onlineServers,
+                isSignedIn = cur.isSignedIn,
+                signedInEmail = cur.signedInEmail,
+                signedInUid = cur.signedInUid
+            )
+        }
+    }
+
+    private fun startMpSyncLoop() {
+        mpSyncJob?.cancel()
+        mpSyncJob = viewModelScope.launch {
+            var lastCloudUploadMs = 0L
+            var lastCloudHeadX = Float.NaN
+            var lastCloudHeadY = Float.NaN
+            var lastCloudAngle = Float.NaN
+            var lastCloudLen = -1
+            var lastCloudUnderground = isUnderground
+            var lastHostSnapshotMs = 0L
+
+            while (isActive && multiplayerRole != MultiplayerRole.SOLO) {
+                val snap = buildLocalRemotePlayerSnapshot()
+                if (isOnlineSession) {
+                    val nowMs = System.currentTimeMillis()
+                    val headPt = snap.snakePoints.firstOrNull()
+                    val hx = headPt?.x ?: 0f
+                    val hy = headPt?.y ?: 0f
+                    val movedSignificantly = lastCloudHeadX.isNaN() ||
+                        hypot(hx - lastCloudHeadX, hy - lastCloudHeadY) > 0.14f ||
+                        abs(snap.headAngleRad - lastCloudAngle) > 0.25f ||
+                        snap.snakePoints.size != lastCloudLen ||
+                        snap.isUnderground != lastCloudUnderground
+                    if (movedSignificantly || (nowMs - lastCloudUploadMs) >= 1200L) {
+                        lastCloudUploadMs = nowMs
+                        lastCloudHeadX = hx
+                        lastCloudHeadY = hy
+                        lastCloudAngle = snap.headAngleRad
+                        lastCloudLen = snap.snakePoints.size
+                        lastCloudUnderground = snap.isUnderground
+                        firestoreTransport?.upsertLocalPlayerState(mpRoomId, snap)
+                    }
+                    if (multiplayerRole == MultiplayerRole.HOST && (nowMs - lastHostSnapshotMs) >= 6500L) {
+                        lastHostSnapshotMs = nowMs
+                        val prof = _lobbyState.value
+                        firestoreTransport?.updateHostRoomSnapshot(
+                            roomCode = mpRoomId,
+                            rosterJson = buildRosterJsonString(),
+                            worldSnapshotJson = buildHostWelcomeJson(prof.playerName, prof.selectedColorArgb).toString()
+                        )
+                    }
+                    delay(220L)
+                } else {
+                    if (multiplayerRole == MultiplayerRole.HOST) {
+                        val allStates = ArrayList<RemotePlayerState>(remotePlayersMap.size + 1)
+                        allStates.add(snap)
+                        allStates.addAll(remotePlayersMap.values)
+                        val arr = JSONArray()
+                        allStates.forEach { arr.put(MultiplayerCodec.encodePlayerState(it)) }
+                        lanTransport.broadcastFromHost(JSONObject().apply {
+                            put("type", "PLAYERS_SYNC")
+                            put("players", arr)
+                            put("tod", timeOfDaySec.toDouble())
+                            put("weather", weather.name)
+                        })
+                    } else {
+                        lanTransport.sendFromClient(JSONObject().apply {
+                            put("type", "PLAYER_STATE")
+                            put("player", MultiplayerCodec.encodePlayerState(snap))
+                        })
+                    }
+                    delay(75L)
+                }
+            }
+        }
+    }
+
+    private fun buildLocalRemotePlayerSnapshot(): RemotePlayerState {
+        val profile = _lobbyState.value
+        val samplePts = if (snakePoints.size <= 22) snakePoints.toList() else snakePoints.filterIndexed { i, _ -> i % 2 == 0 || i == snakePoints.lastIndex }
+        return RemotePlayerState(
+            playerId = profile.playerId,
+            name = profile.playerName,
+            colorArgb = profile.selectedColorArgb,
+            snakePoints = samplePts,
+            headAngleRad = headAngleRad,
+            hp = hp,
+            maxHp = maxHpValue(),
+            level = level,
+            isUnderground = isUnderground,
+            dungeonId = activeDungeon?.id,
+            armorTier = currentEquipBonuses().dominantArmorTier
+        )
+    }
+
+    private fun refreshLobbyRoster() {
+        val prof = _lobbyState.value
+        val hostSummary = LobbyPlayerSummary(
+            playerId = prof.playerId,
+            name = prof.playerName,
+            colorArgb = prof.selectedColorArgb,
+            isHost = multiplayerRole == MultiplayerRole.HOST
+        )
+        val list = if (multiplayerRole == MultiplayerRole.HOST) {
+            listOf(hostSummary) + remotePlayersMap.values.map {
+                LobbyPlayerSummary(it.playerId, it.name, it.colorArgb, isHost = false)
+            }
+        } else {
+            val remoteList = remotePlayersMap.values.map {
+                LobbyPlayerSummary(it.playerId, it.name, it.colorArgb, isHost = false)
+            }
+            listOf(LobbyPlayerSummary(prof.playerId, prof.playerName, prof.selectedColorArgb, false)) + remoteList
+        }
+        _lobbyState.update { it.copy(roster = list) }
+    }
+
+    private val hostListener = object : LanMultiplayerTransport.HostListener {
+        override fun onClientConnected(clientId: String) {
+            // Wait for HELLO
+        }
+
+        override fun onHostMessage(clientId: String, msg: JSONObject) {
+            viewModelScope.launch {
+                handleHostReceivedMessage(clientId, msg)
+            }
+        }
+
+        override fun onClientDisconnected(clientId: String) {
+            viewModelScope.launch {
+                val pId = peerIdToPlayerId.remove(clientId)
+                if (pId != null) {
+                    playerIdToPeerId.remove(pId)
+                    val left = remotePlayersMap.remove(pId)
+                    if (activeTrade?.partnerId == pId) {
+                        activeTrade = null
+                        if (openPanel == SurvivalPanel.TRADE) openPanel = SurvivalPanel.NONE
+                        showNotice("Игрок отключился", "${left?.name ?: "Участник"} покинул обмен", Color(0xFFE8A838))
+                    } else if (left != null) {
+                        showNotice("Игрок вышел", "${left.name} покинул комнату", Color(0xFFE8A838))
+                    }
+                    refreshLobbyRoster()
+                    publishRenderState()
+                }
+            }
+        }
+
+        override fun currentRoomBeaconSnapshot(): DiscoveredLanRoom {
+            val prof = _lobbyState.value
+            return DiscoveredLanRoom(
+                roomId = mpRoomId,
+                hostName = prof.playerName,
+                hostIp = lanTransport.getLocalWifiIpAddress(),
+                tcpPort = mpHostPort,
+                playerCount = 1 + remotePlayersMap.size,
+                maxPlayers = LanProtocol.MAX_PLAYERS,
+                seed = world.seed,
+                lastSeenMs = System.currentTimeMillis()
+            )
+        }
+    }
+
+    private fun createClientListener(onJoinedWorld: () -> Unit) = object : LanMultiplayerTransport.ClientListener {
+        private var enteredOnce = false
+
+        override fun onConnected() {
+            val prof = _lobbyState.value
+            lanTransport.sendFromClient(JSONObject().apply {
+                put("type", "HELLO")
+                put("id", prof.playerId)
+                put("name", prof.playerName)
+                put("col", prof.selectedColorArgb)
+            })
+        }
+
+        override fun onClientMessage(msg: JSONObject) {
+            viewModelScope.launch {
+                val type = msg.optString("type")
+                if (type == "WELCOME") {
+                    mpConnectionWarning = null
+                    applyHostWelcomeSnapshot(msg)
+                    if (!enteredOnce) {
+                        enteredOnce = true
+                        onJoinedWorld()
+                    }
+                } else {
+                    handleClientReceivedMessage(msg)
+                }
+            }
+        }
+
+        override fun onDisconnected(reason: String, hostInitiated: Boolean) {
+            viewModelScope.launch {
+                if (hostInitiated) {
+                    showNotice("Сессия завершена", reason, Color(0xFFE86F52))
+                    mpConnectionWarning = reason
+                    _lobbyState.update { it.copy(isConnecting = false, errorText = reason, statusText = reason) }
+                    if (activeTrade != null) {
+                        activeTrade = null
+                        if (openPanel == SurvivalPanel.TRADE) openPanel = SurvivalPanel.NONE
+                    }
+                    publishRenderState()
+                } else {
+                    attemptAutoReconnect(reason, onJoinedWorld)
+                }
+            }
+        }
+    }
+
+    private fun attemptAutoReconnect(reason: String, onJoinedWorld: () -> Unit) {
+        if (reconnectJob?.isActive == true || multiplayerRole != MultiplayerRole.CLIENT) return
+        mpConnectionWarning = "$reason. Попытка переподключения..."
+        publishRenderState()
+        reconnectJob = viewModelScope.launch {
+            for (attempt in 1..3) {
+                delay(1600L)
+                if (multiplayerRole != MultiplayerRole.CLIENT) return@launch
+                var reconnected = false
+                lanTransport.connectToHost(
+                    hostIp = mpHostIp,
+                    port = mpHostPort,
+                    listener = createClientListener {
+                        reconnected = true
+                        onJoinedWorld()
+                    }
+                )
+                delay(2000L)
+                if (reconnected) {
+                    mpConnectionWarning = null
+                    showNotice("Подключение восстановлено", "Синхронизация с хостом активна", Color(0xFF56E39F))
+                    publishRenderState()
+                    return@launch
+                }
+            }
+            mpConnectionWarning = "Не удалось переподключиться к хосту ($mpHostIp:$mpHostPort)"
+            _lobbyState.update { it.copy(isConnecting = false, errorText = mpConnectionWarning) }
+            publishRenderState()
+        }
+    }
+
+    private fun handleHostReceivedMessage(clientId: String, msg: JSONObject) {
+        when (msg.optString("type")) {
+            "HELLO" -> {
+                val requestedId = msg.optString("id").ifEmpty { "c_${System.nanoTime()}" }
+                val rawName = msg.optString("name", "Игрок").trim().take(18).ifEmpty { "Игрок" }
+                val rawColor = msg.optInt("col", LanProtocol.PRESET_PLAYER_COLORS[1])
+
+                val existingNames = (listOf(_lobbyState.value.playerName) + remotePlayersMap.values.filter { it.playerId != requestedId }.map { it.name }).toSet()
+                var assignedName = rawName
+                var suffix = 2
+                while (assignedName in existingNames) {
+                    assignedName = "$rawName #$suffix"
+                    suffix++
+                }
+
+                val usedColors = (listOf(_lobbyState.value.selectedColorArgb) + remotePlayersMap.values.filter { it.playerId != requestedId }.map { it.colorArgb }).toSet()
+                val assignedColor = if (rawColor !in usedColors) {
+                    rawColor
+                } else {
+                    LanProtocol.PRESET_PLAYER_COLORS.firstOrNull { it !in usedColors } ?: rawColor
+                }
+
+                peerIdToPlayerId[clientId] = requestedId
+                playerIdToPeerId[requestedId] = clientId
+                remotePlayersMap[requestedId] = RemotePlayerState(
+                    playerId = requestedId,
+                    name = assignedName,
+                    colorArgb = assignedColor,
+                    snakePoints = listOf(SnakePoint(1.5f, 1.5f))
+                )
+
+                val welcome = buildHostWelcomeJson(assignedName, assignedColor)
+                sendToClientMsg(clientId, welcome)
+                refreshLobbyRoster()
+                showNotice("Игрок присоединился", "$assignedName вошёл в мир", Color(assignedColor))
+                publishRenderState()
+            }
+
+            "PLAYER_STATE" -> {
+                val o = msg.optJSONObject("player") ?: return
+                val decoded = MultiplayerCodec.decodePlayerState(o)
+                if (decoded.playerId.isNotEmpty()) {
+                    remotePlayersMap[decoded.playerId] = decoded
+                }
+            }
+
+            "PLACE_STRUCT" -> {
+                val st = msg.optJSONObject("struct")?.let { MultiplayerCodec.decodeStructure(it) } ?: return
+                world.structures[st.id] = st
+                broadcastStructDelta(st, removedKey = null, excludeClientId = clientId)
+                persistNow()
+                publishRenderState()
+            }
+
+            "DISMANTLE_STRUCT" -> {
+                val key = msg.optString("key")
+                if (key.isNotEmpty() && world.structures.remove(key) != null) {
+                    broadcastStructDelta(null, removedKey = key, excludeClientId = clientId)
+                    persistNow()
+                    publishRenderState()
+                }
+            }
+
+            "NODE_DELTA" -> {
+                val n = msg.optJSONObject("node")?.let { MultiplayerCodec.decodeNode(it) } ?: return
+                if (n.isUnderground && world.dungeons[activeDungeon?.id]?.nodes?.containsKey(n.id) == true) {
+                    activeDungeon?.nodes?.set(n.id, n)
+                } else {
+                    world.nodeOverrides[n.id] = n
+                }
+                msg.put("orig", clientId)
+                broadcastFromHostMsg(msg, excludeClientId = clientId)
+                publishRenderState()
+            }
+
+            "SHARED_STORAGE" -> {
+                val decoded = MultiplayerCodec.decodeSlots(msg.optJSONArray("storage"))
+                if (decoded.isNotEmpty()) {
+                    baseStorage.clear()
+                    baseStorage.addAll(decoded)
+                    SurvivalInventoryHelper.normalizeSlots(baseStorage, storageCapacity())
+                    msg.put("orig", clientId)
+                    broadcastFromHostMsg(msg, excludeClientId = clientId)
+                    publishRenderState()
+                }
+            }
+
+            "DUNGEON_ENTER" -> {
+                val node = msg.optJSONObject("node")?.let { MultiplayerCodec.decodeNode(it) } ?: return
+                val d = world.getOrCreateDungeon(node)
+                broadcastDungeonOpened(d)
+            }
+
+            "SECRET_OPEN" -> {
+                val dId = msg.optString("dunId")
+                val idx = msg.optInt("tileIdx", -1)
+                val d = world.dungeons[dId]
+                if (d != null && idx in d.tiles.indices) {
+                    d.tiles[idx] = DungeonTileKind.FLOOR
+                    d.openedSecretTiles.add(idx)
+                }
+                msg.put("orig", clientId)
+                broadcastFromHostMsg(msg, excludeClientId = clientId)
+            }
+
+            "HIT_ENEMY" -> {
+                val dId = msg.optString("dunId")
+                val eId = msg.optString("enemyId")
+                val d = world.dungeons[dId] ?: return
+                val idx = d.enemies.indexOfFirst { it.id == eId }
+                if (idx >= 0) {
+                    val en = d.enemies[idx]
+                    if (en.hitCooldownSec <= 0f) {
+                        val dmg = msg.optDouble("dmg", 15.0).toFloat()
+                        val kbX = msg.optDouble("kbX", 0.0).toFloat()
+                        val kbY = msg.optDouble("kbY", 0.0).toFloat()
+                        val lbl = msg.optString("lbl", "")
+                        val rem = en.hp - dmg
+                        if (rem <= 0f) {
+                            d.enemies.removeAt(idx)
+                            defeatedEnemiesByDungeon.getOrPut(d.id) { mutableSetOf() }.add(en.id)
+                            if (en.kind.isBoss) d.bossDefeated = true
+                            sendToClientMsg(clientId, JSONObject().apply {
+                                put("type", "KILL_REWARD")
+                                put("boss", en.kind.isBoss)
+                                put("name", en.kind.titleRu)
+                            })
+                        } else {
+                            d.enemies[idx] = en.copy(
+                                hp = rem,
+                                pulseAlpha = 0.85f,
+                                hitCooldownSec = 0.36f,
+                                hurtFlashSec = 0.28f,
+                                knockbackVx = kbX,
+                                knockbackVy = kbY,
+                                lastDamageText = lbl.ifEmpty { null }
+                            )
+                        }
+                        broadcastEnemiesSync(d)
+                    }
+                }
+            }
+
+            "TRADE_RELAY" -> {
+                val targetPlayerId = msg.optString("to")
+                val hostPid = _lobbyState.value.playerId
+                if (targetPlayerId == hostPid) {
+                    handleTradeMessage(msg.optJSONObject("payload") ?: return)
+                } else {
+                    val targetPeer = if (isOnlineSession) playerIdToUid[targetPlayerId] else playerIdToPeerId[targetPlayerId]
+                    if (targetPeer != null) {
+                        sendToClientMsg(targetPeer, msg.optJSONObject("payload") ?: return)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyHostWelcomeSnapshot(msg: JSONObject, isOnlineClient: Boolean = false) {
+        val assignedName = msg.optString("assignedName", _lobbyState.value.playerName)
+        val assignedColor = msg.optInt("assignedColor", _lobbyState.value.selectedColorArgb)
+        val seed = msg.optLong("seed", 1L)
+        activeSlotName = if (isOnlineClient) "Онлайн-мир" else "Сетевой мир"
+        world.reset(seed)
+        initFreshSurvivalWorld(customSeed = seed, slotName = activeSlotName, persistSlot = false)
+        world.reset(seed)
+
+        msg.optJSONArray("dungeons")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val sum = MultiplayerCodec.decodeDungeonSummary(arr.getJSONObject(i))
+                world.savedDungeonSummaries[sum.id] = sum
+                defeatedEnemiesByDungeon[sum.id] = sum.defeatedEnemyIds.toMutableSet()
+            }
+        }
+        msg.optJSONArray("structures")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val st = MultiplayerCodec.decodeStructure(arr.getJSONObject(i)) ?: continue
+                world.structures[st.id] = st
+            }
+        }
+        msg.optJSONArray("nodes")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val n = MultiplayerCodec.decodeNode(arr.getJSONObject(i)) ?: continue
+                world.nodeOverrides[n.id] = n
+            }
+        }
+        msg.optJSONArray("dynamicNodes")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val n = MultiplayerCodec.decodeNode(arr.getJSONObject(i)) ?: continue
+                world.dynamicNodes[n.id] = n
+            }
+        }
+        val sharedStorage = MultiplayerCodec.decodeSlots(msg.optJSONArray("storage"))
+        if (sharedStorage.isNotEmpty()) {
+            baseStorage.clear()
+            baseStorage.addAll(sharedStorage)
+            SurvivalInventoryHelper.normalizeSlots(baseStorage, storageCapacity())
+        }
+
+        timeOfDaySec = msg.optDouble("tod", 25.0).toFloat()
+        runCatching { WeatherType.valueOf(msg.optString("weather", "CLEAR")) }.getOrNull()?.let { weather = it }
+
+        // Spawn slightly offset from (0, 0) so players don't stack on arrival
+        resetSnakePosition(1.6f, 1.2f)
+        world.markExploredAround(1, 1, discoveryRadius(), false)
+        world.ensureCreaturesAround(GridPos(1, 1), false, random)
+
+        _lobbyState.update {
+            it.copy(
+                playerName = assignedName,
+                selectedColorArgb = assignedColor,
+                isConnecting = false,
+                isRoomOpen = true,
+                statusText = "Подключено к комнате",
+                errorText = null
+            )
+        }
+        prepareRuntimeStart()
+        publishRenderState()
+        startLoop()
+        startMpSyncLoop()
+    }
+
+    private fun handleClientReceivedMessage(msg: JSONObject) {
+        val localId = _lobbyState.value.playerId
+        when (msg.optString("type")) {
+            "PLAYERS_SYNC" -> {
+                val arr = msg.optJSONArray("players") ?: return
+                val seen = HashSet<String>()
+                for (i in 0 until arr.length()) {
+                    val p = MultiplayerCodec.decodePlayerState(arr.getJSONObject(i))
+                    if (p.playerId.isNotEmpty() && p.playerId != localId) {
+                        remotePlayersMap[p.playerId] = p
+                        seen.add(p.playerId)
+                    }
+                }
+                remotePlayersMap.keys.removeAll { it !in seen }
+                timeOfDaySec = msg.optDouble("tod", timeOfDaySec.toDouble()).toFloat()
+                runCatching { WeatherType.valueOf(msg.optString("weather", weather.name)) }.getOrNull()?.let { weather = it }
+                refreshLobbyRoster()
+            }
+
+            "STRUCT_DELTA" -> {
+                val removedKey = msg.optString("removedKey", "")
+                if (removedKey.isNotEmpty()) {
+                    world.structures.remove(removedKey)
+                }
+                msg.optJSONObject("struct")?.let { o ->
+                    val st = MultiplayerCodec.decodeStructure(o) ?: return@let
+                    world.structures[st.id] = st
+                }
+            }
+
+            "NODE_DELTA" -> {
+                val n = msg.optJSONObject("node")?.let { MultiplayerCodec.decodeNode(it) } ?: return
+                if (n.isUnderground && activeDungeon != null) {
+                    activeDungeon!!.nodes[n.id] = n
+                } else {
+                    world.nodeOverrides[n.id] = n
+                }
+            }
+
+            "SHARED_STORAGE" -> {
+                val decoded = MultiplayerCodec.decodeSlots(msg.optJSONArray("storage"))
+                if (decoded.isNotEmpty()) {
+                    baseStorage.clear()
+                    baseStorage.addAll(decoded)
+                    SurvivalInventoryHelper.normalizeSlots(baseStorage, storageCapacity())
+                }
+            }
+
+            "DUNGEON_OPEN" -> {
+                msg.optJSONObject("summary")?.let { s ->
+                    val sum = MultiplayerCodec.decodeDungeonSummary(s)
+                    world.savedDungeonSummaries[sum.id] = sum
+                }
+            }
+
+            "SECRET_OPEN" -> {
+                val dId = msg.optString("dunId")
+                val idx = msg.optInt("tileIdx", -1)
+                val d = world.dungeons[dId]
+                if (d != null && idx in d.tiles.indices) {
+                    d.tiles[idx] = DungeonTileKind.FLOOR
+                    d.openedSecretTiles.add(idx)
+                }
+            }
+
+            "ENEMIES_SYNC" -> {
+                val dId = msg.optString("dunId")
+                val d = world.dungeons[dId] ?: return
+                val arr = msg.optJSONArray("enemies") ?: return
+                val synced = ArrayList<DungeonEnemy>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val en = MultiplayerCodec.decodeEnemy(arr.getJSONObject(i)) ?: continue
+                    synced.add(en)
+                }
+                d.enemies.clear()
+                d.enemies.addAll(synced)
+                d.bossDefeated = msg.optBoolean("bossDefeated", d.bossDefeated)
+            }
+
+            "KILL_REWARD" -> {
+                val isBoss = msg.optBoolean("boss", false)
+                val eName = msg.optString("name", "Враг")
+                if (isBoss) {
+                    coins += 65
+                    addXp(90)
+                    giveItemWithFeedback(SurvivalItemType.RAINBOW_APPLE, 1)
+                    giveItemWithFeedback(SurvivalItemType.TELEPORT_CRYSTAL, 1)
+                    showNotice("Босс повержен!", "$eName побеждён! +65 монет", Color(0xFFFFD54F))
+                } else {
+                    coins += 12
+                    addXp(24)
+                    giveItemWithFeedback(SurvivalItemType.CRYSTAL, 1)
+                }
+                soundEngine.playDiscovery()
+            }
+
+            "TRADE_INVITE", "TRADE_DECLINE", "TRADE_ACCEPT", "TRADE_UPDATE", "TRADE_CONFIRM", "TRADE_CANCEL", "TRADE_COMPLETE" -> {
+                handleTradeMessage(msg)
+            }
+        }
+    }
+
+    private fun sendFromClientMsg(msg: JSONObject) {
+        if (isOnlineSession) {
+            val roomCode = mpRoomId
+            val hostUid = onlineRoomHostUid
+            if (roomCode.isNotBlank() && hostUid.isNotBlank()) {
+                viewModelScope.launch {
+                    firestoreTransport?.sendRoomEvent(
+                        roomCode = roomCode,
+                        targetUid = hostUid,
+                        eventType = msg.optString("type"),
+                        payload = msg
+                    )
+                }
+            }
+        } else {
+            lanTransport.sendFromClient(msg)
+        }
+    }
+
+    private fun broadcastFromHostMsg(msg: JSONObject, excludeClientId: String? = null) {
+        if (isOnlineSession) {
+            val roomCode = mpRoomId
+            if (roomCode.isNotBlank()) {
+                if (excludeClientId != null && !msg.has("orig")) {
+                    msg.put("orig", excludeClientId)
+                }
+                viewModelScope.launch {
+                    firestoreTransport?.sendRoomEvent(
+                        roomCode = roomCode,
+                        targetUid = "",
+                        eventType = msg.optString("type"),
+                        payload = msg
+                    )
+                }
+            }
+        } else {
+            lanTransport.broadcastFromHost(msg, excludeClientId)
+        }
+    }
+
+    private fun sendToClientMsg(clientIdOrUid: String, msg: JSONObject) {
+        if (isOnlineSession) {
+            val roomCode = mpRoomId
+            if (roomCode.isNotBlank()) {
+                viewModelScope.launch {
+                    firestoreTransport?.sendRoomEvent(
+                        roomCode = roomCode,
+                        targetUid = clientIdOrUid,
+                        eventType = msg.optString("type"),
+                        payload = msg
+                    )
+                }
+            }
+        } else {
+            lanTransport.sendToClient(clientIdOrUid, msg)
+        }
+    }
+
+    private fun broadcastStructDelta(struct: PlacedStructure?, removedKey: String?, excludeClientId: String? = null) {
+        val msg = JSONObject().apply {
+            put("type", "STRUCT_DELTA")
+            if (struct != null) put("struct", MultiplayerCodec.encodeStructure(struct))
+            if (removedKey != null) put("removedKey", removedKey)
+        }
+        broadcastFromHostMsg(msg, excludeClientId)
+    }
+
+    private fun broadcastNodeDelta(node: ResourceNode) {
+        broadcastFromHostMsg(JSONObject().apply {
+            put("type", "NODE_DELTA")
+            put("node", MultiplayerCodec.encodeNode(node))
+        })
+    }
+
+    private fun sendClientNodeDelta(node: ResourceNode) {
+        sendFromClientMsg(JSONObject().apply {
+            put("type", "NODE_DELTA")
+            put("node", MultiplayerCodec.encodeNode(node))
+        })
+    }
+
+    private fun broadcastSharedStorage() {
+        val msg = JSONObject().apply {
+            put("type", "SHARED_STORAGE")
+            put("storage", MultiplayerCodec.encodeSlots(baseStorage))
+        }
+        if (multiplayerRole == MultiplayerRole.HOST) {
+            broadcastFromHostMsg(msg)
+        } else if (multiplayerRole == MultiplayerRole.CLIENT) {
+            sendFromClientMsg(msg)
+        }
+    }
+
+    private fun broadcastDungeonOpened(dungeon: DungeonInstance) {
+        val sum = PersistedDungeonSummary(
+            id = dungeon.id,
+            seed = dungeon.seed,
+            type = dungeon.type,
+            returnSurfaceGx = dungeon.returnSurfaceGx,
+            returnSurfaceGy = dungeon.returnSurfaceGy,
+            openedNodeIds = dungeon.nodes.values.filter { it.looted }.map { it.id }.toSet(),
+            defeatedEnemyIds = emptySet(),
+            openedSecrets = dungeon.openedSecretTiles.toSet(),
+            bossDefeated = dungeon.bossDefeated
+        )
+        broadcastFromHostMsg(JSONObject().apply {
+            put("type", "DUNGEON_OPEN")
+            put("summary", MultiplayerCodec.encodeDungeonSummary(sum))
+        })
+    }
+
+    private fun broadcastSecretOpened(dunId: String, tileIdx: Int) {
+        val msg = JSONObject().apply {
+            put("type", "SECRET_OPEN")
+            put("dunId", dunId)
+            put("tileIdx", tileIdx)
+        }
+        if (multiplayerRole == MultiplayerRole.HOST) {
+            broadcastFromHostMsg(msg)
+        } else if (multiplayerRole == MultiplayerRole.CLIENT) {
+            sendFromClientMsg(msg)
+        }
+    }
+
+    private fun broadcastEnemiesSync(dungeon: DungeonInstance) {
+        val arr = JSONArray()
+        dungeon.enemies.forEach { arr.put(MultiplayerCodec.encodeEnemy(it)) }
+        broadcastFromHostMsg(JSONObject().apply {
+            put("type", "ENEMIES_SYNC")
+            put("dunId", dungeon.id)
+            put("bossDefeated", dungeon.bossDefeated)
+            put("enemies", arr)
+        })
+    }
+
+    // ==================== PLAYER-TO-PLAYER TRADE ====================
+
+    fun requestTradeWithPlayer(targetPlayerId: String) {
+        if (multiplayerRole == MultiplayerRole.SOLO) return
+        val target = remotePlayersMap[targetPlayerId] ?: return
+        if (activeTrade != null) return
+        val sessionId = "tr_${System.nanoTime()}"
+        val prof = _lobbyState.value
+        sendTradePayload(targetPlayerId, JSONObject().apply {
+            put("type", "TRADE_INVITE")
+            put("sid", sessionId)
+            put("fromId", prof.playerId)
+            put("fromName", prof.playerName)
+        })
+        showNotice("Запрос обмена отправлен", "Ожидаем ответа от ${target.name}", Color(0xFF4FB3E8))
+    }
+
+    fun respondTradeInvite(accept: Boolean) {
+        val invite = incomingTrade ?: return
+        incomingTrade = null
+        if (!accept) {
+            sendTradePayload(invite.fromPlayerId, JSONObject().apply {
+                put("type", "TRADE_DECLINE")
+                put("sid", invite.sessionId)
+                put("fromName", _lobbyState.value.playerName)
+            })
+            publishRenderState()
+            return
+        }
+        activeTrade = TradeSessionState(
+            sessionId = invite.sessionId,
+            partnerId = invite.fromPlayerId,
+            partnerName = invite.fromPlayerName
+        )
+        openPanel = SurvivalPanel.TRADE
+        sendTradePayload(invite.fromPlayerId, JSONObject().apply {
+            put("type", "TRADE_ACCEPT")
+            put("sid", invite.sessionId)
+            put("fromId", _lobbyState.value.playerId)
+            put("fromName", _lobbyState.value.playerName)
+        })
+        publishRenderState()
+    }
+
+    fun adjustTradeOfferItem(item: SurvivalItemType, delta: Int) {
+        val trade = activeTrade ?: return
+        val owned = SurvivalInventoryHelper.countItem(inventory, item)
+        val mutable = trade.myOffer.associate { it.item to it.count }.toMutableMap()
+        val nextCount = ((mutable[item] ?: 0) + delta).coerceIn(0, owned)
+        if (nextCount <= 0) mutable.remove(item) else mutable[item] = nextCount
+        val nextList = mutable.entries.map { TradeOfferEntry(it.key, it.value) }
+        val updated = trade.copy(
+            myOffer = nextList,
+            myConfirmed = false,
+            partnerConfirmed = false
+        )
+        activeTrade = updated
+        sendTradePayload(updated.partnerId, JSONObject().apply {
+            put("type", "TRADE_UPDATE")
+            put("sid", updated.sessionId)
+            put("offer", MultiplayerCodec.encodeTradeEntries(nextList))
+            put("coins", updated.myCoins)
+        })
+        publishRenderState()
+    }
+
+    fun adjustTradeCoins(delta: Int) {
+        val trade = activeTrade ?: return
+        val nextCoins = (trade.myCoins + delta).coerceIn(0, coins)
+        val updated = trade.copy(
+            myCoins = nextCoins,
+            myConfirmed = false,
+            partnerConfirmed = false
+        )
+        activeTrade = updated
+        sendTradePayload(updated.partnerId, JSONObject().apply {
+            put("type", "TRADE_UPDATE")
+            put("sid", updated.sessionId)
+            put("offer", MultiplayerCodec.encodeTradeEntries(updated.myOffer))
+            put("coins", nextCoins)
+        })
+        publishRenderState()
+    }
+
+    fun confirmTradeSession() {
+        val trade = activeTrade ?: return
+        val updated = trade.copy(myConfirmed = true)
+        activeTrade = updated
+        sendTradePayload(updated.partnerId, JSONObject().apply {
+            put("type", "TRADE_CONFIRM")
+            put("sid", updated.sessionId)
+        })
+        if (updated.myConfirmed && updated.partnerConfirmed) {
+            finalizeTradeLocallyAndNotifyPartner(updated)
+        } else {
+            publishRenderState()
+        }
+    }
+
+    fun cancelTradeSession() {
+        val trade = activeTrade ?: return
+        activeTrade = null
+        if (openPanel == SurvivalPanel.TRADE) openPanel = SurvivalPanel.NONE
+        sendTradePayload(trade.partnerId, JSONObject().apply {
+            put("type", "TRADE_CANCEL")
+            put("sid", trade.sessionId)
+        })
+        publishRenderState()
+    }
+
+    private fun finalizeTradeLocallyAndNotifyPartner(trade: TradeSessionState) {
+        if (!canExecuteLocalTradeSide(trade)) {
+            cancelTradeSession()
+            showNotice("Обмен отменён", "Недостаточно места или предметов", Color(0xFFE86F52))
+            return
+        }
+        applyLocalTradeTransfer(trade)
+        sendTradePayload(trade.partnerId, JSONObject().apply {
+            put("type", "TRADE_COMPLETE")
+            put("sid", trade.sessionId)
+        })
+        activeTrade = null
+        if (openPanel == SurvivalPanel.TRADE) openPanel = SurvivalPanel.NONE
+        soundEngine.playDiscovery()
+        showNotice("Обмен завершён!", "Сделка с ${trade.partnerName} прошла успешно", Color(0xFF56E39F))
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
+    private fun canExecuteLocalTradeSide(trade: TradeSessionState): Boolean {
+        if (coins < trade.myCoins) return false
+        val sim = inventory.map { it.copy() }.toMutableList()
+        val cap = currentInventoryCapacity()
+        SurvivalInventoryHelper.normalizeSlots(sim, cap)
+        for (entry in trade.myOffer) {
+            if (!SurvivalInventoryHelper.removeItem(sim, entry.item, entry.count)) return false
+        }
+        for (inEntry in trade.partnerOffer) {
+            if (SurvivalInventoryHelper.addItem(sim, cap, inEntry.item, inEntry.count) < inEntry.count) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun applyLocalTradeTransfer(trade: TradeSessionState) {
+        val cap = currentInventoryCapacity()
+        for (entry in trade.myOffer) {
+            SurvivalInventoryHelper.removeItem(inventory, entry.item, entry.count)
+        }
+        coins = (coins - trade.myCoins + trade.partnerCoins).coerceAtLeast(0)
+        for (inEntry in trade.partnerOffer) {
+            SurvivalInventoryHelper.addItem(inventory, cap, inEntry.item, inEntry.count)
+        }
+    }
+
+    private fun handleTradeMessage(payload: JSONObject) {
+        val sid = payload.optString("sid")
+        when (payload.optString("type")) {
+            "TRADE_INVITE" -> {
+                if (activeTrade != null) return
+                incomingTrade = IncomingTradeInvite(
+                    sessionId = sid,
+                    fromPlayerId = payload.optString("fromId"),
+                    fromPlayerName = payload.optString("fromName", "Игрок")
+                )
+                soundEngine.playUiClick()
+                publishRenderState()
+            }
+            "TRADE_DECLINE" -> {
+                val who = payload.optString("fromName", "Игрок")
+                showNotice("Обмен отклонён", "$who отказался от обмена", Color(0xFFE8A838))
+                publishRenderState()
+            }
+            "TRADE_ACCEPT" -> {
+                activeTrade = TradeSessionState(
+                    sessionId = sid,
+                    partnerId = payload.optString("fromId"),
+                    partnerName = payload.optString("fromName", "Игрок")
+                )
+                openPanel = SurvivalPanel.TRADE
+                publishRenderState()
+            }
+            "TRADE_UPDATE" -> {
+                val t = activeTrade ?: return
+                if (t.sessionId != sid) return
+                val entries = MultiplayerCodec.decodeTradeEntries(payload.optJSONArray("offer"))
+                val partnerCoins = payload.optInt("coins", 0)
+                activeTrade = t.copy(
+                    partnerOffer = entries,
+                    partnerCoins = partnerCoins,
+                    myConfirmed = false,
+                    partnerConfirmed = false
+                )
+                publishRenderState()
+            }
+            "TRADE_CONFIRM" -> {
+                val t = activeTrade ?: return
+                if (t.sessionId != sid) return
+                val updated = t.copy(partnerConfirmed = true)
+                activeTrade = updated
+                if (updated.myConfirmed && updated.partnerConfirmed) {
+                    finalizeTradeLocallyAndNotifyPartner(updated)
+                } else {
+                    publishRenderState()
+                }
+            }
+            "TRADE_COMPLETE" -> {
+                val t = activeTrade ?: return
+                if (t.sessionId != sid) return
+                if (canExecuteLocalTradeSide(t)) {
+                    applyLocalTradeTransfer(t)
+                    soundEngine.playDiscovery()
+                    showNotice("Обмен завершён!", "Сделка с ${t.partnerName} прошла успешно", Color(0xFF56E39F))
+                } else {
+                    showNotice("Ошибка обмена", "Нехватка места в рюкзаке", Color(0xFFE86F52))
+                }
+                activeTrade = null
+                if (openPanel == SurvivalPanel.TRADE) openPanel = SurvivalPanel.NONE
+                if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+                publishRenderState()
+            }
+            "TRADE_CANCEL" -> {
+                val t = activeTrade ?: return
+                if (t.sessionId != sid) return
+                activeTrade = null
+                if (openPanel == SurvivalPanel.TRADE) openPanel = SurvivalPanel.NONE
+                showNotice("Обмен отменён", "${t.partnerName} отменил обмен", Color(0xFFE8A838))
+                publishRenderState()
+            }
+        }
+    }
+
+    private fun sendTradePayload(toPlayerId: String, payload: JSONObject) {
+        if (isOnlineSession) {
+            val targetUid = playerIdToUid[toPlayerId] ?: return
+            val roomCode = mpRoomId
+            if (roomCode.isNotBlank()) {
+                viewModelScope.launch {
+                    firestoreTransport?.sendRoomEvent(
+                        roomCode = roomCode,
+                        targetUid = targetUid,
+                        eventType = payload.optString("type"),
+                        payload = payload
+                    )
+                }
+            }
+        } else if (multiplayerRole == MultiplayerRole.HOST) {
+            val targetPeer = playerIdToPeerId[toPlayerId] ?: return
+            lanTransport.sendToClient(targetPeer, payload)
+        } else if (multiplayerRole == MultiplayerRole.CLIENT) {
+            lanTransport.sendFromClient(JSONObject().apply {
+                put("type", "TRADE_RELAY")
+                put("to", toPlayerId)
+                put("payload", payload)
+            })
+        }
+    }
+
+    // ==================== HELPERS & STATS ====================
 
     private fun previewBuildGridPos(): GridPos {
         val head = snakePoints.firstOrNull() ?: SnakePoint(0f, 0f)
@@ -1355,7 +3468,15 @@ class SurvivalViewModel(
 
     private fun xpNeeded(lvl: Int): Int = 80 + (lvl - 1) * 45
 
-    private fun maxHpValue(): Float = 100f + (skillLevels[SkillBranch.BUILDER] ?: 0) * 10f
+    private fun currentEquipBonuses(): ComputedEquipmentBonuses =
+        SurvivalInventoryHelper.computeEquipmentBonuses(
+            equipment = equipment,
+            inventory = inventory,
+            mageLevel = skillLevels[SkillBranch.MAGE] ?: 0
+        )
+
+    private fun maxHpValue(): Float =
+        100f + (skillLevels[SkillBranch.BUILDER] ?: 0) * 10f + currentEquipBonuses().maxHpBonus
 
     private fun maxSnakeLengthValue(): Int {
         val exp = skillLevels[SkillBranch.EXPLORER] ?: 0
@@ -1415,7 +3536,7 @@ class SurvivalViewModel(
 
         if (isUnderground) return
         val head = snakePoints.first()
-        val moving = hypot(joyInputX, joyInputY) >= 0.08f
+        val moving = touchSpeedRamp > 0.08f
         for (wrapper in world.creatures) {
             val cr = wrapper.data
             if (cr.isUnderground) continue
@@ -1544,7 +3665,8 @@ class SurvivalViewModel(
                 world.getNodeAt(nx, ny, isUnderground, activeDungeon) == null
             ) {
                 val id = world.keyAt(isUnderground, nx, ny)
-                world.dynamicNodes[id] = ResourceNode(id, nx, ny, isUnderground, type, item)
+                val bonusNode = ResourceNode(id, nx, ny, isUnderground, type, item)
+                world.dynamicNodes[id] = bonusNode
                 return
             }
         }
@@ -1618,9 +3740,7 @@ class SurvivalViewModel(
 
     private fun discoveryRadius(): Int {
         val exp = skillLevels[SkillBranch.EXPLORER] ?: 0
-        val amulet = if (SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.EXPLORER_AMULET) > 0) 4 else 0
-        val lantern = if (SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.LANTERN) > 0) 2 else 0
-        return 9 + exp * 2 + amulet + lantern
+        return 9 + exp * 2 + currentEquipBonuses().discoveryRadiusBonus
     }
 
     private fun currentInventoryCapacity(): Int =
@@ -1634,7 +3754,7 @@ class SurvivalViewModel(
 
     private fun hasColdProtection(): Boolean =
         buffs.coldShieldRemainingSec > 0f ||
-            SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.ICE_STONE) > 0 ||
+            currentEquipBonuses().hasColdShield ||
             SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.PROTECTIVE_AMULET) > 0
 
     private fun isNearStructureType(head: GridPos, type: SurvivalItemType): Boolean {
@@ -1653,8 +3773,8 @@ class SurvivalViewModel(
 
     private fun computeContextActionLabel(head: SnakePoint): String? {
         if (isUnderground && activeDungeon != null) {
-            val nearEnemy = activeDungeon!!.enemies.firstOrNull { hypot(it.x - head.x, it.y - head.y) <= 2.5f }
-            if (nearEnemy != null) return "Атаковать (${nearEnemy.kind.titleRu})"
+            val nearEnemy = activeDungeon!!.enemies.firstOrNull { hypot(it.x - head.x, it.y - head.y) <= 2.55f }
+            if (nearEnemy != null) return "Ударить (${nearEnemy.kind.titleRu})"
         }
         if (!isUnderground) {
             val nearCr = world.creatures.firstOrNull {
@@ -1706,8 +3826,8 @@ class SurvivalViewModel(
                 abs(it.gy - gHead.y) <= 16
         }
 
-        val hasCompass = SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.MAGIC_COMPASS) > 0
-        val compass = if (hasCompass) {
+        val equipBonuses = currentEquipBonuses()
+        val compass = if (equipBonuses.hasCompass) {
             val targetNode = visibleNodes.firstOrNull {
                 (it.type.chestTier != null && !it.looted) || it.type == ResourceNodeType.UNDERGROUND_ENTRANCE
             }
@@ -1718,6 +3838,19 @@ class SurvivalViewModel(
 
         val enemies = activeDungeon?.enemies?.toList() ?: emptyList()
         val activeBoss = enemies.firstOrNull { it.kind.isBoss && hypot(it.x - head.x, it.y - head.y) <= 12f }
+        val roomLabel = when (multiplayerRole) {
+            MultiplayerRole.HOST -> if (isOnlineSession) {
+                "Сервер $mpRoomId (${1 + remotePlayersMap.size}/${LanProtocol.MAX_PLAYERS})"
+            } else {
+                "Хост • ${_lobbyState.value.hostIpDisplay}:$mpHostPort (${1 + remotePlayersMap.size}/${LanProtocol.MAX_PLAYERS})"
+            }
+            MultiplayerRole.CLIENT -> if (isOnlineSession) {
+                "Онлайн $mpRoomId (${1 + remotePlayersMap.size}/${LanProtocol.MAX_PLAYERS})"
+            } else {
+                "Сеть • ${1 + remotePlayersMap.size}/${LanProtocol.MAX_PLAYERS}"
+            }
+            MultiplayerRole.SOLO -> null
+        }
 
         _renderState.value = SurvivalRenderState(
             isActive = true,
@@ -1731,6 +3864,8 @@ class SurvivalViewModel(
             maxSnakeLength = maxSnakeLengthValue(),
             growthAnimTimer = growthAnimTimer,
             isReversing = isReversing,
+            isMoving = touchSpeedRamp > 0.04f,
+            touchTargetWorld = lastTouchWorldPoint,
             cameraX = cameraX,
             cameraY = cameraY,
             elapsedTime = elapsedTime,
@@ -1756,6 +3891,9 @@ class SurvivalViewModel(
             buffs = buffs,
             inventory = inventory.toList(),
             inventoryCapacity = currentInventoryCapacity(),
+            equipment = equipment.toMap(),
+            equipmentBonuses = equipBonuses,
+            craftHoldingSlot = craftHoldingSlot,
             baseStorage = baseStorage.toList(),
             baseStorageCapacity = storageCapacity(),
             structures = visibleStructs,
@@ -1778,10 +3916,20 @@ class SurvivalViewModel(
             nearBed = isNearStructureType(gHead, SurvivalItemType.BED),
             nearMerchant = findNearestMerchant(head),
             contextActionLabel = computeContextActionLabel(head),
+            attackCooldownRatio = (playerAttackCooldownSec / 0.42f).coerceIn(0f, 1f),
             activeNotice = activeNotice,
             chestReveal = chestReveal,
             compassBearing = compass,
-            minimapPoints = buildMinimap(gHead)
+            minimapPoints = buildMinimap(gHead),
+            multiplayerRole = multiplayerRole,
+            multiplayerRoomLabel = roomLabel,
+            connectionWarning = mpConnectionWarning,
+            remotePlayers = remotePlayersMap.values.sortedBy { it.name },
+            incomingTrade = incomingTrade,
+            activeTrade = activeTrade,
+            activeSlotName = activeSlotName,
+            activeWorldSeed = world.seed,
+            onlineRoomCode = if (isOnlineSession) mpRoomId.ifBlank { null } else null
         )
     }
 
@@ -1841,6 +3989,16 @@ class SurvivalViewModel(
                 }
             }
         }
+        remotePlayersMap.values.forEach { rp ->
+            if (rp.isUnderground == isUnderground && rp.dungeonId == dun?.id && rp.snakePoints.isNotEmpty()) {
+                val rHead = rp.snakePoints.first()
+                val dx = rHead.x.roundToInt() - head.x
+                val dy = rHead.y.roundToInt() - head.y
+                if (abs(dx) <= radius && abs(dy) <= radius) {
+                    pts.add(SurvivalMinimapPoint(dx, dy, rp.colorArgb, 4))
+                }
+            }
+        }
         return pts
     }
 
@@ -1850,6 +4008,7 @@ class SurvivalViewModel(
     }
 
     private fun persistNow() {
+        val prof = _lobbyState.value
         val summaries = world.exportDungeonSummaries().map { sum ->
             val defeated = defeatedEnemiesByDungeon[sum.id] ?: sum.defeatedEnemyIds
             PersistedDungeonSummary(
@@ -1883,6 +4042,10 @@ class SurvivalViewModel(
             timeOfDaySec = timeOfDaySec,
             inventory = inventory.toList(),
             baseStorage = baseStorage.toList(),
+            equipment = equipment.toMap(),
+            craftHoldingSlot = craftHoldingSlot,
+            mpName = prof.playerName,
+            mpColorArgb = prof.selectedColorArgb,
             structures = world.structures.values.toList(),
             modifiedNodes = world.nodeOverrides.values.toList(),
             dynamicNodes = world.dynamicNodes.values.toList(),
@@ -1894,13 +4057,16 @@ class SurvivalViewModel(
             dungeons = summaries
         )
         viewModelScope.launch {
-            survivalRepo.save(save)
+            val savedId = survivalRepo.saveToSlot(activeSlotId, activeSlotName, save)
+            activeSlotId = savedId
             _hasSave.value = true
             _savedLevel.value = level
         }
     }
 
     override fun onCleared() {
+        stopMultiplayerSession(disconnectClients = true, keepProfile = true)
+        lanTransport.release()
         soundEngine.release()
         super.onCleared()
     }

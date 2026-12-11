@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -66,6 +67,7 @@ fun MainMenuScreen(
     onPlayClick: () -> Unit,
     onResumeClick: () -> Unit,
     onSurvivalClick: () -> Unit,
+    onMultiplayerClick: () -> Unit,
     onSkinsClick: () -> Unit,
     onCodexClick: () -> Unit,
     onSettingsClick: () -> Unit,
@@ -278,9 +280,56 @@ fun MainMenuScreen(
                             color = Color.White
                         )
                         Text(
-                            text = "Свободный ход, добыча, крафт, база, пещеры и питомцы",
+                            text = "Слоты миров, сиды, крафт, база и подземелья",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.88f)
+                        )
+                    }
+                }
+            }
+
+            // Online & Local Wi-Fi Multiplayer Card Button
+            Surface(
+                onClick = onMultiplayerClick,
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xFF1F3E5A),
+                tonalElevation = 3.dp,
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("multiplayer_menu_button")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Wifi,
+                            contentDescription = null,
+                            tint = Color(0xFF70F5A0),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Онлайн и Wi-Fi мультиплеер",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Свой сервер из разных домов + локальная сеть",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.86f)
                         )
                     }
                 }

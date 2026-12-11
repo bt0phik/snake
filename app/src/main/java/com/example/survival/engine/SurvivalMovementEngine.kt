@@ -6,13 +6,16 @@ import com.example.survival.model.SnakePoint
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
 object SurvivalMovementEngine {
 
-    const val SEGMENT_SPACING = 0.56f
+    const val SEGMENT_SPACING = 0.54f
+    const val HEAD_RADIUS = 0.27f
+    const val BODY_RADIUS = 0.21f
 
     data class ContinuousMoveResult(
         val headAngleRad: Float,
@@ -22,7 +25,8 @@ object SurvivalMovementEngine {
 
     data class EnclosureResult(
         val harvestableIds: Set<String>,
-        val tooShortNodes: List<ResourceNode>
+        val tooShortNodes: List<ResourceNode>,
+        val wrapRatios: Map<String, Float>
     )
 
     fun angleToNearestCardinal(angleRad: Float): Direction {
@@ -36,60 +40,76 @@ object SurvivalMovementEngine {
     }
 
     /**
-     * Smooth 360-degree top-down snake movement with analog joystick vector (inputX, inputY).
-     * - Magnitude near 0 => snake stops completely (no auto-movement).
-     * - Forward/Diagonal/Curving => smooth turn & obstacle-sliding forward motion.
-     * - Pulling directly opposite to head facing (dot < -0.35f) => smooth natural reverse
-     *   by sliding the tail back and pulling the body along, keeping head orientation intact.
+     * Substepped continuous 360° top-down movement with Circle-AABB push-out collision.
+     * - Magnitude < 0.04f => stopped cleanly.
+     * - Forward/Diagonal/Curving => swept substeps resolve wall & corner contacts without snagging.
+     * - Body segments follow smoothly and also respect solid walls/trees so they never clip through obstacles.
+     * - Reverse mode (requested when dragging directly behind tail) pulls tail backward smoothly without 180° head flip.
      */
     fun stepContinuousMovement(
         points: MutableList<SnakePoint>,
         currentHeadAngleRad: Float,
         inputX: Float,
         inputY: Float,
+        allowReverse: Boolean,
         maxSpeedTilesPerSec: Float,
         dt: Float,
-        isBlocked: (Float, Float) -> Boolean
+        resolveCollision: (fx: Float, fy: Float, radius: Float) -> Pair<Float, Float>
     ): ContinuousMoveResult {
         if (points.isEmpty()) return ContinuousMoveResult(currentHeadAngleRad, moved = false, isReversing = false)
+
+        // Always ensure head isn't overlapping any solid wall even while idle
+        val (cleanHx, cleanHy) = resolveCollision(points[0].x, points[0].y, HEAD_RADIUS)
+        if (cleanHx != points[0].x || cleanHy != points[0].y) {
+            points[0] = SnakePoint(cleanHx, cleanHy)
+        }
+
         val mag = hypot(inputX, inputY)
-        if (mag < 0.08f) {
+        if (mag < 0.04f || maxSpeedTilesPerSec <= 0.01f) {
             return ContinuousMoveResult(currentHeadAngleRad, moved = false, isReversing = false)
         }
 
         val clampedMag = mag.coerceAtMost(1f)
         val ux = inputX / mag
         val uy = inputY / mag
-        val stepDist = maxSpeedTilesPerSec * clampedMag * dt
+        val totalDist = maxSpeedTilesPerSec * clampedMag * dt
 
         val hx = cos(currentHeadAngleRad)
         val hy = sin(currentHeadAngleRad)
         val forwardDot = ux * hx + uy * hy
 
-        return if (forwardDot < -0.35f && points.size >= 2) {
-            // Natural Reverse without flipping the snake 180 degrees
+        return if (allowReverse && forwardDot < -0.72f && points.size >= 2) {
+            // Smooth Natural Reverse (tail-first)
+            val substeps = ceil((totalDist / 0.11f).toDouble()).toInt().coerceIn(1, 6)
+            val subDist = (totalDist * 0.85f) / substeps
             val tailIdx = points.lastIndex
-            val tail = points[tailIdx]
-            val movedTail = trySlideMove(tail.x, tail.y, ux * stepDist * 0.85f, uy * stepDist * 0.85f, isBlocked)
-            if (movedTail.x == tail.x && movedTail.y == tail.y) {
-                return ContinuousMoveResult(currentHeadAngleRad, moved = false, isReversing = true)
-            }
-            points[tailIdx] = movedTail
-            // Pull segments backward from tail toward head
-            for (i in tailIdx - 1 downTo 0) {
-                val anchor = points[i + 1]
-                val cur = points[i]
-                val dx = cur.x - anchor.x
-                val dy = cur.y - anchor.y
-                val d = hypot(dx, dy)
-                if (d > 0.001f) {
-                    points[i] = SnakePoint(
-                        anchor.x + (dx / d) * SEGMENT_SPACING,
-                        anchor.y + (dy / d) * SEGMENT_SPACING
-                    )
+            var movedAny = false
+
+            repeat(substeps) {
+                val tail = points[tailIdx]
+                val candX = tail.x + ux * subDist
+                val candY = tail.y + uy * subDist
+                val (resX, resY) = resolveCollision(candX, candY, BODY_RADIUS)
+                if (hypot(resX - tail.x, resY - tail.y) > 0.002f) {
+                    movedAny = true
+                    points[tailIdx] = SnakePoint(resX, resY)
+                    for (i in tailIdx - 1 downTo 0) {
+                        val anchor = points[i + 1]
+                        val cur = points[i]
+                        val dx = cur.x - anchor.x
+                        val dy = cur.y - anchor.y
+                        val d = hypot(dx, dy)
+                        if (d > 0.001f) {
+                            val r = if (i == 0) HEAD_RADIUS else BODY_RADIUS
+                            val targetX = anchor.x + (dx / d) * SEGMENT_SPACING
+                            val targetY = anchor.y + (dy / d) * SEGMENT_SPACING
+                            val (sx, sy) = resolveCollision(targetX, targetY, r)
+                            points[i] = SnakePoint(sx, sy)
+                        }
+                    }
                 }
             }
-            // Keep head pointing cleanly away from neck without 180° flip
+
             val neck = points[1]
             val hd = points[0]
             val stableAngle = if (hypot(hd.x - neck.x, hd.y - neck.y) > 0.05f) {
@@ -97,70 +117,64 @@ object SurvivalMovementEngine {
             } else {
                 currentHeadAngleRad
             }
-            ContinuousMoveResult(stableAngle, moved = true, isReversing = true)
+            ContinuousMoveResult(stableAngle, moved = movedAny, isReversing = true)
         } else {
-            // Smooth forward / diagonal / curved steering
+            // Smooth forward / diagonal / curved touch steering
             val targetAngle = atan2(uy, ux)
-            val newAngle = rotateAngleTowards(currentHeadAngleRad, targetAngle, 12.5f * dt)
+            val newAngle = rotateAngleTowards(currentHeadAngleRad, targetAngle, 14.5f * dt)
             val moveDirX = cos(newAngle)
             val moveDirY = sin(newAngle)
 
-            val head = points[0]
-            var nextHead = trySlideMove(head.x, head.y, moveDirX * stepDist, moveDirY * stepDist, isBlocked)
+            val substeps = ceil((totalDist / 0.11f).toDouble()).toInt().coerceIn(1, 6)
+            val subDist = totalDist / substeps
+            val startHead = points[0]
+            var curHx = startHead.x
+            var curHy = startHead.y
 
-            // Gentle soft repulsion against distant non-neck body segments so body stays readable
+            repeat(substeps) {
+                val candX = curHx + moveDirX * subDist
+                val candY = curHy + moveDirY * subDist
+                val (resX, resY) = resolveCollision(candX, candY, HEAD_RADIUS)
+                curHx = resX
+                curHy = resY
+            }
+
+            // Gentle soft repulsion against distant non-neck body segments so body remains clearly readable
             if (points.size >= 6) {
                 for (i in 4 until points.size) {
                     val seg = points[i]
-                    val dx = nextHead.x - seg.x
-                    val dy = nextHead.y - seg.y
+                    val dx = curHx - seg.x
+                    val dy = curHy - seg.y
                     val d = hypot(dx, dy)
-                    if (d in 0.001f..0.34f) {
-                        val push = (0.34f - d) * 0.45f
-                        val candidateX = nextHead.x + (dx / d) * push
-                        val candidateY = nextHead.y + (dy / d) * push
-                        if (!isBlocked(candidateX, candidateY)) {
-                            nextHead = SnakePoint(candidateX, candidateY)
-                        }
+                    if (d in 0.001f..0.30f) {
+                        val push = (0.30f - d) * 0.40f
+                        val (rx, ry) = resolveCollision(curHx + (dx / d) * push, curHy + (dy / d) * push, HEAD_RADIUS)
+                        curHx = rx
+                        curHy = ry
                     }
                 }
             }
 
-            if (nextHead.x == head.x && nextHead.y == head.y) {
-                return ContinuousMoveResult(newAngle, moved = false, isReversing = false)
-            }
+            val actuallyMoved = hypot(curHx - startHead.x, curHy - startHead.y) > 0.002f
+            points[0] = SnakePoint(curHx, curHy)
 
-            points[0] = nextHead
-            for (i in 1 until points.size) {
-                val anchor = points[i - 1]
-                val cur = points[i]
-                val dx = cur.x - anchor.x
-                val dy = cur.y - anchor.y
-                val d = hypot(dx, dy)
-                if (d > 0.001f) {
-                    points[i] = SnakePoint(
-                        anchor.x + (dx / d) * SEGMENT_SPACING,
-                        anchor.y + (dy / d) * SEGMENT_SPACING
-                    )
+            if (actuallyMoved) {
+                for (i in 1 until points.size) {
+                    val anchor = points[i - 1]
+                    val cur = points[i]
+                    val dx = cur.x - anchor.x
+                    val dy = cur.y - anchor.y
+                    val d = hypot(dx, dy)
+                    if (d > 0.001f) {
+                        val rawX = anchor.x + (dx / d) * SEGMENT_SPACING
+                        val rawY = anchor.y + (dy / d) * SEGMENT_SPACING
+                        val (sx, sy) = resolveCollision(rawX, rawY, BODY_RADIUS)
+                        points[i] = SnakePoint(sx, sy)
+                    }
                 }
             }
-            ContinuousMoveResult(newAngle, moved = true, isReversing = false)
+            ContinuousMoveResult(newAngle, moved = actuallyMoved, isReversing = false)
         }
-    }
-
-    private fun trySlideMove(
-        x: Float,
-        y: Float,
-        dx: Float,
-        dy: Float,
-        isBlocked: (Float, Float) -> Boolean
-    ): SnakePoint {
-        val nx = x + dx
-        val ny = y + dy
-        if (!isBlocked(nx, ny)) return SnakePoint(nx, ny)
-        if (abs(dx) > 0.0005f && !isBlocked(nx, y)) return SnakePoint(nx, y)
-        if (abs(dy) > 0.0005f && !isBlocked(x, ny)) return SnakePoint(x, ny)
-        return SnakePoint(x, y)
     }
 
     private fun rotateAngleTowards(current: Float, target: Float, maxDelta: Float): Float {
@@ -171,14 +185,16 @@ object SurvivalMovementEngine {
     }
 
     /**
-     * Evaluates continuous snake body loops around resource nodes (trees, rocks, ore, meteorites).
-     * Uses both angular wrap sweep (~238°+) and closed polygon ray-casting so encircling trees feels smooth and reliable.
+     * Robust tree/rock enclosure detection:
+     * - Tolerates natural oval/square coiling and small gaps between head and tail.
+     * - Rejects false positives when merely passing beside a tree (requires >= 3 quadrants + polygon closure OR 4 quadrants + >= 274° sweep).
+     * - Emits wrapRatios (0..1) so the UI renders an encirclement visual preview while coiling.
      */
     fun evaluateEnclosure(
         points: List<SnakePoint>,
         nodes: List<ResourceNode>
     ): EnclosureResult {
-        if (points.size < 5 || nodes.isEmpty()) return EnclosureResult(emptySet(), emptyList())
+        if (points.size < 5 || nodes.isEmpty()) return EnclosureResult(emptySet(), emptyList(), emptyMap())
 
         var minSx = Float.MAX_VALUE
         var maxSx = -Float.MAX_VALUE
@@ -193,14 +209,19 @@ object SurvivalMovementEngine {
 
         val harvestable = HashSet<String>()
         val tooShort = ArrayList<ResourceNode>()
+        val wrapRatios = HashMap<String, Float>()
 
         for (node in nodes) {
             if (!node.type.requiresLoop || node.looted || node.regrowthRemainingSec > 0f) continue
             val nx = node.gx.toFloat()
             val ny = node.gy.toFloat()
-            if (nx < minSx - 0.5f || nx > maxSx + 0.5f || ny < minSy - 0.5f || ny > maxSy + 0.5f) continue
+            if (nx < minSx - 2.2f || nx > maxSx + 2.2f || ny < minSy - 2.2f || ny > maxSy + 2.2f) continue
 
-            if (isPointSurrounded(points, nx, ny)) {
+            val ratio = computeWrapRatio(points, nx, ny)
+            if (ratio >= 0.45f) {
+                wrapRatios[node.id] = ratio
+            }
+            if (ratio >= 1.0f) {
                 if (points.size >= node.type.requiredSnakeLength) {
                     harvestable.add(node.id)
                 } else {
@@ -208,47 +229,83 @@ object SurvivalMovementEngine {
                 }
             }
         }
-        return EnclosureResult(harvestable, tooShort)
+        return EnclosureResult(harvestable, tooShort, wrapRatios)
     }
 
     fun isPointSurrounded(points: List<SnakePoint>, tx: Float, ty: Float): Boolean {
-        if (points.size < 5) return false
+        return computeWrapRatio(points, tx, ty) >= 1.0f
+    }
 
-        // 1. Signed angular sweep around target
+    fun computeWrapRatio(points: List<SnakePoint>, tx: Float, ty: Float): Float {
+        if (points.size < 5) return 0f
+
         var totalSweep = 0.0
         var minDist = Float.MAX_VALUE
         var nearbyCount = 0
+        var quadMask = 0
+
         for (i in 0 until points.lastIndex) {
             val a = points[i]
             val b = points[i + 1]
-            val d = hypot(a.x - tx, a.y - ty)
+            val dx = a.x - tx
+            val dy = a.y - ty
+            val d = hypot(dx, dy)
             if (d < minDist) minDist = d
-            if (d <= 4.2f) nearbyCount++
+            if (d <= 3.7f) {
+                nearbyCount++
+                val q = (if (dx >= 0f) 0 else 1) or (if (dy >= 0f) 0 else 2)
+                quadMask = quadMask or (1 shl q)
 
-            val ang1 = atan2((a.y - ty).toDouble(), (a.x - tx).toDouble())
-            val ang2 = atan2((b.y - ty).toDouble(), (b.x - tx).toDouble())
-            var diff = ang2 - ang1
-            while (diff > PI) diff -= 2.0 * PI
-            while (diff < -PI) diff += 2.0 * PI
-            totalSweep += diff
-        }
-        val last = points.last()
-        val dLast = hypot(last.x - tx, last.y - ty)
-        if (dLast < minDist) minDist = dLast
-        if (dLast <= 4.2f) nearbyCount++
-
-        if (abs(totalSweep) >= 1.30 * PI && minDist <= 2.9f && nearbyCount >= 5) {
-            return true
-        }
-
-        // 2. Closed loop polygon check if snake has coiled head near any body segment
-        val head = points[0]
-        for (k in 5 until points.size) {
-            if (hypot(head.x - points[k].x, head.y - points[k].y) <= 2.1f) {
-                if (pointInPolygon(points, k + 1, tx, ty)) return true
+                val dNext = hypot(b.x - tx, b.y - ty)
+                if (dNext <= 3.9f) {
+                    val ang1 = atan2(dy.toDouble(), dx.toDouble())
+                    val ang2 = atan2((b.y - ty).toDouble(), (b.x - tx).toDouble())
+                    var diff = ang2 - ang1
+                    while (diff > PI) diff -= 2.0 * PI
+                    while (diff < -PI) diff += 2.0 * PI
+                    totalSweep += diff
+                }
             }
         }
-        return false
+        val last = points.last()
+        val ldx = last.x - tx
+        val ldy = last.y - ty
+        val dLast = hypot(ldx, ldy)
+        if (dLast < minDist) minDist = dLast
+        if (dLast <= 3.7f) {
+            nearbyCount++
+            val q = (if (ldx >= 0f) 0 else 1) or (if (ldy >= 0f) 0 else 2)
+            quadMask = quadMask or (1 shl q)
+        }
+
+        if (minDist > 2.35f || nearbyCount < 5) return 0f
+
+        val quadCount = Integer.bitCount(quadMask)
+        val targetSweep = 1.52 * PI // ~274 degrees across all 4 quadrants
+
+        // Full 4-quadrant wrap (>= 274°)
+        if (quadCount == 4 && abs(totalSweep) >= targetSweep) {
+            return 1.0f
+        }
+
+        // Closed or nearly closed body contour around target (head near body segment k >= 5)
+        if (quadCount >= 3) {
+            val head = points[0]
+            for (k in 5 until points.size) {
+                if (hypot(head.x - points[k].x, head.y - points[k].y) <= 2.2f) {
+                    if (pointInPolygon(points, k + 1, tx, ty)) {
+                        return 1.0f
+                    }
+                }
+            }
+        }
+
+        // Preview ratio while actively coiling around trunk (at least 2 quadrants)
+        return if (quadCount >= 2) {
+            (abs(totalSweep) / targetSweep).toFloat().coerceIn(0f, 0.95f)
+        } else {
+            0f
+        }
     }
 
     private fun pointInPolygon(poly: List<SnakePoint>, count: Int, px: Float, py: Float): Boolean {

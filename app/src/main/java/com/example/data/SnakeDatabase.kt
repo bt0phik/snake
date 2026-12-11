@@ -104,6 +104,16 @@ data class SurvivalStateEntity(
     val stateJson: String = ""
 )
 
+@Entity(tableName = "survival_slots")
+data class SurvivalSlotEntity(
+    @PrimaryKey(autoGenerate = true) val slotId: Int = 0,
+    val slotName: String = "Мой мир",
+    val seed: Long = 0L,
+    val level: Int = 1,
+    val updatedAtMs: Long = 0L,
+    val stateJson: String = ""
+)
+
 @Dao
 interface ProgressDao {
     @Query("SELECT * FROM player_progress WHERE id = 1")
@@ -126,11 +136,29 @@ interface SurvivalDao {
 
     @Query("DELETE FROM survival_state")
     suspend fun clearSurvival()
+
+    @Query("SELECT * FROM survival_slots ORDER BY updatedAtMs DESC, slotId DESC")
+    fun observeSlots(): Flow<List<SurvivalSlotEntity>>
+
+    @Query("SELECT * FROM survival_slots ORDER BY updatedAtMs DESC, slotId DESC")
+    suspend fun getSlotsOnce(): List<SurvivalSlotEntity>
+
+    @Query("SELECT * FROM survival_slots WHERE slotId = :slotId")
+    suspend fun getSlotById(slotId: Int): SurvivalSlotEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSlot(entity: SurvivalSlotEntity): Long
+
+    @Query("UPDATE survival_slots SET slotName = :newName, updatedAtMs = :updatedAtMs WHERE slotId = :slotId")
+    suspend fun renameSlot(slotId: Int, newName: String, updatedAtMs: Long)
+
+    @Query("DELETE FROM survival_slots WHERE slotId = :slotId")
+    suspend fun deleteSlotById(slotId: Int)
 }
 
 @Database(
-    entities = [PlayerProgressEntity::class, SurvivalStateEntity::class],
-    version = 3,
+    entities = [PlayerProgressEntity::class, SurvivalStateEntity::class, SurvivalSlotEntity::class],
+    version = 4,
     exportSchema = false
 )
 abstract class SnakeDatabase : RoomDatabase() {
@@ -155,6 +183,17 @@ abstract class SnakeDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS survival_slots (slotId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, slotName TEXT NOT NULL, seed INTEGER NOT NULL, level INTEGER NOT NULL, updatedAtMs INTEGER NOT NULL, stateJson TEXT NOT NULL)"
+                )
+                db.execSQL(
+                    "INSERT INTO survival_slots (slotName, seed, level, updatedAtMs, stateJson) SELECT 'Мой мир', 0, level, CAST(strftime('%s','now') AS INTEGER) * 1000, stateJson FROM survival_state WHERE id = 1 AND length(stateJson) > 0"
+                )
+            }
+        }
+
         fun getInstance(context: Context): SnakeDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -162,7 +201,7 @@ abstract class SnakeDatabase : RoomDatabase() {
                     SnakeDatabase::class.java,
                     "snake_world.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

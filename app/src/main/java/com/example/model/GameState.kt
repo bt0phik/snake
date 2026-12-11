@@ -4,6 +4,7 @@ enum class ScreenRoute {
     MAIN_MENU,
     GAME,
     SURVIVAL,
+    MULTIPLAYER,
     SKINS,
     CODEX,
     SETTINGS

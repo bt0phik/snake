@@ -1,8 +1,15 @@
 package com.example.ui.survival
 
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -17,10 +24,13 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import com.example.model.FloatingParticle
 import com.example.model.SnakeSkin
 import com.example.survival.engine.SurvivalInventoryHelper
+import com.example.survival.model.ArmorMaterialTier
 import com.example.survival.model.CreatureKind
 import com.example.survival.model.DayPhase
 import com.example.survival.model.DungeonEnemy
@@ -29,17 +39,21 @@ import com.example.survival.model.DungeonType
 import com.example.survival.model.EnemyKind
 import com.example.survival.model.MerchantNpc
 import com.example.survival.model.PlacedStructure
+import com.example.survival.model.RemotePlayerState
 import com.example.survival.model.ResourceNode
 import com.example.survival.model.ResourceNodeType
+import com.example.survival.model.SnakePoint
 import com.example.survival.model.SurvivalItemType
 import com.example.survival.model.SurvivalRenderState
 import com.example.survival.model.WeatherType
 import com.example.survival.model.WorldCreature
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -49,9 +63,80 @@ fun SurvivalCanvas(
     particles: List<FloatingParticle>,
     skin: SnakeSkin,
     getSurfaceTileArgb: (Int, Int) -> Int,
+    onTouchMoveInput: (dirX: Float, dirY: Float, allowReverse: Boolean, isTouching: Boolean, touchWorldX: Float?, touchWorldY: Float?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier.fillMaxSize()) {
+    val latestState by rememberUpdatedState(renderState)
+    val latestOnTouch by rememberUpdatedState(onTouchMoveInput)
+
+    val labelPaint = remember {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            textAlign = AndroidPaint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+    }
+    val labelBgPaint = remember {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(175, 16, 22, 30)
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var lastScreenPos = down.position
+                    var lastAngle: Float? = null
+
+                    fun dispatchFor(pos: Offset, isInitial: Boolean) {
+                        val st = latestState
+                        val cell = min(size.width.toFloat(), size.height.toFloat()) / 13.0f
+                        if (cell <= 1f) return
+                        val halfW = size.width * 0.5f
+                        val halfH = size.height * 0.5f
+                        val wx = st.cameraX + (pos.x - halfW) / cell
+                        val wy = st.cameraY + (pos.y - halfH) / cell
+                        val head = st.snakePoints.firstOrNull() ?: SnakePoint(0f, 0f)
+                        val dx = wx - head.x
+                        val dy = wy - head.y
+                        val dist = hypot(dx, dy)
+
+                        // Deadzone directly on snake head prevents jitter/unwanted flipping
+                        if (dist < 0.72f) {
+                            latestOnTouch(0f, 0f, false, false, null, null)
+                            return
+                        }
+
+                        val movedPx = hypot(pos.x - lastScreenPos.x, pos.y - lastScreenPos.y)
+                        val angle = atan2(dy, dx)
+                        val prevA = lastAngle
+                        if (!isInitial && prevA != null && movedPx < 5f) {
+                            var diff = abs(angle - prevA)
+                            if (diff > PI.toFloat()) diff = (2f * PI.toFloat()) - diff
+                            if (diff < 0.05f) return
+                        }
+                        lastAngle = angle
+                        lastScreenPos = pos
+                        val allowRev = dist in 0.72f..2.35f
+                        latestOnTouch(dx / dist, dy / dist, allowRev, true, wx, wy)
+                    }
+
+                    dispatchFor(down.position, isInitial = true)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val active = event.changes.firstOrNull { it.id == down.id }
+                        if (active == null || !active.pressed) {
+                            break
+                        }
+                        active.consume()
+                        dispatchFor(active.position, isInitial = false)
+                    }
+                    latestOnTouch(0f, 0f, false, false, null, null)
+                }
+            }
+    ) {
         val cellSize = min(size.width, size.height) / 13.0f
         val halfW = size.width * 0.5f
         val halfH = size.height * 0.5f
@@ -63,7 +148,7 @@ fun SurvivalCanvas(
         val minGy = floor(camY - halfH / cellSize).toInt() - 1
         val maxGy = ceil(camY + halfH / cellSize).toInt() + 1
 
-        // 1. Ground Tiles (Surface Biome Checkerboard OR Procedural Dungeon Map)
+        // 1. Ground Tiles
         val dungeonType = renderState.currentDungeonType
         if (renderState.isUnderground && dungeonType != null && renderState.dungeonWidth > 0) {
             drawRect(color = dungeonType.wallColor)
@@ -101,7 +186,25 @@ fun SurvivalCanvas(
             }
         }
 
-        // 3. Resource Nodes, Trees, Entrances, Chests & Harvest Progress Rings
+        // Subtle Touch Direction Indicator on Ground
+        renderState.touchTargetWorld?.let { target ->
+            val tx = halfW + (target.x - camX) * cellSize
+            val ty = halfH + (target.y - camY) * cellSize
+            val pulse = 0.7f + 0.3f * sin(renderState.elapsedTime * 8f)
+            drawCircle(
+                color = Color(0xFF7BF2AE).copy(alpha = 0.25f * pulse),
+                radius = cellSize * 0.34f,
+                center = Offset(tx, ty),
+                style = Stroke(width = cellSize * 0.06f)
+            )
+            drawCircle(
+                color = Color(0xFF7BF2AE).copy(alpha = 0.55f),
+                radius = cellSize * 0.11f,
+                center = Offset(tx, ty)
+            )
+        }
+
+        // 3. Resource Nodes, Trees, Entrances, Chests & Wrap/Harvest Rings
         for (node in renderState.visibleNodes) {
             if (node.looted && node.type != ResourceNodeType.STUMP) continue
             val nx = halfW + (node.gx - camX) * cellSize
@@ -153,14 +256,20 @@ fun SurvivalCanvas(
             drawCreature(creature, cx, cy, cellSize, renderState.elapsedTime)
         }
 
-        // 7. Dungeon Enemies & Bosses
+        // 7. Dungeon Enemies & Bosses (with hurt flash & damage label)
         for (enemy in renderState.enemies) {
             val ex = halfW + (enemy.x - camX) * cellSize
             val ey = halfH + (enemy.y - camY) * cellSize
-            drawDungeonEnemy(enemy, ex, ey, cellSize, renderState.elapsedTime)
+            drawDungeonEnemy(enemy, ex, ey, cellSize, renderState.elapsedTime, labelPaint)
         }
 
-        // 8. Smooth Continuous Survival Snake
+        // 7.5 Remote LAN Multiplayer Teammates on same layer
+        for (rp in renderState.remotePlayers) {
+            if (rp.isUnderground != renderState.isUnderground || rp.snakePoints.isEmpty()) continue
+            drawRemotePlayerSnake(rp, camX, camY, halfW, halfH, cellSize, labelPaint, labelBgPaint)
+        }
+
+        // 8. Local Player Smooth Continuous Survival Snake (with equipped armor trim)
         drawContinuousSnake(renderState, skin, halfW, halfH, cellSize)
 
         // 9. Particles
@@ -210,7 +319,6 @@ private fun DrawScope.drawDungeonTile(
         }
         DungeonTileKind.SECRET_WALL -> {
             drawRect(type.wallColor, Offset(left, top), Size(cell + 0.8f, cell + 0.8f))
-            // Subtle cracked line hinting secret passage!
             drawLine(
                 color = type.accentColor.copy(alpha = 0.32f),
                 start = Offset(left + cell * 0.2f, top + cell * 0.2f),
@@ -282,7 +390,6 @@ private fun DrawScope.drawResourceNode(
                     center = Offset(cx, cy)
                 )
             }
-            // Reduced sleek tree size so encircling feels natural & fast
             drawRoundRect(node.type.accentColor, Offset(cx - cell * 0.07f, cy + cell * 0.04f), Size(cell * 0.14f, cell * 0.24f), CornerRadius(cell * 0.04f))
             drawRoundRect(node.type.primaryColor, Offset(cx - cell * 0.28f, cy - cell * 0.30f), Size(cell * 0.56f, cell * 0.48f), CornerRadius(cell * 0.22f))
             drawCircle(if (isMagic) Color(0xFFEBD4FF) else Color(0xFF7BC48E), cell * 0.12f, Offset(cx - cell * 0.08f, cy - cell * 0.14f))
@@ -484,9 +591,22 @@ private fun DrawScope.drawResourceNode(
         }
     }
 
-    // Visual Encirclement Highlight + Progress Ring when harvesting tree/rock/ore
+    // Visual Wrap Preview Ring (amber) as snake coils around a tree/rock
+    val radius = cell * 0.54f
+    if (node.wrapPreviewRatio >= 0.45f && node.harvestProgress <= 0.01f && node.type.requiresLoop) {
+        drawArc(
+            color = Color(0xFFFFD54F).copy(alpha = 0.72f),
+            startAngle = -90f,
+            sweepAngle = 360f * node.wrapPreviewRatio.coerceIn(0f, 1f),
+            useCenter = false,
+            topLeft = Offset(cx - radius, cy - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(width = cell * 0.08f, cap = StrokeCap.Round)
+        )
+    }
+
+    // Active Harvest Completion Ring (green)
     if (node.harvestProgress > 0.01f) {
-        val radius = cell * 0.54f
         drawCircle(Color(0xFF56F29A).copy(alpha = 0.20f), radius, Offset(cx, cy))
         drawCircle(Color.White.copy(alpha = 0.28f), radius, Offset(cx, cy), style = Stroke(width = cell * 0.09f))
         drawArc(
@@ -506,11 +626,13 @@ private fun DrawScope.drawDungeonEnemy(
     cx: Float,
     cy: Float,
     cell: Float,
-    time: Float
+    time: Float,
+    labelPaint: AndroidPaint
 ) {
     val isBoss = enemy.kind.isBoss
     val r = cell * (if (isBoss) 0.52f else 0.30f)
     val bob = sin(time * 4.5f + enemy.x) * cell * 0.04f
+    val hurtTint = enemy.hurtFlashSec > 0.02f
 
     if (enemy.pulseAlpha > 0.02f) {
         drawCircle(
@@ -525,7 +647,12 @@ private fun DrawScope.drawDungeonEnemy(
 
     when (enemy.kind) {
         EnemyKind.UNDERGROUND_SLIME -> {
-            drawRoundRect(enemy.kind.primaryColor, Offset(cx - r, cy - r * 0.7f + bob), Size(r * 2f, r * 1.45f), CornerRadius(r * 0.8f))
+            drawRoundRect(
+                if (hurtTint) Color(0xFFFF8F9B) else enemy.kind.primaryColor,
+                Offset(cx - r, cy - r * 0.7f + bob),
+                Size(r * 2f, r * 1.45f),
+                CornerRadius(r * 0.8f)
+            )
             drawCircle(enemy.kind.accentColor, r * 0.35f, Offset(cx - r * 0.25f, cy - r * 0.2f + bob))
         }
         EnemyKind.CRYSTAL_GUARD, EnemyKind.BOSS_CRYSTAL_DRAGON -> {
@@ -537,26 +664,39 @@ private fun DrawScope.drawDungeonEnemy(
                 lineTo(cx - r, cy + bob)
                 close()
             }
-            drawPath(diamond, enemy.kind.primaryColor)
+            drawPath(diamond, if (hurtTint) Color(0xFFFFD6DF) else enemy.kind.primaryColor)
             drawCircle(Color.White, r * 0.22f, Offset(cx, cy - r * 0.2f + bob))
         }
         else -> {
-            drawCircle(enemy.kind.primaryColor, r, Offset(cx, cy + bob))
+            drawCircle(if (hurtTint) Color(0xFFFF8FA3) else enemy.kind.primaryColor, r, Offset(cx, cy + bob))
             drawCircle(enemy.kind.accentColor, r * 0.48f, Offset(cx, cy - r * 0.1f + bob))
-            // Glowing enemy eyes
             drawCircle(Color(0xFFFF4D6D), r * 0.16f, Offset(cx - r * 0.30f, cy - r * 0.15f + bob))
             drawCircle(Color(0xFFFF4D6D), r * 0.16f, Offset(cx + r * 0.30f, cy - r * 0.15f + bob))
         }
     }
 
+    if (hurtTint) {
+        drawCircle(Color.White.copy(alpha = (enemy.hurtFlashSec * 2.2f).coerceIn(0f, 0.75f)), r * 1.15f, Offset(cx, cy + bob), style = Stroke(width = cell * 0.08f))
+    }
+
     // Overhead HP Bar
     if (enemy.hp < enemy.maxHp || isBoss) {
-        val barW = cell * (if (isBoss) 1.25f else 0.75f)
+        val barW = cell * (if (isBoss) 1.25f else 0.78f)
         val barH = cell * 0.11f
         val barTop = cy - r - cell * 0.22f
-        drawRoundRect(Color(0xFF141820).copy(alpha = 0.82f), Offset(cx - barW * 0.5f, barTop), Size(barW, barH), CornerRadius(barH * 0.5f))
-        val ratio = (enemy.hp / enemy.maxHp).coerceIn(0f, 1f)
+        drawRoundRect(Color(0xFF141820).copy(alpha = 0.85f), Offset(cx - barW * 0.5f, barTop), Size(barW, barH), CornerRadius(barH * 0.5f))
+        val ratio = (enemy.hp / enemy.maxHp.coerceAtLeast(1f)).coerceIn(0f, 1f)
         drawRoundRect(Color(0xFFFF5E6C), Offset(cx - barW * 0.5f, barTop), Size(barW * ratio, barH), CornerRadius(barH * 0.5f))
+    }
+
+    // Floating Damage / Crit text
+    val dmgTxt = enemy.lastDamageText
+    if (dmgTxt != null && enemy.hurtFlashSec > 0.01f) {
+        drawIntoCanvas { canvas ->
+            labelPaint.textSize = cell * 0.26f
+            labelPaint.color = if (dmgTxt.startsWith("КРИТ")) android.graphics.Color.rgb(255, 224, 92) else android.graphics.Color.WHITE
+            canvas.nativeCanvas.drawText(dmgTxt, cx, cy - r - cell * 0.34f, labelPaint)
+        }
     }
 }
 
@@ -591,7 +731,7 @@ private fun DrawScope.drawStructure(
             SurvivalItemType.CHEST, SurvivalItemType.IMPROVED_CHEST -> {
                 drawRoundRect(struct.type.primaryColor, Offset(cx - cell * 0.34f, cy - cell * 0.26f), Size(cell * 0.68f, cell * 0.52f), CornerRadius(cell * 0.12f))
                 drawRoundRect(struct.type.accentColor, Offset(cx - cell * 0.34f, cy - cell * 0.04f), Size(cell * 0.68f, cell * 0.10f), CornerRadius(cell * 0.03f))
-                drawCircle(Color.White, cell * 0.06f, Offset(cx, cy + cell * 0.02f))
+                drawCircle(Color.White, cell * 0.06f, Offset(cx, cy + cell * 0.01f))
             }
             SurvivalItemType.CAMPFIRE -> {
                 val flicker = 0.85f + 0.15f * sin(time * 9f + struct.gx)
@@ -713,6 +853,68 @@ private fun DrawScope.drawMerchant(npc: MerchantNpc, cx: Float, cy: Float, cell:
     drawCircle(Color(0xFFFFF7C2), cell * 0.05f, Offset(cx - cell * 0.02f, cy - cell * 0.56f + bob))
 }
 
+private fun DrawScope.drawRemotePlayerSnake(
+    rp: RemotePlayerState,
+    camX: Float,
+    camY: Float,
+    halfW: Float,
+    halfH: Float,
+    cell: Float,
+    labelPaint: AndroidPaint,
+    labelBgPaint: AndroidPaint
+) {
+    val pts = rp.snakePoints
+    val baseColor = Color(rp.colorArgb)
+    val tailColor = lerpColor(baseColor, Color.Black, 0.28f)
+    val n = pts.size
+    for (i in n - 1 downTo 0) {
+        val p = pts[i]
+        val sx = halfW + (p.x - camX) * cell
+        val sy = halfH + (p.y - camY) * cell
+        val ratio = if (n <= 1) 0f else i.toFloat() / (n - 1).toFloat()
+        val sizeScale = if (i == 0) 0.88f else (0.74f - ratio * 0.22f)
+        val radius = cell * sizeScale * 0.5f
+
+        drawCircle(lerpColor(baseColor, tailColor, ratio), radius, Offset(sx, sy))
+        rp.armorTier?.let { tier ->
+            drawCircle(tier.trimColor.copy(alpha = 0.85f), radius, Offset(sx, sy), style = Stroke(width = cell * 0.055f))
+        }
+        if (i == 0) {
+            val deg = (rp.headAngleRad * 180f / PI.toFloat())
+            rotate(degrees = deg, pivot = Offset(sx, sy)) {
+                val headPx = radius * 2f
+                val forward = headPx * 0.18f
+                val spread = headPx * 0.22f
+                val eyeR = headPx * 0.12f
+                drawCircle(Color.White, eyeR * 1.15f, Offset(sx + forward, sy - spread))
+                drawCircle(Color.White, eyeR * 1.15f, Offset(sx + forward, sy + spread))
+                drawCircle(Color(0xFF141820), eyeR * 0.65f, Offset(sx + forward + eyeR * 0.2f, sy - spread))
+                drawCircle(Color(0xFF141820), eyeR * 0.65f, Offset(sx + forward + eyeR * 0.2f, sy + spread))
+            }
+
+            // Overhead Player Name Pill
+            drawIntoCanvas { canvas ->
+                labelPaint.textSize = cell * 0.24f
+                labelPaint.color = android.graphics.Color.WHITE
+                val textW = labelPaint.measureText(rp.name)
+                val padX = cell * 0.16f
+                val pillTop = sy - radius - cell * 0.44f
+                val pillBot = sy - radius - cell * 0.10f
+                canvas.nativeCanvas.drawRoundRect(
+                    sx - textW * 0.5f - padX,
+                    pillTop,
+                    sx + textW * 0.5f + padX,
+                    pillBot,
+                    cell * 0.14f,
+                    cell * 0.14f,
+                    labelBgPaint
+                )
+                canvas.nativeCanvas.drawText(rp.name, sx, pillBot - cell * 0.09f, labelPaint)
+            }
+        }
+    }
+}
+
 private fun DrawScope.drawContinuousSnake(
     state: SurvivalRenderState,
     skin: SnakeSkin,
@@ -726,8 +928,8 @@ private fun DrawScope.drawContinuousSnake(
     val camX = state.cameraX
     val camY = state.cameraY
     val growthActive = state.growthAnimTimer > 0f
+    val armorTier: ArmorMaterialTier? = state.equipmentBonuses.dominantArmorTier
 
-    // Smoothly connected body beads from tail to head
     for (i in n - 1 downTo 0) {
         val p = pts[i]
         val sx = halfW + (p.x - camX) * cell
@@ -770,6 +972,16 @@ private fun DrawScope.drawContinuousSnake(
             center = Offset(sx, sy)
         )
 
+        // Subtle armor outline ring on equipped snake!
+        if (armorTier != null) {
+            drawCircle(
+                color = armorTier.trimColor.copy(alpha = 0.85f),
+                radius = radius,
+                center = Offset(sx, sy),
+                style = Stroke(width = cell * 0.055f)
+            )
+        }
+
         if (i == 0) {
             val deg = (state.headAngleRad * 180f / PI.toFloat())
             rotate(degrees = deg, pivot = Offset(sx, sy)) {
@@ -808,9 +1020,7 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
     val overlayColor = if (state.isUnderground) Color(0xFF0A0D16) else state.dayPhase.tintColor
 
     if (darknessAlpha > 0.01f) {
-        val hasTorchOrLantern = SurvivalInventoryHelper.countItem(state.inventory, SurvivalItemType.LANTERN) > 0 ||
-            SurvivalInventoryHelper.countItem(state.inventory, SurvivalItemType.TORCH) > 0
-        val playerLightMult = if (hasTorchOrLantern) 7.4f else 5.4f
+        val playerLightMult = if (state.equipmentBonuses.hasLightSource) 7.4f else 5.4f
 
         drawIntoCanvas { canvas ->
             val bounds = androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height)

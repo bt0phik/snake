@@ -1,0 +1,175 @@
+{
+  "entities": {
+    "OnlineRoom": {
+      "title": "OnlineRoom",
+      "description": "Cross-network multiplayer Survival server room hosted by a player.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "Uppercase 6-character server code used to join directly."
+        },
+        "roomName": {
+          "type": "string",
+          "description": "Display name of the Survival server (1-36 chars)."
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the authoritative room host."
+        },
+        "hostName": {
+          "type": "string",
+          "description": "In-game display name of the host player."
+        },
+        "seed": {
+          "type": "integer",
+          "description": "Procedural world generation seed for this server."
+        },
+        "publicRoom": {
+          "type": "boolean",
+          "description": "Whether the server is visible in the public browser list."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the server session is currently open."
+        },
+        "maxPlayers": {
+          "type": "integer",
+          "description": "Maximum allowed players (up to 4)."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "List of authenticated Firebase UIDs currently in the room."
+        },
+        "rosterJson": {
+          "type": "string",
+          "description": "Serialized roster of player names, colors, and IDs."
+        },
+        "worldSnapshotJson": {
+          "type": "string",
+          "description": "Authoritative JSON snapshot of shared world structures, nodes, storage, time, and weather."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on room creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on updates."
+        }
+      },
+      "required": [
+        "roomCode",
+        "roomName",
+        "hostUid",
+        "hostName",
+        "seed",
+        "publicRoom",
+        "active",
+        "maxPlayers",
+        "memberUids",
+        "rosterJson",
+        "worldSnapshotJson",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "Live snake state of a player inside an online multiplayer room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player."
+        },
+        "playerId": {
+          "type": "string",
+          "description": "In-game multiplayer player identifier."
+        },
+        "name": {
+          "type": "string",
+          "description": "Player display name."
+        },
+        "colorArgb": {
+          "type": "integer",
+          "description": "ARGB snake color."
+        },
+        "payloadJson": {
+          "type": "string",
+          "description": "Serialized live snake coordinates, HP, level, layer, and armor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "uid",
+        "playerId",
+        "name",
+        "colorArgb",
+        "payloadJson",
+        "updatedAt"
+      ]
+    },
+    "RoomEvent": {
+      "title": "RoomEvent",
+      "description": "Synchronized world, combat, chest, structure, or trade event within a room.",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player emitting this event."
+        },
+        "targetUid": {
+          "type": "string",
+          "description": "Optional recipient UID or empty string for broadcast."
+        },
+        "eventType": {
+          "type": "string",
+          "description": "Event type identifier (e.g., NODE_DELTA, STRUCT_DELTA, HIT_ENEMY, TRADE_REQ)."
+        },
+        "payloadJson": {
+          "type": "string",
+          "description": "JSON payload matching the event type."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "senderUid",
+        "targetUid",
+        "eventType",
+        "payloadJson",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/online_rooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/OnlineRoom"
+      },
+      "description": "Online Survival multiplayer server rooms."
+    },
+    "/online_rooms/{roomId}/players/{playerUid}": {
+      "schema": {
+        "$ref": "#/entities/RoomPlayer"
+      },
+      "description": "Real-time player snake state documents inside an online room."
+    },
+    "/online_rooms/{roomId}/events/{eventId}": {
+      "schema": {
+        "$ref": "#/entities/RoomEvent"
+      },
+      "description": "Ordered multiplayer action and state sync events for a room."
+    }
+  }
+}

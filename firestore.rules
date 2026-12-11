@@ -1,0 +1,152 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRoomSchema(data) {
+      return data.keys().hasAll([
+          'roomCode', 'roomName', 'hostUid', 'hostName', 'seed',
+          'publicRoom', 'active', 'maxPlayers', 'memberUids',
+          'rosterJson', 'worldSnapshotJson', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomCode', 'roomName', 'hostUid', 'hostName', 'seed',
+          'publicRoom', 'active', 'maxPlayers', 'memberUids',
+          'rosterJson', 'worldSnapshotJson', 'createdAt', 'updatedAt'
+        ])
+        && data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 16
+        && data.roomName is string && data.roomName.size() >= 1 && data.roomName.size() <= 36
+        && data.hostUid is string && data.hostUid.size() > 0 && data.hostUid.size() <= 128
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 24
+        && data.seed is int
+        && data.publicRoom is bool
+        && data.active is bool
+        && data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 4
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 4
+        && data.rosterJson is string && data.rosterJson.size() <= 16384
+        && data.worldSnapshotJson is string && data.worldSnapshotJson.size() <= 655360
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomPlayerSchema(data) {
+      return data.keys().hasAll([
+          'uid', 'playerId', 'name', 'colorArgb', 'payloadJson', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'playerId', 'name', 'colorArgb', 'payloadJson', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128
+        && data.playerId is string && data.playerId.size() > 0 && data.playerId.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 24
+        && data.colorArgb is int
+        && data.payloadJson is string && data.payloadJson.size() <= 32768
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRoomEventSchema(data) {
+      return data.keys().hasAll([
+          'senderUid', 'targetUid', 'eventType', 'payloadJson', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'senderUid', 'targetUid', 'eventType', 'payloadJson', 'createdAt'
+        ])
+        && data.senderUid is string && data.senderUid.size() > 0 && data.senderUid.size() <= 128
+        && data.targetUid is string && data.targetUid.size() <= 128
+        && data.eventType is string && data.eventType.size() >= 2 && data.eventType.size() <= 32
+        && data.payloadJson is string && data.payloadJson.size() <= 65536
+        && data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isRoomMember(roomId) {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/online_rooms/$(roomId))
+        && request.auth.uid in get(/databases/$(database)/documents/online_rooms/$(roomId)).data.memberUids;
+    }
+
+    function isRoomHost(roomId) {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/online_rooms/$(roomId))
+        && get(/databases/$(database)/documents/online_rooms/$(roomId)).data.hostUid == request.auth.uid;
+    }
+
+    match /online_rooms/{roomId} {
+      allow get: if isAuthenticated();
+
+      allow list: if isAuthenticated()
+        && ((resource.data.active == true && resource.data.publicRoom == true)
+            || request.auth.uid in resource.data.memberUids);
+
+      allow create: if isAuthenticated()
+        && isValidRoomSchema(incoming())
+        && incoming().hostUid == request.auth.uid
+        && request.auth.uid in incoming().memberUids
+        && incoming().createdAt <= request.time
+        && incoming().updatedAt <= request.time;
+
+      allow update: if isAuthenticated()
+        && isValidRoomSchema(incoming())
+        && incoming().hostUid == existing().hostUid
+        && incoming().roomCode == existing().roomCode
+        && incoming().seed == existing().seed
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt <= request.time
+        && (
+          // Host controls room metadata, snapshots, roster, and active status
+          (existing().hostUid == request.auth.uid)
+          ||
+          // Non-host player joining an active room appends only themselves to memberUids
+          (
+            !(request.auth.uid in existing().memberUids)
+            && existing().active == true
+            && existing().memberUids.size() < existing().maxPlayers
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+            && incoming().memberUids == existing().memberUids.concat([request.auth.uid])
+          )
+          ||
+          // Non-host player leaving removes only themselves from memberUids
+          (
+            request.auth.uid in existing().memberUids
+            && existing().hostUid != request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+            && !(request.auth.uid in incoming().memberUids)
+            && incoming().memberUids.hasOnly(existing().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() - 1
+          )
+        );
+
+      allow delete: if isAuthenticated() && existing().hostUid == request.auth.uid;
+
+      match /players/{playerUid} {
+        allow get, list: if isRoomMember(roomId);
+        allow create, update: if isRoomMember(roomId)
+          && playerUid == request.auth.uid
+          && isValidRoomPlayerSchema(incoming())
+          && incoming().uid == request.auth.uid;
+        allow delete: if isRoomMember(roomId)
+          && (playerUid == request.auth.uid || isRoomHost(roomId));
+      }
+
+      match /events/{eventId} {
+        allow get, list: if isRoomMember(roomId);
+        allow create: if isRoomMember(roomId)
+          && isValidRoomEventSchema(incoming())
+          && incoming().senderUid == request.auth.uid;
+        allow update: if false;
+        allow delete: if isRoomHost(roomId)
+          || (isRoomMember(roomId) && existing().senderUid == request.auth.uid);
+      }
+    }
+  }
+}

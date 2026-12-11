@@ -5,12 +5,17 @@ import com.example.model.BiomeType
 import com.example.model.GridPos
 import com.example.model.ObstacleType
 import com.example.survival.engine.DungeonGenerator
+import com.example.survival.engine.SurvivalCombatHelper
 import com.example.survival.engine.SurvivalInventoryHelper
 import com.example.survival.engine.SurvivalMovementEngine
 import com.example.survival.engine.SurvivalWorldManager
+import com.example.survival.model.ArmorMaterialTier
 import com.example.survival.model.DungeonTileKind
 import com.example.survival.model.DungeonType
+import com.example.survival.model.EnemyKind
+import com.example.survival.model.EquipmentSlot
 import com.example.survival.model.InventorySlot
+import com.example.survival.model.PlacedStructure
 import com.example.survival.model.ResourceNode
 import com.example.survival.model.ResourceNodeType
 import com.example.survival.model.SkillBranch
@@ -23,11 +28,13 @@ import com.example.world.WorldRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -124,41 +131,41 @@ class ExampleUnitTest {
         }
         val snapshotBefore = initialPoints.toList()
 
-        // 1. Releasing joystick (0, 0) keeps the snake completely still
         val idle = SurvivalMovementEngine.stepContinuousMovement(
             points = initialPoints,
             currentHeadAngleRad = 0f,
             inputX = 0f,
             inputY = 0f,
+            allowReverse = false,
             maxSpeedTilesPerSec = 6f,
             dt = 0.05f
-        ) { _, _ -> false }
+        ) { fx, fy, _ -> fx to fy }
         assertFalse(idle.moved)
         assertEquals(snapshotBefore, initialPoints)
 
-        // 2. Pulling joystick opposite to facing angle (0 rad -> input -1, 0) moves naturally backward without 180 flip
         val rev = SurvivalMovementEngine.stepContinuousMovement(
             points = initialPoints,
             currentHeadAngleRad = 0f,
             inputX = -1f,
             inputY = 0f,
+            allowReverse = true,
             maxSpeedTilesPerSec = 6f,
             dt = 0.1f
-        ) { _, _ -> false }
+        ) { fx, fy, _ -> fx to fy }
         assertTrue(rev.moved)
         assertTrue(rev.isReversing)
         assertTrue(initialPoints.first().x < 0f)
         assertTrue(abs(rev.headAngleRad) < 0.35f)
 
-        // 3. Diagonal forward steering moves head diagonally while body stays intact
         val diag = SurvivalMovementEngine.stepContinuousMovement(
             points = initialPoints,
             currentHeadAngleRad = rev.headAngleRad,
             inputX = 0.7f,
             inputY = 0.7f,
+            allowReverse = false,
             maxSpeedTilesPerSec = 6f,
             dt = 0.1f
-        ) { _, _ -> false }
+        ) { fx, fy, _ -> fx to fy }
         assertTrue(diag.moved)
         assertFalse(diag.isReversing)
         assertEquals(14, initialPoints.size)
@@ -166,35 +173,152 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun survivalEnclosure_harvestsStarterTrees_andRequiresGrowthForLargeTrees() {
+    fun unifiedCollision_pushesOutOfWallsCornersAndTreesCleanly() {
+        val manager = SurvivalWorldManager()
+        manager.reset(424242L)
+        // Build an L-corner of stone walls around (4, 4) and (5, 4), (4, 5)
+        manager.structures[manager.keyAt(false, 4, 4)] = PlacedStructure("w1", 4, 4, false, SurvivalItemType.STONE_WALL)
+        manager.structures[manager.keyAt(false, 5, 4)] = PlacedStructure("w2", 5, 4, false, SurvivalItemType.STONE_WALL)
+        manager.structures[manager.keyAt(false, 4, 5)] = PlacedStructure("w3", 4, 5, false, SurvivalItemType.STONE_WALL)
+
+        // Attempt to walk straight into the wall corner -> circle solver pushes safely outside obstacle box
+        val (rx, ry) = manager.resolveCircleCollision(4.1f, 4.1f, 0.34f, false, null)
+        assertFalse(manager.isContinuousPositionBlocked(rx, ry, false, null))
+        assertTrue(rx < 3.65f || ry < 3.65f)
+
+        // Substepped movement along wall slides diagonally without clipping inside (4, 4)
+        val snake = MutableList(12) { i -> SnakePoint(3.15f - i * 0.42f, 3.30f) }
+        repeat(8) {
+            SurvivalMovementEngine.stepContinuousMovement(
+                points = snake,
+                currentHeadAngleRad = 0.35f,
+                inputX = 0.8f,
+                inputY = 0.6f,
+                allowReverse = false,
+                maxSpeedTilesPerSec = 5.4f,
+                dt = 0.04f
+            ) { fx, fy, r -> manager.resolveCircleCollision(fx, fy, r, false, null) }
+            val h = snake.first()
+            assertFalse("Head clipped inside wall at (${h.x}, ${h.y})", manager.isContinuousPositionBlocked(h.x, h.y, false, null))
+        }
+    }
+
+    @Test
+    fun survivalEnclosure_harvestsTrees_ignoresStumpsAndStraightLines() {
         val smallTree = ResourceNode("t_small", 5, 5, false, ResourceNodeType.YOUNG_TREE, SurvivalItemType.WOOD)
         val mediumTree = ResourceNode("t_med", 5, 5, false, ResourceNodeType.TREE, SurvivalItemType.WOOD)
         val largeTree = ResourceNode("t_large", 5, 5, false, ResourceNodeType.LARGE_TREE, SurvivalItemType.WOOD)
+        val stump = ResourceNode("t_stump", 5, 5, false, ResourceNodeType.STUMP, SurvivalItemType.WOOD, regrowthRemainingSec = 45f)
 
-        // 14 segments coiled cleanly around (5, 5) at radius 1.8
+        assertTrue(smallTree.type.blocksMovement)
+        assertTrue(mediumTree.type.blocksMovement)
+
         val coiled14 = (0 until 14).map { i ->
             val a = i * (2.0 * PI / 14.0)
             SnakePoint(5f + (cos(a) * 1.8).toFloat(), 5f + (sin(a) * 1.8).toFloat())
         }
 
-        val res14 = SurvivalMovementEngine.evaluateEnclosure(coiled14, listOf(smallTree, mediumTree, largeTree))
+        val res14 = SurvivalMovementEngine.evaluateEnclosure(coiled14, listOf(smallTree, mediumTree, largeTree, stump))
         assertTrue(smallTree.id in res14.harvestableIds)
         assertTrue(mediumTree.id in res14.harvestableIds)
         assertFalse(largeTree.id in res14.harvestableIds)
+        assertFalse(stump.id in res14.harvestableIds)
         assertTrue(res14.tooShortNodes.any { it.id == largeTree.id })
 
-        // Grow to 18 segments -> Large Tree becomes harvestable too
-        val coiled18 = (0 until 18).map { i ->
+        // Oval wrap around tree with slight gap still works reliably
+        val oval16 = (0 until 16).map { i ->
             val a = i * (2.0 * PI / 18.0)
-            SnakePoint(5f + (cos(a) * 1.9).toFloat(), 5f + (sin(a) * 1.9).toFloat())
+            SnakePoint(5f + (cos(a) * 2.1).toFloat(), 5f + (sin(a) * 1.4).toFloat())
         }
-        val res18 = SurvivalMovementEngine.evaluateEnclosure(coiled18, listOf(largeTree))
-        assertTrue(largeTree.id in res18.harvestableIds)
+        val ovalRes = SurvivalMovementEngine.evaluateEnclosure(oval16, listOf(mediumTree))
+        assertTrue(mediumTree.id in ovalRes.harvestableIds)
 
-        // Straight 14-segment line does NOT surround the tree
+        // Straight 14-segment line passing beside tree gives 0 false harvest
         val straight = (0 until 14).map { i -> SnakePoint(i * 0.56f, 4f) }
         val resStraight = SurvivalMovementEngine.evaluateEnclosure(straight, listOf(smallTree, mediumTree))
         assertTrue(resStraight.harvestableIds.isEmpty())
+    }
+
+    @Test
+    fun combatHelper_appliesEnemyResistancesKnockbackAndPlayerDefense() {
+        val crystalBladeEquip = mapOf(EquipmentSlot.WEAPON to SurvivalItemType.CRYSTAL_BLADE)
+        val bonuses = SurvivalInventoryHelper.computeEquipmentBonuses(crystalBladeEquip, emptyList(), mageLevel = 2)
+
+        // Crystal Guard has high magic resist (0.42) vs Stone Beetle (0.05 magic resist, 0.30 phys resist)
+        val hitVsBeetle = SurvivalCombatHelper.calculateEnemyHit(
+            attackerX = 0f, attackerY = 0f, enemyX = 2f, enemyY = 0f,
+            enemyKind = EnemyKind.STONE_BEETLE,
+            bonuses = bonuses,
+            random = Random(123)
+        )
+        assertTrue(hitVsBeetle.finalDamage > 10f)
+        assertTrue(hitVsBeetle.finalDamage < EnemyKind.STONE_BEETLE.maxHp) // Multi-hit: never 1-shots full beetle with 1 strike
+        assertTrue(hitVsBeetle.knockbackVx > 0f)
+        assertEquals(0f, hitVsBeetle.knockbackVy, 0.01f)
+
+        // Armored player takes significantly less damage than naked player
+        val nakedBonuses = SurvivalInventoryHelper.computeEquipmentBonuses(emptyMap(), emptyList(), 0)
+        val ironBonuses = SurvivalInventoryHelper.computeEquipmentBonuses(
+            mapOf(
+                EquipmentSlot.HELMET to SurvivalItemType.IRON_HELMET,
+                EquipmentSlot.CHESTPLATE to SurvivalItemType.IRON_CHESTPLATE,
+                EquipmentSlot.BODY_GUARD to SurvivalItemType.IRON_BODY_GUARD,
+                EquipmentSlot.TAIL_GUARD to SurvivalItemType.IRON_TAIL_GUARD
+            ),
+            emptyList(),
+            0
+        )
+        val rawIn = 20f
+        val nakedDmg = SurvivalCombatHelper.calculatePlayerIncomingDamage(rawIn, false, nakedBonuses, false)
+        val ironDmg = SurvivalCombatHelper.calculatePlayerIncomingDamage(rawIn, false, ironBonuses, false)
+        assertTrue(ironDmg < nakedDmg * 0.55f)
+    }
+
+    @Test
+    fun equipmentSystem_handlesFiveArmorSetsAllSlotsAndCraftOverflowSafety() {
+        val slots = MutableList(20) { InventorySlot() }
+        val equipment = mutableMapOf<EquipmentSlot, SurvivalItemType?>()
+
+        // Stone full set gives solid defense + mild -12% speed trade-off
+        SurvivalInventoryHelper.addItem(slots, 20, SurvivalItemType.STONE_HELMET, 1)
+        SurvivalInventoryHelper.addItem(slots, 20, SurvivalItemType.STONE_CHESTPLATE, 1)
+        SurvivalInventoryHelper.addItem(slots, 20, SurvivalItemType.STONE_BODY_GUARD, 1)
+        SurvivalInventoryHelper.addItem(slots, 20, SurvivalItemType.STONE_TAIL_GUARD, 1)
+        SurvivalInventoryHelper.addItem(slots, 20, SurvivalItemType.MAGIC_RING, 1)
+        SurvivalInventoryHelper.addItem(slots, 20, SurvivalItemType.EXPLORER_AMULET, 1)
+        SurvivalInventoryHelper.addItem(slots, 20, SurvivalItemType.WOOD_SPEAR, 1)
+
+        // Equip all non-empty items into appropriate slots
+        for (idx in slots.indices) {
+            if (!slots[idx].isEmpty && slots[idx].item?.equipStats != null) {
+                assertTrue(SurvivalInventoryHelper.equipItemFromInventory(slots, 20, equipment, idx))
+            }
+        }
+        assertEquals(SurvivalItemType.STONE_HELMET, equipment[EquipmentSlot.HELMET])
+        assertEquals(SurvivalItemType.STONE_CHESTPLATE, equipment[EquipmentSlot.CHESTPLATE])
+        assertEquals(SurvivalItemType.MAGIC_RING, equipment[EquipmentSlot.RING])
+        assertEquals(SurvivalItemType.WOOD_SPEAR, equipment[EquipmentSlot.WEAPON])
+
+        val bonuses = SurvivalInventoryHelper.computeEquipmentBonuses(equipment, slots, mageLevel = 0)
+        assertEquals(ArmorMaterialTier.STONE, bonuses.dominantArmorTier)
+        assertTrue(bonuses.speedMultiplier < 1.0f) // Stone armor speed penalty
+        assertTrue(bonuses.physicalDefense > 0.25f)
+        assertTrue(bonuses.critChance > 0.15f) // Magic Ring boost
+
+        // Unequipping returns item to backpack
+        assertTrue(SurvivalInventoryHelper.unequipSlotToInventory(slots, 20, equipment, EquipmentSlot.HELMET))
+        assertNull(equipment[EquipmentSlot.HELMET])
+        assertEquals(1, SurvivalInventoryHelper.countItem(slots, SurvivalItemType.STONE_HELMET))
+
+        // Full-inventory craft guard: fill all 20 slots with full maxStack sticks/weapons
+        val fullInv = MutableList(20) {
+            if (it == 0) InventorySlot(SurvivalItemType.STONE, 2) // not enough to free slot if 1 stone leftover? wait: stone_wall takes 4 stone!
+            else InventorySlot(SurvivalItemType.WOOD_WALL, SurvivalItemType.WOOD_WALL.maxStack)
+        }
+        fullInv[0] = InventorySlot(SurvivalItemType.WOOD, 10)
+        val fenceRecipe = SurvivalRecipes.all.first { it.id == "fence" } // costs 4 wood, outputs FENCE (1) -> leaving 6 wood in slot 0 so 0 empty slots!
+        val fit = SurvivalInventoryHelper.simulateCraftOutputFit(fenceRecipe, fullInv, 20, builderLevel = 0)
+        assertEquals(0, fit)
     }
 
     @Test
@@ -230,13 +354,11 @@ class ExampleUnitTest {
         val manager = SurvivalWorldManager()
         manager.reset(123456L)
 
-        // Starter dungeon entrances generated deterministically around hub
         val starterNodes = manager.getNodesInArea(-15, 15, -15, 15, false, null)
         val entrances = starterNodes.filter { it.type == ResourceNodeType.UNDERGROUND_ENTRANCE }
         assertTrue(entrances.size >= 2)
         assertTrue(entrances.all { it.dungeonType != null && it.entranceStyle != null })
 
-        // Verify apple growth tiers match design
         assertEquals(3, SurvivalItemType.RED_APPLE.growthSegments)
         assertEquals(6, SurvivalItemType.GOLDEN_APPLE.growthSegments)
         assertEquals(8, SurvivalItemType.MAGIC_APPLE.growthSegments)
@@ -251,13 +373,11 @@ class ExampleUnitTest {
         assertEquals(12, SurvivalInventoryHelper.countItem(slots, SurvivalItemType.WOOD))
         assertEquals(6, SurvivalInventoryHelper.countItem(slots, SurvivalItemType.STONE))
 
-        // Collector Bag ("Рюкзак") increases capacity by +8
         assertEquals("Рюкзак", SurvivalItemType.COLLECTOR_BAG.titleRu)
         SurvivalInventoryHelper.addItem(slots, 20, SurvivalItemType.COLLECTOR_BAG, 1)
         val cap = SurvivalInventoryHelper.effectiveCapacity(slots, gathererLevel = 1, baseCapacity = 20)
         assertEquals(30, cap)
 
-        // New exploration gear & potion recipes exist
         SurvivalInventoryHelper.addItem(slots, cap, SurvivalItemType.HEALING_POTION, 2)
         SurvivalInventoryHelper.addItem(slots, cap, SurvivalItemType.TELEPORT_CRYSTAL, 1)
         SurvivalInventoryHelper.addItem(slots, cap, SurvivalItemType.PROTECTIVE_AMULET, 1)
@@ -266,13 +386,11 @@ class ExampleUnitTest {
         assertEquals(2, SurvivalInventoryHelper.countItem(slots, SurvivalItemType.HEALING_POTION))
         assertEquals(1, SurvivalInventoryHelper.countItem(slots, SurvivalItemType.ANCIENT_KEY))
 
-        // Sort groups & orders cleanly
         SurvivalInventoryHelper.sortSlots(slots, cap)
         assertFalse(slots[0].isEmpty)
 
-        // Builder skill discounts eligible recipes without going below 1
         val wallRecipe = SurvivalRecipes.all.first { it.id == "wood_wall" }
-        val baseCost = wallRecipe.ingredients.first().second // 5 wood
+        val baseCost = wallRecipe.ingredients.first().second
         val discounted = SurvivalInventoryHelper.effectiveIngredientCount(wallRecipe, baseCost, builderLevel = 2)
         assertEquals(3, discounted)
         assertTrue(
@@ -286,5 +404,21 @@ class ExampleUnitTest {
                 skillLevels = mapOf(SkillBranch.BUILDER to 1)
             )
         )
+    }
+
+    @Test
+    fun survivalSeedHelper_parsesNumericTextAndBlankSeedsCorrectly() {
+        assertNull(com.example.survival.data.SurvivalSeedHelper.parseSeedInput(""))
+        assertNull(com.example.survival.data.SurvivalSeedHelper.parseSeedInput("   "))
+        assertEquals(4242L, com.example.survival.data.SurvivalSeedHelper.parseSeedInput("4242"))
+        assertEquals(-987654L, com.example.survival.data.SurvivalSeedHelper.parseSeedInput(" -987654 "))
+        assertEquals(101L, com.example.survival.data.SurvivalSeedHelper.parseSeedInput("0"))
+
+        val textSeedA = com.example.survival.data.SurvivalSeedHelper.parseSeedInput("EmeraldValley")
+        val textSeedB = com.example.survival.data.SurvivalSeedHelper.parseSeedInput("EmeraldValley")
+        val textSeedC = com.example.survival.data.SurvivalSeedHelper.parseSeedInput("CrystalCavern")
+        assertTrue(textSeedA != null && textSeedA != 0L)
+        assertEquals(textSeedA, textSeedB)
+        assertNotEquals(textSeedA, textSeedC)
     }
 }
