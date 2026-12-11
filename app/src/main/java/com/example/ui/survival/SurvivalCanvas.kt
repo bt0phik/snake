@@ -28,7 +28,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import com.example.model.FloatingParticle
+import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
+import com.example.ui.components.drawSmoothSurvivalSnake
 import com.example.survival.engine.SurvivalInventoryHelper
 import com.example.survival.model.ArmorMaterialTier
 import com.example.survival.model.CreatureKind
@@ -64,7 +66,8 @@ fun SurvivalCanvas(
     skin: SnakeSkin,
     getSurfaceTileArgb: (Int, Int) -> Int,
     onTouchMoveInput: (dirX: Float, dirY: Float, allowReverse: Boolean, isTouching: Boolean, touchWorldX: Float?, touchWorldY: Float?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    skinStyle: SnakeRenderStyle = SnakeRenderStyle.SEGMENTED
 ) {
     val latestState by rememberUpdatedState(renderState)
     val latestOnTouch by rememberUpdatedState(onTouchMoveInput)
@@ -270,7 +273,11 @@ fun SurvivalCanvas(
         }
 
         // 8. Local Player Smooth Continuous Survival Snake (with equipped armor trim)
-        drawContinuousSnake(renderState, skin, halfW, halfH, cellSize)
+        if (skinStyle == SnakeRenderStyle.SMOOTH_GOOGLE) {
+            drawSmoothSurvivalSnake(renderState, skin, halfW, halfH, cellSize)
+        } else {
+            drawContinuousSnake(renderState, skin, halfW, halfH, cellSize)
+        }
 
         // 9. Particles
         for (p in particles) {
@@ -942,10 +949,10 @@ private fun DrawScope.drawContinuousSnake(
         val sizeScale = (if (i == 0) 0.90f else (0.76f - ratio * 0.22f)) + growthWave
         val radius = cell * sizeScale * 0.5f
 
-        val segColor = if (i == 0) {
-            skin.headColor
-        } else {
-            lerpColor(skin.bodyStartColor, skin.bodyEndColor, ratio)
+        val segColor = when {
+            skin.isRainbow -> Color.hsv(((state.elapsedTime * 150f + i * 18f) % 360f), 0.70f, 0.96f)
+            i == 0 -> skin.headColor
+            else -> lerpColor(skin.bodyStartColor, skin.bodyEndColor, ratio)
         }
 
         drawCircle(

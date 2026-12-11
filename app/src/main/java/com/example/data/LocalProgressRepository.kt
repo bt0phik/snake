@@ -4,6 +4,7 @@ import com.example.model.AppleType
 import com.example.model.AudioSettings
 import com.example.model.BiomeType
 import com.example.model.PlayerProgress
+import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -107,6 +108,13 @@ class LocalProgressRepository(private val dao: ProgressDao) {
         val safeSkin = skinId.trim().take(40).ifBlank { SnakeSkin.MINT.id }
         updateEntity { current ->
             current.copy(selectedSkinId = safeSkin)
+        }
+    }
+
+    suspend fun selectSkinStyle(styleId: String) {
+        val safeStyle = SnakeRenderStyle.fromId(styleId).id
+        updateEntity { current ->
+            current.copy(selectedSkinStyle = safeStyle)
         }
     }
 

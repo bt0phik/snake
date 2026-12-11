@@ -4,6 +4,9 @@ import androidx.compose.ui.graphics.toArgb
 import com.example.model.BiomeType
 import com.example.model.GridPos
 import com.example.model.ObstacleType
+import com.example.model.PlayerProgress
+import com.example.model.SnakeRenderStyle
+import com.example.model.SnakeSkin
 import com.example.survival.engine.DungeonGenerator
 import com.example.survival.engine.SurvivalCombatHelper
 import com.example.survival.engine.SurvivalInventoryHelper
@@ -420,5 +423,24 @@ class ExampleUnitTest {
         assertTrue(textSeedA != null && textSeedA != 0L)
         assertEquals(textSeedA, textSeedB)
         assertNotEquals(textSeedA, textSeedC)
+    }
+
+    @Test
+    fun snakeSkinsAndStyles_resolveAndUnlockStarterColorsProperly() {
+        assertEquals(SnakeRenderStyle.SEGMENTED, SnakeRenderStyle.fromId("unknown_style"))
+        assertEquals(SnakeRenderStyle.SMOOTH_GOOGLE, SnakeRenderStyle.fromId("smooth_google"))
+
+        val freshProgress = PlayerProgress()
+        assertEquals(SnakeRenderStyle.SEGMENTED.id, freshProgress.selectedSkinStyle)
+        assertTrue(freshProgress.isSkinUnlocked(SnakeSkin.CLASSIC_BLUE))
+        assertTrue(freshProgress.isSkinUnlocked(SnakeSkin.MINT))
+        assertTrue(freshProgress.isSkinUnlocked(SnakeSkin.CRIMSON_POP))
+        assertTrue(freshProgress.isSkinUnlocked(SnakeSkin.RAINBOW_FLOW))
+        assertFalse(freshProgress.isSkinUnlocked(SnakeSkin.PRISM))
+
+        assertTrue(SnakeSkin.RAINBOW_FLOW.isRainbow)
+        assertTrue(SnakeSkin.PRISM.isRainbow)
+        assertFalse(SnakeSkin.CLASSIC_BLUE.isRainbow)
+        assertEquals(SnakeSkin.CLASSIC_BLUE, SnakeSkin.fromId("classic_blue"))
     }
 }

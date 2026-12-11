@@ -16,6 +16,7 @@ import com.example.model.AppleType
 import com.example.model.AudioSettings
 import com.example.model.BiomeType
 import com.example.model.PlayerProgress
+import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
 import kotlinx.coroutines.flow.Flow
 
@@ -27,6 +28,7 @@ data class PlayerProgressEntity(
     val bestLength: Int = 4,
     val totalRuns: Int = 0,
     val selectedSkinId: String = SnakeSkin.MINT.id,
+    val selectedSkinStyle: String = SnakeRenderStyle.SEGMENTED.id,
     val unlockedBiomesCsv: String = BiomeType.GREEN_PLAINS.id,
     val redApples: Int = 0,
     val goldenApples: Int = 0,
@@ -81,6 +83,7 @@ data class PlayerProgressEntity(
             bestLength = bestLength.coerceAtLeast(4),
             totalRuns = totalRuns.coerceAtLeast(0),
             selectedSkinId = selectedSkinId.ifBlank { SnakeSkin.MINT.id },
+            selectedSkinStyle = selectedSkinStyle.ifBlank { SnakeRenderStyle.SEGMENTED.id },
             unlockedBiomes = biomes,
             appleCollectionCounts = counts,
             discoveredSecrets = secrets,
@@ -158,7 +161,7 @@ interface SurvivalDao {
 
 @Database(
     entities = [PlayerProgressEntity::class, SurvivalStateEntity::class, SurvivalSlotEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class SnakeDatabase : RoomDatabase() {
@@ -194,6 +197,14 @@ abstract class SnakeDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE player_progress ADD COLUMN selectedSkinStyle TEXT NOT NULL DEFAULT 'segmented'"
+                )
+            }
+        }
+
         fun getInstance(context: Context): SnakeDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -201,7 +212,7 @@ abstract class SnakeDatabase : RoomDatabase() {
                     SnakeDatabase::class.java,
                     "snake_world.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

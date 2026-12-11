@@ -60,13 +60,22 @@ data class PlayerProgress(
     val bestLength: Int = 4,
     val totalRuns: Int = 0,
     val selectedSkinId: String = SnakeSkin.MINT.id,
+    val selectedSkinStyle: String = SnakeRenderStyle.SEGMENTED.id,
     val unlockedBiomes: Set<String> = setOf(BiomeType.GREEN_PLAINS.id),
     val appleCollectionCounts: Map<String, Int> = emptyMap(),
     val discoveredSecrets: Set<String> = emptySet(),
     val completedQuests: Set<String> = emptySet()
 ) {
     fun isSkinUnlocked(skin: SnakeSkin): Boolean = when (skin) {
-        SnakeSkin.MINT -> true
+        SnakeSkin.CLASSIC_BLUE,
+        SnakeSkin.MINT,
+        SnakeSkin.CRIMSON_POP,
+        SnakeSkin.SUNNY_ORANGE,
+        SnakeSkin.ROYAL_VIOLET,
+        SnakeSkin.TURQUOISE_SKY,
+        SnakeSkin.PINK_CANDY,
+        SnakeSkin.GOLD_BRIGHT,
+        SnakeSkin.RAINBOW_FLOW -> true
         SnakeSkin.AMBER_DUNE -> totalApplesCollected >= 10
         SnakeSkin.AMETHYST -> BiomeType.ENCHANTED_FOREST.id in unlockedBiomes
         SnakeSkin.GLACIER -> BiomeType.ICE_LANDS.id in unlockedBiomes

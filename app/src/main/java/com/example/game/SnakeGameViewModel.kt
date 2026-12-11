@@ -21,6 +21,7 @@ import com.example.model.PlayerProgress
 import com.example.model.RunSummary
 import com.example.model.ScreenRoute
 import com.example.model.SecretItem
+import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
 import com.example.model.SpeedEffectType
 import com.example.model.WorldBannerEvent
@@ -269,6 +270,15 @@ class SnakeGameViewModel(
         viewModelScope.launch {
             initDbJob.join()
             progressRepo.selectSkin(skin.id)
+        }
+    }
+
+    fun selectSkinStyle(style: SnakeRenderStyle) {
+        soundEngine.playUiClick()
+        _playerProgress.update { it.copy(selectedSkinStyle = style.id) }
+        viewModelScope.launch {
+            initDbJob.join()
+            progressRepo.selectSkinStyle(style.id)
         }
     }
 

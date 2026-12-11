@@ -39,6 +39,7 @@ import com.example.game.SnakeGameViewModel
 import com.example.model.Direction
 import com.example.model.GameStatus
 import com.example.model.ScreenRoute
+import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
 import com.example.survival.SurvivalViewModel
 import com.example.survival.data.SurvivalRepository
@@ -216,6 +217,7 @@ fun SnakeWorldApp(
 
             ScreenRoute.GAME -> {
                 val activeSkin = SnakeSkin.fromId(progress.selectedSkinId)
+                val activeStyle = SnakeRenderStyle.fromId(progress.selectedSkinStyle)
                 val focusRequester = remember { FocusRequester() }
 
                 LaunchedEffect(Unit) {
@@ -272,6 +274,7 @@ fun SnakeWorldApp(
                     WorldCanvas(
                         renderState = renderState,
                         skin = activeSkin,
+                        skinStyle = activeStyle,
                         getTile = viewModel::getTileForRender,
                         getVisibleSecrets = viewModel::getVisibleSecretsForRender,
                         onDirectionSwipe = viewModel::queueDirection
@@ -315,6 +318,7 @@ fun SnakeWorldApp(
 
             ScreenRoute.SURVIVAL -> {
                 val activeSkin = SnakeSkin.fromId(progress.selectedSkinId)
+                val activeStyle = SnakeRenderStyle.fromId(progress.selectedSkinStyle)
                 val focusRequester = remember { FocusRequester() }
                 var initialInventoryCat by remember { mutableStateOf<ItemCategory?>(null) }
                 var showMapModal by remember { mutableStateOf(false) }
@@ -392,6 +396,7 @@ fun SnakeWorldApp(
                         renderState = survivalState,
                         particles = survivalParticles,
                         skin = activeSkin,
+                        skinStyle = activeStyle,
                         getSurfaceTileArgb = survivalViewModel::getSurfaceTileArgb,
                         onTouchMoveInput = survivalViewModel::onTouchMoveInput
                     )
@@ -501,6 +506,7 @@ fun SnakeWorldApp(
                 SkinsScreen(
                     progress = progress,
                     onSelectSkin = viewModel::selectSkin,
+                    onSelectSkinStyle = viewModel::selectSkinStyle,
                     onBackClick = { viewModel.navigateTo(ScreenRoute.MAIN_MENU) }
                 )
             }

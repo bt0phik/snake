@@ -22,6 +22,7 @@ import com.example.model.DecorType
 import com.example.model.Direction
 import com.example.model.ObstacleType
 import com.example.model.SecretItem
+import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
 import com.example.world.TileData
 import kotlin.math.abs
@@ -37,7 +38,8 @@ fun WorldCanvas(
     getTile: (Int, Int) -> TileData,
     getVisibleSecrets: (Int, Int, Int, Int) -> List<SecretItem>,
     onDirectionSwipe: (Direction) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    skinStyle: SnakeRenderStyle = SnakeRenderStyle.SEGMENTED
 ) {
     Canvas(
         modifier = modifier
@@ -155,7 +157,11 @@ fun WorldCanvas(
         }
 
         // 5. Snake (smoothly interpolated from tail to head)
-        drawSnake(renderState, skin, halfW, halfH, cellSize)
+        if (skinStyle == SnakeRenderStyle.SMOOTH_GOOGLE) {
+            drawSmoothGridSnake(renderState, skin, halfW, halfH, cellSize)
+        } else {
+            drawSnake(renderState, skin, halfW, halfH, cellSize)
+        }
 
         // 6. Floating particles (biome atmosphere & collection bursts)
         for (p in renderState.particles) {
@@ -1070,7 +1076,7 @@ private fun DrawScope.drawSnake(
     val t = state.moveProgress.coerceIn(0f, 1f)
     val camX = state.cameraX
     val camY = state.cameraY
-    val rainbowActive = state.activeEffects.rainbowRemainingSec > 0f
+    val rainbowActive = skin.isRainbow || state.activeEffects.rainbowRemainingSec > 0f
     val n = segments.size
 
     // Draw from tail to head

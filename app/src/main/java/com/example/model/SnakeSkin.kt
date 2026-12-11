@@ -2,6 +2,28 @@ package com.example.model
 
 import androidx.compose.ui.graphics.Color
 
+enum class SnakeRenderStyle(
+    val id: String,
+    val titleRu: String,
+    val subtitleRu: String
+) {
+    SEGMENTED(
+        id = "segmented",
+        titleRu = "1. Сегменты",
+        subtitleRu = "Классические объёмные звенья"
+    ),
+    SMOOTH_GOOGLE(
+        id = "smooth_google",
+        titleRu = "2. Плавная",
+        subtitleRu = "Сплошная гладкая, как на видео"
+    );
+
+    companion object {
+        fun fromId(id: String): SnakeRenderStyle =
+            entries.firstOrNull { it.id == id } ?: SEGMENTED
+    }
+}
+
 enum class SnakeSkin(
     val id: String,
     val titleRu: String,
@@ -10,8 +32,19 @@ enum class SnakeSkin(
     val bodyStartColor: Color,
     val bodyEndColor: Color,
     val glowColor: Color,
-    val eyeColor: Color = Color(0xFF1A241E)
+    val eyeColor: Color = Color(0xFF1A241E),
+    val isRainbow: Boolean = false
 ) {
+    CLASSIC_BLUE(
+        id = "classic_blue",
+        titleRu = "Синий кобальт",
+        unlockHintRu = "Доступен с начала",
+        headColor = Color(0xFF4E7CF6),
+        bodyStartColor = Color(0xFF4774EC),
+        bodyEndColor = Color(0xFF3961D1),
+        glowColor = Color(0x554E7CF6),
+        eyeColor = Color(0xFF101930)
+    ),
     MINT(
         id = "mint",
         titleRu = "Мятный росток",
@@ -20,6 +53,77 @@ enum class SnakeSkin(
         bodyStartColor = Color(0xFF67D29A),
         bodyEndColor = Color(0xFFA2ECC2),
         glowColor = Color(0x5567D29A)
+    ),
+    CRIMSON_POP(
+        id = "crimson_pop",
+        titleRu = "Яркий рубин",
+        unlockHintRu = "Доступен с начала",
+        headColor = Color(0xFFEA4545),
+        bodyStartColor = Color(0xFFE03939),
+        bodyEndColor = Color(0xFFC22828),
+        glowColor = Color(0x55EA4545),
+        eyeColor = Color(0xFF280B0B)
+    ),
+    SUNNY_ORANGE(
+        id = "sunny_orange",
+        titleRu = "Сочный апельсин",
+        unlockHintRu = "Доступен с начала",
+        headColor = Color(0xFFF58B27),
+        bodyStartColor = Color(0xFFED7A1C),
+        bodyEndColor = Color(0xFFD66010),
+        glowColor = Color(0x55F58B27),
+        eyeColor = Color(0xFF2B1504)
+    ),
+    ROYAL_VIOLET(
+        id = "royal_violet",
+        titleRu = "Королевский фиолет",
+        unlockHintRu = "Доступен с начала",
+        headColor = Color(0xFF9C54F0),
+        bodyStartColor = Color(0xFF8A43DF),
+        bodyEndColor = Color(0xFF6B2CB8),
+        glowColor = Color(0x559C54F0),
+        eyeColor = Color(0xFF1B0C30)
+    ),
+    TURQUOISE_SKY(
+        id = "turquoise_sky",
+        titleRu = "Бирюзовая волна",
+        unlockHintRu = "Доступен с начала",
+        headColor = Color(0xFF1EC4D4),
+        bodyStartColor = Color(0xFF14B2C2),
+        bodyEndColor = Color(0xFF0E8F9C),
+        glowColor = Color(0x551EC4D4),
+        eyeColor = Color(0xFF092328)
+    ),
+    PINK_CANDY(
+        id = "pink_candy",
+        titleRu = "Неоновый розовый",
+        unlockHintRu = "Доступен с начала",
+        headColor = Color(0xFFF2559F),
+        bodyStartColor = Color(0xFFE6438F),
+        bodyEndColor = Color(0xFFC72B75),
+        glowColor = Color(0x55F2559F),
+        eyeColor = Color(0xFF2B0B1B)
+    ),
+    GOLD_BRIGHT(
+        id = "gold_bright",
+        titleRu = "Солнечное золото",
+        unlockHintRu = "Доступен с начала",
+        headColor = Color(0xFFF5C428),
+        bodyStartColor = Color(0xFFEBB319),
+        bodyEndColor = Color(0xFFCF960E),
+        glowColor = Color(0x55F5C428),
+        eyeColor = Color(0xFF2B2003)
+    ),
+    RAINBOW_FLOW(
+        id = "rainbow_flow",
+        titleRu = "Радужный поток",
+        unlockHintRu = "Доступен с начала",
+        headColor = Color(0xFFFF5C8A),
+        bodyStartColor = Color(0xFF47C8FF),
+        bodyEndColor = Color(0xFF68E87B),
+        glowColor = Color(0x66FF7EB8),
+        eyeColor = Color(0xFF161C24),
+        isRainbow = true
     ),
     AMBER_DUNE(
         id = "amber_dune",
@@ -156,7 +260,8 @@ enum class SnakeSkin(
         headColor = Color(0xFFFF6BA8),
         bodyStartColor = Color(0xFF67D2FF),
         bodyEndColor = Color(0xFFFFE066),
-        glowColor = Color(0x77FF8FD8)
+        glowColor = Color(0x77FF8FD8),
+        isRainbow = true
     );
 
     companion object {
