@@ -64,14 +64,16 @@ jobs:
         run: |
           set -o pipefail
           GRADLE_CMD="gradle"
-          if [ -f ./gradlew ]; then
+          if [ -f ./gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x ./gradlew
             GRADLE_CMD="./gradlew"
           fi
           if ! "$GRADLE_CMD" :app:assembleDebug \
             --no-daemon \
+            --no-configuration-cache \
             --stacktrace \
             --console=plain \
+            -Dorg.gradle.workers.max=2 \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             2>&1 | tee gradle-build.log; then
             {
