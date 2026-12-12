@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import com.example.model.BiomeType
 import com.example.model.Direction
 import com.example.model.GridPos
+import com.example.model.SwallowedFoodPulse
 
 data class SnakePoint(
     val x: Float,
@@ -149,6 +150,96 @@ data class ResourceNode(
     val entranceStyle: DungeonEntranceStyle? = null
 )
 
+enum class WorldDifficulty(
+    val id: String,
+    val titleRu: String,
+    val enemyDamageMult: Float,
+    val enemyHpMult: Float,
+    val lootMult: Float
+) {
+    EASY("easy", "Лёгкая", 0.72f, 0.80f, 1.15f),
+    NORMAL("normal", "Обычная", 1.0f, 1.0f, 1.0f),
+    HARD("hard", "Сложная", 1.38f, 1.35f, 1.25f);
+
+    companion object {
+        fun fromId(id: String): WorldDifficulty = entries.firstOrNull { it.id == id } ?: NORMAL
+    }
+}
+
+enum class DungeonPuzzleKind {
+    MINE_RAILS_LEVERS,
+    MUSHROOM_SEQUENCE,
+    CRYSTAL_BEAMS,
+    RUINS_RUNES,
+    FIRE_VALVES
+}
+
+enum class SurfaceStructureType(val titleRu: String) {
+    CAMP("Лагерь путников"),
+    RUINED_HOUSE("Разрушенный дом"),
+    WATCHTOWER("Сторожевая башня"),
+    SHRINE("Древнее святилище"),
+    MINER_POST("Шахтёрский пост"),
+    HIDEOUT("Забытый схрон")
+}
+
+data class DungeonPuzzleElement(
+    val id: String,
+    val gx: Int,
+    val gy: Int,
+    val kind: String, // "lever", "rail_switch", "mushroom_node", "mirror", "rune_plate", "valve", "emitter", "receiver", "lock_gate", "bridge"
+    val label: String = "",
+    val state: Int = 0, // 0..3 rotation / 0..1 active / 0..2 color state
+    val maxStates: Int = 2,
+    val orderIndex: Int = -1
+)
+
+data class DungeonClueNote(
+    val id: String,
+    val gx: Int,
+    val gy: Int,
+    val titleRu: String,
+    val textRu: String
+)
+
+data class WorldDropItem(
+    val id: String,
+    val x: Float,
+    val y: Float,
+    val isUnderground: Boolean,
+    val dungeonId: String? = null,
+    val item: SurvivalItemType,
+    val count: Int,
+    val spawnTime: Float = 0f
+)
+
+data class LoopEffectEvent(
+    val id: Long,
+    val points: List<SnakePoint>,
+    val accentHex: Long,
+    val remainingSec: Float = 0.65f,
+    val maxSec: Float = 0.65f
+)
+
+data class BossAttackTelegraph(
+    val id: String,
+    val x: Float,
+    val y: Float,
+    val radius: Float,
+    val colorArgb: Long,
+    val remainingSec: Float,
+    val totalSec: Float,
+    val damage: Float,
+    val isMagic: Boolean = true
+)
+
+data class MapSnapshotTile(
+    val gx: Int,
+    val gy: Int,
+    val colorArgb: Int,
+    val kind: Int // 0 = biome, 1 = structure, 2 = dungeon, 3 = chest/loot, 4 = npc
+)
+
 data class PlacedStructure(
     val id: String,
     val gx: Int,
@@ -175,12 +266,21 @@ enum class EnemyKind(
     UNDERGROUND_SLIME("Подземный слизень", 56f, 9f, 1.90f, Color(0xFF52D17A), Color(0xFFC2FFD6), defense = 2f, physicalResist = 0.20f, magicResist = 0.05f),
     CRYSTAL_GUARD("Кристальный страж", 94f, 14f, 2.05f, Color(0xFF39C9D6), Color(0xFFE0FFFF), defense = 4f, physicalResist = 0.15f, magicResist = 0.42f),
     ANCIENT_GUARDIAN("Древний страж", 108f, 15f, 1.70f, Color(0xFF4A5363), Color(0xFFF5C84C), defense = 6f, physicalResist = 0.25f, magicResist = 0.25f),
+    MAGMA_ELEMENTAL("Магмовый элементаль", 112f, 16f, 1.80f, Color(0xFFE04826), Color(0xFFFFD15C), defense = 5f, physicalResist = 0.20f, magicResist = 0.35f),
 
-    // Bosses
-    BOSS_STONE_GOLEM("БОСС: Каменный голем", 240f, 19f, 1.32f, Color(0xFF5A6270), Color(0xFFFF9B42), isBoss = true, defense = 8f, physicalResist = 0.35f, magicResist = 0.12f),
-    BOSS_MUSHROOM_WARDEN("БОСС: Грибной страж", 260f, 20f, 1.50f, Color(0xFFC94494), Color(0xFFFFE0F4), isBoss = true, defense = 6f, physicalResist = 0.18f, magicResist = 0.32f),
-    BOSS_CRYSTAL_DRAGON("БОСС: Кристальный дракон", 290f, 22f, 1.95f, Color(0xFF2FB8D6), Color(0xFFBFFBFF), isBoss = true, defense = 7f, physicalResist = 0.20f, magicResist = 0.45f),
-    BOSS_ANCIENT_KEEPER("БОСС: Древний хранитель", 320f, 24f, 1.70f, Color(0xFF343C4A), Color(0xFFFFD54F), isBoss = true, defense = 9f, physicalResist = 0.28f, magicResist = 0.28f)
+    // Mini-bosses
+    MINIBOSS_OVERSEER("Бригадир шахты", 165f, 16f, 1.55f, Color(0xFF7D5836), Color(0xFFD4A039), isBoss = false, defense = 6f, physicalResist = 0.25f, magicResist = 0.10f),
+    MINIBOSS_SPORE_MATRIARCH("Грибная матка", 180f, 17f, 1.60f, Color(0xFFB83E88), Color(0xFFFFB5E2), isBoss = false, defense = 5f, physicalResist = 0.15f, magicResist = 0.30f),
+    MINIBOSS_PRISM_GOLEM("Призма-страж", 195f, 18f, 1.75f, Color(0xFF289CB0), Color(0xFFBAF9F5), isBoss = false, defense = 6f, physicalResist = 0.20f, magicResist = 0.35f),
+    MINIBOSS_RUIN_KNIGHT("Рунный рыцарь", 210f, 19f, 1.65f, Color(0xFF434E61), Color(0xFFFFD54F), isBoss = false, defense = 7f, physicalResist = 0.25f, magicResist = 0.25f),
+    MINIBOSS_MAGMA_DRAKE("Огненный ящер", 220f, 20f, 1.85f, Color(0xFFC9341E), Color(0xFFFFB240), isBoss = false, defense = 6f, physicalResist = 0.22f, magicResist = 0.35f),
+
+    // Main Dungeon Bosses
+    BOSS_STONE_GOLEM("БОСС: Каменный голем", 280f, 19f, 1.38f, Color(0xFF5A6270), Color(0xFFFF9B42), isBoss = true, defense = 8f, physicalResist = 0.35f, magicResist = 0.12f),
+    BOSS_MUSHROOM_WARDEN("БОСС: Грибной страж", 310f, 20f, 1.52f, Color(0xFFC94494), Color(0xFFFFE0F4), isBoss = true, defense = 6f, physicalResist = 0.18f, magicResist = 0.32f),
+    BOSS_CRYSTAL_DRAGON("БОСС: Кристальный дракон", 340f, 22f, 1.95f, Color(0xFF2FB8D6), Color(0xFFBFFBFF), isBoss = true, defense = 7f, physicalResist = 0.20f, magicResist = 0.45f),
+    BOSS_ANCIENT_KEEPER("БОСС: Древний хранитель", 370f, 24f, 1.72f, Color(0xFF343C4A), Color(0xFFFFD54F), isBoss = true, defense = 9f, physicalResist = 0.28f, magicResist = 0.28f),
+    BOSS_INFERNO_TITAN("БОСС: Титан Инферно", 410f, 26f, 1.65f, Color(0xFFD6321E), Color(0xFFFFCF54), isBoss = true, defense = 9f, physicalResist = 0.30f, magicResist = 0.40f)
 }
 
 data class DungeonEnemy(
@@ -198,7 +298,12 @@ data class DungeonEnemy(
     val hurtFlashSec: Float = 0f,
     val knockbackVx: Float = 0f,
     val knockbackVy: Float = 0f,
-    val lastDamageText: String? = null
+    val lastDamageText: String? = null,
+    val phase: Int = 1,
+    val specialCooldown: Float = 3.5f,
+    val arenaCenterX: Float = x,
+    val arenaCenterY: Float = y,
+    val isMiniBoss: Boolean = kind.name.startsWith("MINIBOSS_")
 )
 
 enum class DungeonTileKind {
@@ -207,7 +312,10 @@ enum class DungeonTileKind {
     FLOOR,
     SECRET_WALL,
     HEATED_FLOOR,
-    RUNE_FLOOR
+    RUNE_FLOOR,
+    RAIL_FLOOR,
+    PUZZLE_GATE,
+    TEMP_BRIDGE
 }
 
 data class DungeonInstance(
@@ -224,8 +332,22 @@ data class DungeonInstance(
     val nodes: MutableMap<String, ResourceNode>,
     val enemies: MutableList<DungeonEnemy>,
     val openedSecretTiles: MutableSet<Int> = mutableSetOf(),
-    var bossDefeated: Boolean = false
-)
+    var bossDefeated: Boolean = false,
+    val puzzleKind: DungeonPuzzleKind = DungeonPuzzleKind.MINE_RAILS_LEVERS,
+    val puzzleElements: MutableList<DungeonPuzzleElement> = mutableListOf(),
+    val clueNotes: List<DungeonClueNote> = emptyList(),
+    var puzzleSolved: Boolean = false,
+    val bossArenaMinGx: Int = 0,
+    val bossArenaMaxGx: Int = 0,
+    val bossArenaMinGy: Int = 0,
+    val bossArenaMaxGy: Int = 0,
+    val variantIndex: Int = 0
+) {
+    fun isInsideBossArena(gx: Int, gy: Int): Boolean {
+        if (bossArenaMaxGx <= bossArenaMinGx) return false
+        return gx in bossArenaMinGx..bossArenaMaxGx && gy in bossArenaMinGy..bossArenaMaxGy
+    }
+}
 
 data class ChestLootReveal(
     val id: Long,
@@ -413,6 +535,7 @@ data class SurvivalRenderState(
     val snakeLength: Int = 14,
     val maxSnakeLength: Int = 24,
     val growthAnimTimer: Float = 0f,
+    val swallowedPulses: List<SwallowedFoodPulse> = emptyList(),
     val isReversing: Boolean = false,
     val isMoving: Boolean = false,
     val touchTargetWorld: SnakePoint? = null,
@@ -479,5 +602,19 @@ data class SurvivalRenderState(
     val activeTrade: TradeSessionState? = null,
     val activeSlotName: String = "Мой мир",
     val activeWorldSeed: Long = 0L,
-    val onlineRoomCode: String? = null
+    val onlineRoomCode: String? = null,
+    val characterName: String = "Путник",
+    val difficulty: WorldDifficulty = WorldDifficulty.NORMAL,
+    val worldDrops: List<WorldDropItem> = emptyList(),
+    val loopEffects: List<LoopEffectEvent> = emptyList(),
+    val bossTelegraphs: List<BossAttackTelegraph> = emptyList(),
+    val dungeonClues: List<DungeonClueNote> = emptyList(),
+    val puzzleElements: List<DungeonPuzzleElement> = emptyList(),
+    val puzzleSolved: Boolean = false,
+    val activeClueNote: DungeonClueNote? = null,
+    val doorOpenStates: Map<String, Float> = emptyMap(),
+    val activeChestNodeId: String? = null,
+    val activeChestSlots: List<InventorySlot> = emptyList(),
+    val nearbyDismantleId: String? = null,
+    val mapSnapshotTiles: List<MapSnapshotTile> = emptyList()
 )

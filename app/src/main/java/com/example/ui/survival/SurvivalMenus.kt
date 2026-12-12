@@ -230,82 +230,18 @@ fun SurvivalPauseDialog(
 @Composable
 fun SurvivalMapDialog(
     state: SurvivalRenderState,
+    onRefreshMap: () -> Unit = {},
     onClose: () -> Unit
 ) {
-    val head = state.snakeSegments.firstOrNull()
-    val tamedCount = state.creatures.count { it.tamed }
-    Dialog(onDismissRequest = onClose) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            modifier = Modifier.widthIn(max = 440.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Карта и разведка", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                    IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(220.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF141B24))
-                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-                        val scale = size.minDimension / 62f
-                        val cx = size.width * 0.5f
-                        val cy = size.height * 0.5f
-
-                        for (pt in state.minimapPoints) {
-                            val px = cx + pt.dx * scale
-                            val py = cy + pt.dy * scale
-                            val s = if (pt.kind == 1 || pt.kind == 4) scale * 2.9f else scale * 2.2f
-                            drawRect(Color(pt.colorArgb), Offset(px - s * 0.5f, py - s * 0.5f), Size(s, s))
-                        }
-                        state.compassBearing?.let { (bx, by) ->
-                            val ang = atan2(by, bx)
-                            val r = size.minDimension * 0.44f
-                            drawCircle(Color(0xFFFFD54F), 6.dp.toPx(), Offset(cx + cos(ang) * r, cy + sin(ang) * r))
-                        }
-                        drawCircle(Color.White, 5.dp.toPx(), Offset(cx, cy))
-                    }
-                }
-
-                val layerText = if (state.isUnderground) {
-                    state.currentDungeonType?.titleRu ?: "Подземелье"
-                } else {
-                    "Поверхность"
-                }
-                Text("Слой: $layerText • Координаты: (${head?.x ?: 0}, ${head?.y ?: 0})", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    text = "Длина змейки: ${state.snakeLength}/${state.maxSnakeLength} • Здоровье: ${state.hp.toInt()}/${state.maxHp.toInt()}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = "Биом: ${state.currentBiome.titleRu} • Открыто биомов: ${state.unlockedBiomes.size}/${BiomeType.entries.size}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Погода: ${state.weather.titleRu} • Время: ${state.dayPhase.titleRu} • Питомцев рядом: $tamedCount",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        InteractiveMapOverlay(
+            state = state,
+            onRefreshMap = onRefreshMap,
+            onClose = onClose
+        )
     }
 }
 
@@ -502,10 +438,35 @@ fun SurvivalInventoryDialog(
                             ) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        ItemSwatchIcon(activeItem, sizeDp = 28)
+                                        ItemVectorIcon(activeItem, sizeDp = 34.dp, showRarityFrame = true)
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(activeItem.titleRu, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = activeItem.titleRu,
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = activeItem.effectiveRarity.color
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = activeItem.effectiveRarity.color.copy(alpha = 0.16f)
+                                                ) {
+                                                    Text(
+                                                        text = activeItem.effectiveRarity.titleRu,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = activeItem.effectiveRarity.color,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
                                             Text(activeItem.descriptionRu, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                text = "Где найти: ${activeItem.obtainHintRu}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
                                         }
                                     }
 
@@ -799,6 +760,8 @@ private fun InventorySlotTile(
     val borderColor = when {
         selected -> MaterialTheme.colorScheme.primary
         isSwapTarget -> Color(0xFFE8A838)
+        slot.item != null && slot.item.effectiveRarity != com.example.survival.model.ItemRarity.COMMON ->
+            slot.item.effectiveRarity.color.copy(alpha = 0.65f)
         else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
     }
     Surface(
@@ -816,7 +779,7 @@ private fun InventorySlotTile(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    ItemSwatchIcon(slot.item, sizeDp = 24)
+                    ItemSwatchIcon(slot.item, sizeDp = 26)
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = slot.item.titleRu,
@@ -840,20 +803,7 @@ private fun InventorySlotTile(
 
 @Composable
 fun ItemSwatchIcon(item: SurvivalItemType, sizeDp: Int = 26) {
-    Box(
-        modifier = Modifier
-            .size(sizeDp.dp)
-            .clip(RoundedCornerShape((sizeDp / 3).dp))
-            .background(item.primaryColor),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size((sizeDp * 0.42f).dp)
-                .clip(CircleShape)
-                .background(item.accentColor)
-        )
-    }
+    ItemVectorIcon(item = item, sizeDp = sizeDp.dp, showRarityFrame = false)
 }
 
 @Composable
@@ -1552,6 +1502,92 @@ fun ChestLootRevealDialog(
 }
 
 @Composable
+fun ActiveChestDialog(
+    state: SurvivalRenderState,
+    onTakeFromChest: (Int) -> Unit,
+    onTakeAll: () -> Unit,
+    onClose: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 8.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 520.dp)
+                .widthIn(max = 460.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Содержимое сундука", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                        Text(
+                            text = "Нажмите на предмет, чтобы забрать его в рюкзак",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть сундук")
+                    }
+                }
+
+                if (state.activeChestSlots.isEmpty()) {
+                    Text(
+                        text = "Сундук пуст.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 20.dp)
+                    )
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 72.dp),
+                        modifier = Modifier.weight(1f, fill = false).heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(state.activeChestSlots.mapIndexed { idx, s -> idx to s }) { (idx, slot) ->
+                            InventorySlotTile(
+                                slot = slot,
+                                selected = false,
+                                isSwapTarget = false,
+                                onClick = { if (!slot.isEmpty) onTakeFromChest(idx) }
+                            )
+                        }
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = onClose,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Text("Закрыть")
+                    }
+                    Button(
+                        onClick = onTakeAll,
+                        enabled = state.activeChestSlots.any { !it.isEmpty },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("chest_take_all_button")
+                    ) {
+                        Text("Забрать всё")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun SurvivalMenuOverlayHost(
     state: SurvivalRenderState,
     initialInventoryCategory: ItemCategory?,
@@ -1578,7 +1614,11 @@ fun SurvivalMenuOverlayHost(
     onAdjustTradeItem: (SurvivalItemType, Int) -> Unit,
     onAdjustTradeCoins: (Int) -> Unit,
     onConfirmTrade: () -> Unit,
-    onCancelTrade: () -> Unit
+    onCancelTrade: () -> Unit,
+    onRefreshMap: () -> Unit = {},
+    onTakeFromChest: (Int) -> Unit = {},
+    onTakeAllFromChest: () -> Unit = {},
+    onCloseChest: () -> Unit = {}
 ) {
     if (state.isPaused) {
         SurvivalPauseDialog(
@@ -1592,6 +1632,13 @@ fun SurvivalMenuOverlayHost(
             reveal = state.chestReveal,
             onDismiss = onDismissChestReveal
         )
+    } else if (state.activeChestNodeId != null) {
+        ActiveChestDialog(
+            state = state,
+            onTakeFromChest = onTakeFromChest,
+            onTakeAll = onTakeAllFromChest,
+            onClose = onCloseChest
+        )
     } else if (state.incomingTrade != null) {
         IncomingTradePromptDialog(
             invite = state.incomingTrade,
@@ -1599,7 +1646,11 @@ fun SurvivalMenuOverlayHost(
             onDecline = { onRespondTradeInvite(false) }
         )
     } else if (showMapDialog) {
-        SurvivalMapDialog(state = state, onClose = onDismissMapDialog)
+        SurvivalMapDialog(
+            state = state,
+            onRefreshMap = onRefreshMap,
+            onClose = onDismissMapDialog
+        )
     } else {
         when (state.openPanel) {
             SurvivalPanel.INVENTORY, SurvivalPanel.EQUIPMENT -> SurvivalInventoryDialog(

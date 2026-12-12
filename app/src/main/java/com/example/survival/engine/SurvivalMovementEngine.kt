@@ -1,8 +1,11 @@
 package com.example.survival.engine
 
 import com.example.model.Direction
+import com.example.survival.model.DungeonEnemy
 import com.example.survival.model.ResourceNode
+import com.example.survival.model.ResourceNodeType
 import com.example.survival.model.SnakePoint
+import com.example.survival.model.WorldDropItem
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -27,6 +30,13 @@ object SurvivalMovementEngine {
         val harvestableIds: Set<String>,
         val tooShortNodes: List<ResourceNode>,
         val wrapRatios: Map<String, Float>
+    )
+
+    data class ClosedLoopEvaluation(
+        val polygonPoints: List<SnakePoint>,
+        val enclosedNodeIds: Set<String>,
+        val enclosedDropIds: Set<String>,
+        val enclosedEnemyIds: Set<String>
     )
 
     fun angleToNearestCardinal(angleRad: Float): Direction {
@@ -306,6 +316,78 @@ object SurvivalMovementEngine {
         } else {
             0f
         }
+    }
+
+    /**
+     * Detects a true closed loop formed by head coming near body segment [k >= 6]
+     * with meaningful enclosed polygon area (>= 1.8 tiles^2), avoiding false triggers on straight slithering.
+     */
+    fun detectClosedLoopPolygon(points: List<SnakePoint>): List<SnakePoint>? {
+        if (points.size < 8) return null
+        val head = points[0]
+        for (k in 6 until points.size) {
+            val d = hypot(head.x - points[k].x, head.y - points[k].y)
+            if (d <= 1.20f) {
+                val poly = points.subList(0, k + 1)
+                if (polygonArea(poly) >= 1.8f) {
+                    return poly.toList()
+                }
+            }
+        }
+        return null
+    }
+
+    fun evaluateClosedLoopEffects(
+        points: List<SnakePoint>,
+        nodes: List<ResourceNode>,
+        drops: List<WorldDropItem>,
+        enemies: List<DungeonEnemy>
+    ): ClosedLoopEvaluation? {
+        val poly = detectClosedLoopPolygon(points) ?: return null
+        val count = poly.size
+        val nodeIds = HashSet<String>()
+        for (n in nodes) {
+            if (n.looted || n.regrowthRemainingSec > 0f) continue
+            if (n.type == ResourceNodeType.UNDERGROUND_ENTRANCE ||
+                n.type == ResourceNodeType.UNDERGROUND_EXIT ||
+                n.type.chestTier != null ||
+                n.type == ResourceNodeType.MINECART_PROP
+            ) continue
+            if (n.type.requiresLoop && points.size < n.type.requiredSnakeLength) continue
+            if (pointInPolygon(poly, count, n.gx.toFloat(), n.gy.toFloat())) {
+                nodeIds.add(n.id)
+            }
+        }
+        val dropIds = HashSet<String>()
+        for (dr in drops) {
+            if (pointInPolygon(poly, count, dr.x, dr.y)) {
+                dropIds.add(dr.id)
+            }
+        }
+        val enemyIds = HashSet<String>()
+        for (en in enemies) {
+            if (en.hp > 0f && pointInPolygon(poly, count, en.x, en.y)) {
+                enemyIds.add(en.id)
+            }
+        }
+        if (nodeIds.isEmpty() && dropIds.isEmpty() && enemyIds.isEmpty()) return null
+        return ClosedLoopEvaluation(
+            polygonPoints = poly,
+            enclosedNodeIds = nodeIds,
+            enclosedDropIds = dropIds,
+            enclosedEnemyIds = enemyIds
+        )
+    }
+
+    private fun polygonArea(poly: List<SnakePoint>): Float {
+        if (poly.size < 3) return 0f
+        var sum = 0f
+        for (i in poly.indices) {
+            val a = poly[i]
+            val b = poly[(i + 1) % poly.size]
+            sum += (a.x * b.y - b.x * a.y)
+        }
+        return abs(sum) * 0.5f
     }
 
     private fun pointInPolygon(poly: List<SnakePoint>, count: Int, px: Float, py: Float): Boolean {

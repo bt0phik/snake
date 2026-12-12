@@ -1,5 +1,6 @@
 package com.example.ui.survival
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.survival.data.SurvivalSlotSummary
+import com.example.survival.model.WorldDifficulty
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -61,8 +63,8 @@ fun SurvivalSaveSlotsDialog(
     slots: List<SurvivalSlotSummary>,
     onDismiss: () -> Unit,
     onPlaySlot: (Int) -> Unit,
-    onCreateSlot: (slotName: String, seedInput: String) -> Unit,
-    onRenameSlot: (slotId: Int, newName: String) -> Unit,
+    onCreateSlot: (slotName: String, seedInput: String, characterName: String, difficulty: WorldDifficulty) -> Unit,
+    onEditSlotMetadata: (slotId: Int, newName: String, newCharName: String, newDifficulty: WorldDifficulty) -> Unit,
     onDeleteSlot: (slotId: Int) -> Unit
 ) {
     @Suppress("DEPRECATION")
@@ -70,9 +72,15 @@ fun SurvivalSaveSlotsDialog(
 
     var showCreateForm by remember(slots.isEmpty()) { mutableStateOf(slots.isEmpty()) }
     var newNameInput by remember { mutableStateOf("") }
+    var newCharNameInput by remember { mutableStateOf("") }
     var newSeedInput by remember { mutableStateOf("") }
-    var renamingSlot by remember { mutableStateOf<SurvivalSlotSummary?>(null) }
-    var renameText by remember { mutableStateOf("") }
+    var newDifficulty by remember { mutableStateOf(WorldDifficulty.NORMAL) }
+
+    var editingSlot by remember { mutableStateOf<SurvivalSlotSummary?>(null) }
+    var editSlotName by remember { mutableStateOf("") }
+    var editCharName by remember { mutableStateOf("") }
+    var editDifficulty by remember { mutableStateOf(WorldDifficulty.NORMAL) }
+
     var deletingSlot by remember { mutableStateOf<SurvivalSlotSummary?>(null) }
     var copiedSeedLabel by remember { mutableStateOf<String?>(null) }
 
@@ -86,8 +94,8 @@ fun SurvivalSaveSlotsDialog(
             tonalElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .widthIn(max = 540.dp)
-                .heightIn(max = 680.dp)
+                .widthIn(max = 560.dp)
+                .heightIn(max = 720.dp)
                 .testTag("save_slots_dialog")
         ) {
             Column(
@@ -105,7 +113,7 @@ fun SurvivalSaveSlotsDialog(
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = "Переименовывайте сохранения и задавайте свой сид мира",
+                            text = "Настраивайте название мира, имя героя, сложность и сид",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -164,7 +172,10 @@ fun SurvivalSaveSlotsDialog(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Icon(Icons.Rounded.Public, contentDescription = null, tint = Color(0xFF2B6E57))
                                 Text(
                                     text = "Создать новый мир",
@@ -174,12 +185,22 @@ fun SurvivalSaveSlotsDialog(
                             OutlinedTextField(
                                 value = newNameInput,
                                 onValueChange = { newNameInput = it.take(24) },
-                                label = { Text("Название слота") },
+                                label = { Text("Название мира") },
                                 placeholder = { Text("Например: Лесная база") },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("create_slot_name_field")
+                            )
+                            OutlinedTextField(
+                                value = newCharNameInput,
+                                onValueChange = { newCharNameInput = it.take(20) },
+                                label = { Text("Имя героя (по желанию)") },
+                                placeholder = { Text("Путник") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("create_slot_char_field")
                             )
                             OutlinedTextField(
                                 value = newSeedInput,
@@ -190,6 +211,11 @@ fun SurvivalSaveSlotsDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("create_slot_seed_field")
+                            )
+                            DifficultySelectorRow(
+                                selected = newDifficulty,
+                                onSelect = { newDifficulty = it },
+                                tagPrefix = "create_diff"
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -206,9 +232,11 @@ fun SurvivalSaveSlotsDialog(
                                 }
                                 Button(
                                     onClick = {
-                                        onCreateSlot(newNameInput, newSeedInput)
+                                        onCreateSlot(newNameInput, newSeedInput, newCharNameInput, newDifficulty)
                                         newNameInput = ""
+                                        newCharNameInput = ""
                                         newSeedInput = ""
+                                        newDifficulty = WorldDifficulty.NORMAL
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B6E57)),
                                     shape = RoundedCornerShape(14.dp),
@@ -252,6 +280,7 @@ fun SurvivalSaveSlotsDialog(
                         contentPadding = PaddingValues(bottom = 4.dp)
                     ) {
                         items(slots, key = { it.slotId }) { slot ->
+                            val diffColor = difficultyBadgeColor(slot.difficulty)
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -266,17 +295,36 @@ fun SurvivalSaveSlotsDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = slot.slotName,
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = diffColor.copy(alpha = 0.16f)
+                                                ) {
+                                                    Text(
+                                                        text = slot.difficulty.titleRu,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = diffColor,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
                                             Text(
-                                                text = slot.slotName,
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                text = "Герой: ${slot.characterName} • Уровень ${slot.level} • ${formatSlotDate(slot.updatedAtMs)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "Уровень ${slot.level} • ${formatSlotDate(slot.updatedAtMs)}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Text(
                                                 text = "Сид: ${slot.seed}",
@@ -297,12 +345,14 @@ fun SurvivalSaveSlotsDialog(
                                         }
                                         IconButton(
                                             onClick = {
-                                                renamingSlot = slot
-                                                renameText = slot.slotName
+                                                editingSlot = slot
+                                                editSlotName = slot.slotName
+                                                editCharName = slot.characterName
+                                                editDifficulty = slot.difficulty
                                             },
                                             modifier = Modifier.size(48.dp).testTag("slot_rename_button_${slot.slotId}")
                                         ) {
-                                            Icon(Icons.Rounded.Edit, contentDescription = "Переименовать")
+                                            Icon(Icons.Rounded.Edit, contentDescription = "Редактировать мир")
                                         }
                                         IconButton(
                                             onClick = { deletingSlot = slot },
@@ -336,33 +386,52 @@ fun SurvivalSaveSlotsDialog(
         }
     }
 
-    renamingSlot?.let { target ->
+    editingSlot?.let { target ->
         AlertDialog(
-            onDismissRequest = { renamingSlot = null },
-            title = { Text("Переименовать слот") },
+            onDismissRequest = { editingSlot = null },
+            title = { Text("Параметры сохранения") },
             text = {
-                OutlinedTextField(
-                    value = renameText,
-                    onValueChange = { renameText = it.take(24) },
-                    label = { Text("Новое название") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("rename_slot_field")
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Весь игровой прогресс, постройки и инвентарь останутся нетронутыми.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = editSlotName,
+                        onValueChange = { editSlotName = it.take(24) },
+                        label = { Text("Название мира") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("rename_slot_field")
+                    )
+                    OutlinedTextField(
+                        value = editCharName,
+                        onValueChange = { editCharName = it.take(20) },
+                        label = { Text("Имя героя") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("edit_slot_char_field")
+                    )
+                    DifficultySelectorRow(
+                        selected = editDifficulty,
+                        onSelect = { editDifficulty = it },
+                        tagPrefix = "edit_diff"
+                    )
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onRenameSlot(target.slotId, renameText)
-                        renamingSlot = null
+                        onEditSlotMetadata(target.slotId, editSlotName, editCharName, editDifficulty)
+                        editingSlot = null
                     },
-                    enabled = renameText.isNotBlank(),
+                    enabled = editSlotName.isNotBlank(),
                     modifier = Modifier.testTag("rename_slot_confirm")
                 ) {
                     Text("Сохранить")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { renamingSlot = null }) {
+                TextButton(onClick = { editingSlot = null }) {
                     Text("Отмена")
                 }
             }
@@ -393,6 +462,63 @@ fun SurvivalSaveSlotsDialog(
             }
         )
     }
+}
+
+@Composable
+private fun DifficultySelectorRow(
+    selected: WorldDifficulty,
+    onSelect: (WorldDifficulty) -> Unit,
+    tagPrefix: String
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = "Сложность мира",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            WorldDifficulty.entries.forEach { diff ->
+                val isSelected = selected == diff
+                val accent = difficultyBadgeColor(diff)
+                Surface(
+                    onClick = { onSelect(diff) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isSelected) accent.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) accent else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .testTag("${tagPrefix}_${diff.id}")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 6.dp)
+                    ) {
+                        Text(
+                            text = diff.titleRu,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) accent else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun difficultyBadgeColor(difficulty: WorldDifficulty): Color = when (difficulty) {
+    WorldDifficulty.EASY -> Color(0xFF2E9E6B)
+    WorldDifficulty.NORMAL -> Color(0xFF3A7BD5)
+    WorldDifficulty.HARD -> Color(0xFFD64545)
 }
 
 private fun formatSlotDate(timestampMs: Long): String {

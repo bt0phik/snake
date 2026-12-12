@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -13,8 +14,10 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import com.example.game.GameRenderState
 import com.example.model.Direction
+import com.example.model.GameStatus
 import com.example.model.GridPos
 import com.example.model.SnakeSkin
+import com.example.model.SwallowedFoodPulse
 import com.example.survival.model.ArmorMaterialTier
 import com.example.survival.model.ResourceNodeType
 import com.example.survival.model.SurvivalRenderState
@@ -31,7 +34,8 @@ fun DrawScope.drawSmoothGridSnake(
     skin: SnakeSkin,
     halfW: Float,
     halfH: Float,
-    cell: Float
+    cell: Float,
+    smoothHeadAngleDeg: Float? = null
 ) {
     val segments = state.snakeSegments
     if (segments.isEmpty()) return
@@ -40,6 +44,14 @@ fun DrawScope.drawSmoothGridSnake(
     val camX = state.cameraX
     val camY = state.cameraY
     val rainbowActive = skin.isRainbow || state.activeEffects.rainbowRemainingSec > 0f
+
+    val isCrashing = state.status == GameStatus.CRASHING
+    val isGameOver = state.status == GameStatus.GAME_OVER
+    val crashProgress = when {
+        isCrashing -> (state.crashElapsedSec / 0.85f).coerceIn(0f, 1f)
+        isGameOver -> 1f
+        else -> 0f
+    }
 
     val spinePoints = buildGridSpineScreenPoints(
         segments = segments,
@@ -53,7 +65,23 @@ fun DrawScope.drawSmoothGridSnake(
     )
     if (spinePoints.isEmpty()) return
 
-    val headScreen = spinePoints.first()
+    val headAngleDeg = smoothHeadAngleDeg ?: directionToAngleDeg(state.direction)
+    val headRad = headAngleDeg * PI.toFloat() / 180f
+
+    // Recoil on crash impact just like Google Snake bump
+    val crashRecoilPx = if (isCrashing && crashProgress < 0.45f) {
+        -cell * 0.14f * sin((crashProgress / 0.45f) * PI.toFloat())
+    } else 0f
+    val headScreen = spinePoints.first() + Offset(cos(headRad) * crashRecoilPx, sin(headRad) * crashRecoilPx)
+    val adjustedSpine = if (crashRecoilPx != 0f && spinePoints.size >= 2) {
+        buildList(spinePoints.size) {
+            add(headScreen)
+            for (i in 1 until spinePoints.size) add(spinePoints[i])
+        }
+    } else {
+        spinePoints
+    }
+
     val headWorld = run {
         val c = segments.first()
         val p = prev.firstOrNull() ?: c
@@ -69,43 +97,31 @@ fun DrawScope.drawSmoothGridSnake(
             nearestAppleWorld = Offset(apple.pos.x.toFloat(), apple.pos.y.toFloat())
         }
     }
-    val lookTargetScreen = if (nearestAppleWorld != null && nearestDist < 5.5f) {
+    val lookTargetScreen = if (crashProgress == 0f && nearestAppleWorld != null && nearestDist < 5.5f) {
         Offset(
             halfW + (nearestAppleWorld.x - camX) * cell,
             halfH + (nearestAppleWorld.y - camY) * cell
         )
     } else null
 
-    val mouthOpenAmt = if (nearestDist < 2.25f) {
+    val mouthOpenAmt = if (crashProgress == 0f && nearestDist < 2.25f) {
         (1f - ((nearestDist - 0.5f) / 1.75f)).coerceIn(0f, 1f)
     } else 0f
 
-    val headAngleDeg = when {
-        spinePoints.size >= 2 -> {
-            val neck = spinePoints[1]
-            val dx = headScreen.x - neck.x
-            val dy = headScreen.y - neck.y
-            if (hypot(dx, dy) > 1f) {
-                atan2(dy, dx) * 180f / PI.toFloat()
-            } else {
-                directionToAngleDeg(state.direction)
-            }
-        }
-        else -> directionToAngleDeg(state.direction)
-    }
-
-    val smoothPath = buildRoundedPolylinePath(spinePoints, cornerRadiusPx = cell * 0.40f)
+    val smoothPath = buildRoundedPolylinePath(adjustedSpine, cornerRadiusPx = cell * 0.44f)
     val tubeWidth = cell * 0.72f
 
     drawSmoothTubePath(
         path = smoothPath,
         headScreen = headScreen,
+        tailScreen = adjustedSpine.last(),
         tubeWidth = tubeWidth,
         cell = cell,
         skin = skin,
         rainbowActive = rainbowActive,
         elapsedTime = state.elapsedTime,
-        armorTrimColor = null
+        armorTrimColor = null,
+        swallowedPulses = state.swallowedPulses
     )
 
     drawSmoothSnakeHead(
@@ -117,8 +133,21 @@ fun DrawScope.drawSmoothGridSnake(
         rainbowActive = rainbowActive,
         elapsedTime = state.elapsedTime,
         lookTargetScreen = lookTargetScreen,
-        mouthOpenAmt = mouthOpenAmt
+        mouthOpenAmt = mouthOpenAmt,
+        isDizzy = crashProgress > 0f,
+        squashAmount = if (isCrashing && crashProgress < 0.35f) {
+            sin((crashProgress / 0.35f) * PI.toFloat()) * 0.14f
+        } else 0f
     )
+
+    if (isCrashing) {
+        drawGoogleCrashImpactStars(
+            center = headScreen + Offset(cos(headRad) * cell * 0.25f, sin(headRad) * cell * 0.25f),
+            headAngleDeg = headAngleDeg,
+            cell = cell,
+            progress = crashProgress
+        )
+    }
 }
 
 fun DrawScope.drawSmoothSurvivalSnake(
@@ -167,21 +196,24 @@ fun DrawScope.drawSmoothSurvivalSnake(
 
     val smoothPath = buildContinuousSplinePath(screenPts)
     val growthBoost = if (state.growthAnimTimer > 0f) {
-        0.08f * abs(sin(state.growthAnimTimer * 10f))
+        0.05f * abs(sin(state.growthAnimTimer * 8f))
     } else 0f
-    val tubeWidth = cell * (0.70f + growthBoost)
+    val tubeWidth = cell * (0.72f + growthBoost)
     val armorTier: ArmorMaterialTier? = state.equipmentBonuses.dominantArmorTier
     val headAngleDeg = state.headAngleRad * 180f / PI.toFloat()
+    val isHurt = state.hurtFlashAlpha > 0.10f
 
     drawSmoothTubePath(
         path = smoothPath,
         headScreen = headScreen,
+        tailScreen = screenPts.last(),
         tubeWidth = tubeWidth,
         cell = cell,
         skin = skin,
         rainbowActive = skin.isRainbow,
         elapsedTime = state.elapsedTime,
-        armorTrimColor = armorTier?.trimColor
+        armorTrimColor = armorTier?.trimColor,
+        swallowedPulses = state.swallowedPulses
     )
 
     drawSmoothSnakeHead(
@@ -193,8 +225,21 @@ fun DrawScope.drawSmoothSurvivalSnake(
         rainbowActive = skin.isRainbow,
         elapsedTime = state.elapsedTime,
         lookTargetScreen = lookTargetScreen,
-        mouthOpenAmt = mouthOpenAmt
+        mouthOpenAmt = mouthOpenAmt,
+        isDizzy = isHurt,
+        squashAmount = if (isHurt) state.hurtFlashAlpha * 0.10f else 0f
     )
+
+    if (isHurt) {
+        val headRad = headAngleDeg * PI.toFloat() / 180f
+        val impactProgress = (1f - (state.hurtFlashAlpha / 0.65f)).coerceIn(0f, 1f)
+        drawGoogleCrashImpactStars(
+            center = headScreen + Offset(cos(headRad) * cell * 0.2f, sin(headRad) * cell * 0.2f),
+            headAngleDeg = headAngleDeg,
+            cell = cell,
+            progress = impactProgress
+        )
+    }
 }
 
 fun DrawScope.drawSmoothPreviewSnake(
@@ -204,7 +249,9 @@ fun DrawScope.drawSmoothPreviewSnake(
     skin: SnakeSkin,
     elapsedTime: Float,
     lookTarget: Offset? = null,
-    mouthOpenAmt: Float = 0f
+    mouthOpenAmt: Float = 0f,
+    swallowedPulses: List<SwallowedFoodPulse> = emptyList(),
+    crashProgress: Float = 0f
 ) {
     if (points.isEmpty()) return
     val path = buildContinuousSplinePath(points)
@@ -212,12 +259,14 @@ fun DrawScope.drawSmoothPreviewSnake(
     drawSmoothTubePath(
         path = path,
         headScreen = points.first(),
+        tailScreen = points.last(),
         tubeWidth = tubeWidth,
         cell = cell,
         skin = skin,
         rainbowActive = skin.isRainbow,
         elapsedTime = elapsedTime,
-        armorTrimColor = null
+        armorTrimColor = null,
+        swallowedPulses = swallowedPulses
     )
     drawSmoothSnakeHead(
         headCenter = points.first(),
@@ -227,100 +276,183 @@ fun DrawScope.drawSmoothPreviewSnake(
         skin = skin,
         rainbowActive = skin.isRainbow,
         elapsedTime = elapsedTime,
-        lookTargetScreen = lookTarget,
-        mouthOpenAmt = mouthOpenAmt
+        lookTargetScreen = if (crashProgress > 0f) null else lookTarget,
+        mouthOpenAmt = if (crashProgress > 0f) 0f else mouthOpenAmt,
+        isDizzy = crashProgress > 0f,
+        squashAmount = if (crashProgress in 0.01f..0.4f) {
+            sin((crashProgress / 0.4f) * PI.toFloat()) * 0.14f
+        } else 0f
     )
+    if (crashProgress in 0.01f..0.99f) {
+        val headRad = headAngleDeg * PI.toFloat() / 180f
+        drawGoogleCrashImpactStars(
+            center = points.first() + Offset(cos(headRad) * cell * 0.25f, sin(headRad) * cell * 0.25f),
+            headAngleDeg = headAngleDeg,
+            cell = cell,
+            progress = crashProgress
+        )
+    }
 }
 
 private fun DrawScope.drawSmoothTubePath(
     path: Path,
     headScreen: Offset,
+    tailScreen: Offset,
     tubeWidth: Float,
     cell: Float,
     skin: SnakeSkin,
     rainbowActive: Boolean,
     elapsedTime: Float,
-    armorTrimColor: Color?
+    armorTrimColor: Color?,
+    swallowedPulses: List<SwallowedFoodPulse>
 ) {
-    val dropShadowStroke = Stroke(
-        width = tubeWidth * 1.02f,
-        cap = StrokeCap.Round,
-        join = StrokeJoin.Round
-    )
-    val rimColor = armorTrimColor ?: darkenColor(skin.bodyEndColor, 0.76f)
-    val rimStroke = Stroke(
-        width = tubeWidth * if (armorTrimColor != null) 1.12f else 1.06f,
-        cap = StrokeCap.Round,
-        join = StrokeJoin.Round
-    )
     val bodyStroke = Stroke(
         width = tubeWidth,
         cap = StrokeCap.Round,
         join = StrokeJoin.Round
     )
-    val glossStroke = Stroke(
-        width = tubeWidth * 0.24f,
-        cap = StrokeCap.Round,
-        join = StrokeJoin.Round
-    )
 
-    // 1. Soft ground drop shadow
-    translate(left = cell * 0.03f, top = cell * 0.08f) {
+    // 1. Subtle soft ground shadow beneath entire continuous tube (no bead dots)
+    translate(left = cell * 0.02f, top = cell * 0.06f) {
         drawPath(
             path = path,
-            color = Color.Black.copy(alpha = 0.15f),
-            style = dropShadowStroke
+            color = Color.Black.copy(alpha = 0.12f),
+            style = bodyStroke
         )
     }
 
-    // 2. Subtle outer rim / armor trim
-    drawPath(
-        path = path,
-        color = rimColor,
-        style = rimStroke
-    )
+    // 2. Survival Armor Trim (only when armored in Survival)
+    if (armorTrimColor != null) {
+        drawPath(
+            path = path,
+            color = armorTrimColor,
+            style = Stroke(
+                width = tubeWidth * 1.11f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+    }
 
-    // 3. Seamless gradient or rainbow body along path length
-    val measure = PathMeasure()
-    measure.setPath(path, false)
-    val totalLen = measure.length
-    if (totalLen <= 1f) {
-        val c = if (rainbowActive) Color.hsv((elapsedTime * 140f) % 360f, 0.72f, 0.96f) else skin.headColor
-        drawCircle(c, tubeWidth * 0.5f, headScreen)
-    } else if (!rainbowActive && skin.headColor == skin.bodyStartColor && skin.bodyStartColor == skin.bodyEndColor) {
-        drawPath(path = path, color = skin.bodyStartColor, style = bodyStroke)
-    } else {
-        val sliceCount = 26
-        val slicePath = Path()
-        for (idx in sliceCount - 1 downTo 0) {
-            val startFrac = idx.toFloat() / sliceCount.toFloat()
-            val endFrac = (idx + 1).toFloat() / sliceCount.toFloat()
-            // Slight overlap prevents hairline seams between slices
-            val d0 = (totalLen * (startFrac - 0.015f)).coerceAtLeast(0f)
-            val d1 = (totalLen * (endFrac + 0.015f)).coerceAtMost(totalLen)
-            slicePath.reset()
-            measure.getSegment(d0, d1, slicePath, true)
-
-            val ratio = (startFrac + endFrac) * 0.5f
-            val color = if (rainbowActive) {
-                val hue = ((elapsedTime * 145f + ratio * 300f) % 360f)
-                Color.hsv(hue, 0.72f, 0.96f)
-            } else if (ratio < 0.18f) {
-                lerpColorSmooth(skin.headColor, skin.bodyStartColor, ratio / 0.18f)
-            } else {
-                lerpColorSmooth(skin.bodyStartColor, skin.bodyEndColor, (ratio - 0.18f) / 0.82f)
-            }
-            drawPath(path = slicePath, color = color, style = bodyStroke)
+    // 3. Single uninterrupted continuous tube fill (ZERO circle-cap seams!)
+    val spanDist = hypot(tailScreen.x - headScreen.x, tailScreen.y - headScreen.y)
+    if (rainbowActive) {
+        val baseHue = (elapsedTime * 140f) % 360f
+        val rainbowStops = List(7) { i ->
+            Color.hsv((baseHue + i * 52f) % 360f, 0.72f, 0.96f)
         }
-    }
-
-    // 4. Glossy "wet" sheen highlight along the upper ridge
-    translate(left = 0f, top = -tubeWidth * 0.17f) {
+        val gradStart = headScreen
+        val gradEnd = if (spanDist > 12f) tailScreen else headScreen + Offset(cell * 4f, cell * 2f)
         drawPath(
             path = path,
-            color = Color.White.copy(alpha = 0.22f),
-            style = glossStroke
+            brush = Brush.linearGradient(
+                colors = rainbowStops,
+                start = gradStart,
+                end = gradEnd
+            ),
+            style = bodyStroke
         )
+    } else if (skin.bandColors.size >= 2 && spanDist > 8f) {
+        val bandStops = buildList {
+            repeat(6) { idx ->
+                add(skin.bandColors[idx % skin.bandColors.size])
+            }
+        }
+        drawPath(
+            path = path,
+            brush = Brush.linearGradient(
+                colors = bandStops,
+                start = headScreen,
+                end = tailScreen
+            ),
+            style = bodyStroke
+        )
+    } else if (skin.headColor == skin.bodyStartColor && skin.bodyStartColor == skin.bodyEndColor) {
+        drawPath(
+            path = path,
+            color = skin.headColor,
+            style = bodyStroke
+        )
+    } else if (spanDist > 10f) {
+        drawPath(
+            path = path,
+            brush = Brush.linearGradient(
+                colors = listOf(skin.headColor, skin.bodyStartColor, skin.bodyEndColor),
+                start = headScreen,
+                end = tailScreen
+            ),
+            style = bodyStroke
+        )
+    } else {
+        drawPath(
+            path = path,
+            color = skin.bodyStartColor,
+            style = bodyStroke
+        )
+    }
+
+    // Smooth pointed tail tip blend without abrupt blunt cut
+    val tipCol = when {
+        rainbowActive -> Color.hsv(((elapsedTime * 140f + 280f) % 360f), 0.72f, 0.96f)
+        skin.bandColors.isNotEmpty() -> skin.bandColors.last()
+        else -> skin.bodyEndColor
+    }
+    drawCircle(
+        color = tipCol,
+        radius = tubeWidth * 0.24f,
+        center = tailScreen
+    )
+
+    // 4. Swallowed food bulges gliding smoothly from head to tail along path spine
+    if (swallowedPulses.isNotEmpty()) {
+        val measure = PathMeasure()
+        measure.setPath(path, false)
+        val totalLen = measure.length
+        if (totalLen > 4f) {
+            for (pulse in swallowedPulses) {
+                val rawT = (elapsedTime - pulse.eatenAtTime) / pulse.durationSec
+                if (rawT !in 0f..1f) continue
+                val progress = 0.05f + rawT * 0.90f
+                val dist = totalLen * progress
+                val pos = measure.getPosition(dist)
+                val tan = measure.getTangent(dist)
+                val cx = pos.x
+                val cy = pos.y
+                val angleDeg = atan2(tan.y, tan.x) * 180f / PI.toFloat()
+                val bell = sin(rawT * PI.toFloat()).coerceIn(0.35f, 1f)
+
+                val bulgeColor = if (rainbowActive) {
+                    Color.hsv((elapsedTime * 140f + progress * 300f) % 360f, 0.72f, 0.96f)
+                } else {
+                    lerpColorSmooth(skin.headColor, skin.bodyEndColor, progress)
+                }
+
+                val bulgeW = tubeWidth * (1.28f + 0.14f * bell)
+                val bulgeH = tubeWidth * (1.20f + 0.22f * bell)
+
+                rotate(degrees = angleDeg, pivot = Offset(cx, cy)) {
+                    if (armorTrimColor != null) {
+                        drawOval(
+                            color = armorTrimColor,
+                            topLeft = Offset(cx - bulgeW * 0.54f, cy - bulgeH * 0.54f),
+                            size = Size(bulgeW * 1.08f, bulgeH * 1.08f)
+                        )
+                    }
+                    // Smooth body-colored bulge swelling seamlessly along the snake
+                    drawOval(
+                        color = bulgeColor,
+                        topLeft = Offset(cx - bulgeW * 0.5f, cy - bulgeH * 0.5f),
+                        size = Size(bulgeW, bulgeH)
+                    )
+                    // Subtle soft tint / sheen of the digested meal inside
+                    drawOval(
+                        color = lerpColorSmooth(bulgeColor, Color.White, 0.18f).copy(alpha = 0.35f * bell),
+                        topLeft = Offset(cx - bulgeW * 0.28f, cy - bulgeH * 0.30f),
+                        size = Size(bulgeW * 0.56f, bulgeH * 0.44f)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -333,19 +465,20 @@ private fun DrawScope.drawSmoothSnakeHead(
     rainbowActive: Boolean,
     elapsedTime: Float,
     lookTargetScreen: Offset?,
-    mouthOpenAmt: Float
+    mouthOpenAmt: Float,
+    isDizzy: Boolean,
+    squashAmount: Float
 ) {
     val headColor = if (rainbowActive) {
-        Color.hsv((elapsedTime * 145f) % 360f, 0.72f, 0.96f)
+        Color.hsv((elapsedTime * 140f) % 360f, 0.72f, 0.96f)
     } else {
         skin.headColor
     }
-    val rimColor = darkenColor(headColor, 0.76f)
-    val nostrilColor = darkenColor(headColor, 0.50f)
-    val headR = tubeWidth * 0.56f
+    val nostrilColor = darkenColor(headColor, 0.45f)
+    val mouthDarkColor = darkenColor(headColor, 0.32f)
+    val headR = tubeWidth * 0.50f
 
-    // Precompute pupil offset toward target in local rotated frame
-    val pupilMaxShift = cell * 0.042f
+    val pupilMaxShift = cell * 0.044f
     val localLookOffset = if (lookTargetScreen != null) {
         val dx = lookTargetScreen.x - headCenter.x
         val dy = lookTargetScreen.y - headCenter.y
@@ -358,103 +491,152 @@ private fun DrawScope.drawSmoothSnakeHead(
             Offset(pupilMaxShift * 0.7f, 0f)
         }
     } else {
-        Offset(pupilMaxShift * 0.75f, 0f)
+        Offset(pupilMaxShift * 0.72f, 0f)
     }
 
     rotate(degrees = angleDeg, pivot = headCenter) {
-        // 1. Flickering red forked tongue (hidden when mouth opens wide)
+        // 1. Flickering red forked tongue (hidden when eating or crashed)
         val tongueCycle = elapsedTime % 2.9f
-        val tongueOut = if (mouthOpenAmt < 0.25f && tongueCycle < 0.45f) {
+        val tongueOut = if (!isDizzy && mouthOpenAmt < 0.22f && tongueCycle < 0.45f) {
             sin((tongueCycle / 0.45f) * PI.toFloat())
         } else 0f
 
         if (tongueOut > 0.05f) {
-            val baseStart = Offset(headCenter.x + headR * 0.78f, headCenter.y)
-            val forkMid = Offset(headCenter.x + headR * 0.85f + cell * 0.24f * tongueOut, headCenter.y)
+            val baseStart = Offset(headCenter.x + headR * 0.85f, headCenter.y)
+            val forkMid = Offset(headCenter.x + headR * 0.92f + cell * 0.24f * tongueOut, headCenter.y)
             val tipSpread = cell * 0.08f * tongueOut
             val tipLen = cell * 0.11f * tongueOut
-            val tongueStroke = Stroke(width = cell * 0.055f, cap = StrokeCap.Round)
             val tongueColor = Color(0xFFEA4858)
-            drawLine(tongueColor, baseStart, forkMid, strokeWidth = tongueStroke.width, cap = StrokeCap.Round)
+            drawLine(tongueColor, baseStart, forkMid, strokeWidth = cell * 0.052f, cap = StrokeCap.Round)
             drawLine(
                 tongueColor,
                 forkMid,
                 Offset(forkMid.x + tipLen, forkMid.y - tipSpread),
-                strokeWidth = cell * 0.042f,
+                strokeWidth = cell * 0.040f,
                 cap = StrokeCap.Round
             )
             drawLine(
                 tongueColor,
                 forkMid,
                 Offset(forkMid.x + tipLen, forkMid.y + tipSpread),
-                strokeWidth = cell * 0.042f,
+                strokeWidth = cell * 0.040f,
                 cap = StrokeCap.Round
             )
         }
 
-        // 2. Rounded head base + slight snout elongation
-        val snoutCenter = Offset(headCenter.x + headR * 0.18f, headCenter.y)
-        drawCircle(rimColor, headR * 1.04f, snoutCenter)
-        drawCircle(headColor, headR, snoutCenter)
-
-        // Subtle head highlight
-        drawCircle(
-            color = Color.White.copy(alpha = 0.20f),
-            radius = headR * 0.42f,
-            center = Offset(snoutCenter.x - headR * 0.10f, snoutCenter.y - headR * 0.24f)
+        // 2. Seamless snout cap matching tube width (with slight squash on crash impact)
+        val snoutW = headR * 2f * (1f - squashAmount * 0.5f)
+        val snoutH = headR * 2f * (1f + squashAmount)
+        val snoutCenter = Offset(headCenter.x + headR * 0.22f, headCenter.y)
+        drawOval(
+            color = headColor,
+            topLeft = Offset(snoutCenter.x - snoutW * 0.5f, snoutCenter.y - snoutH * 0.5f),
+            size = Size(snoutW, snoutH)
         )
 
-        // 3. Cute animated open mouth when approaching apple
+        // 3. Open wide mouth when approaching apple (matches Google Snake gulp)
         if (mouthOpenAmt > 0.05f) {
-            val mouthX = snoutCenter.x + headR * 0.42f
-            val mouthH = headR * 0.98f * mouthOpenAmt
-            val mouthW = headR * 0.72f * mouthOpenAmt
+            val mouthX = snoutCenter.x + headR * 0.46f
+            val mouthH = headR * 1.15f * mouthOpenAmt
+            val mouthW = headR * 0.78f * mouthOpenAmt
             drawOval(
-                color = Color(0xFF14224D),
-                topLeft = Offset(mouthX - mouthW * 0.35f, headCenter.y - mouthH * 0.5f),
+                color = mouthDarkColor,
+                topLeft = Offset(mouthX - mouthW * 0.42f, headCenter.y - mouthH * 0.5f),
                 size = Size(mouthW, mouthH)
             )
             drawOval(
                 color = Color(0xFFE86A82),
-                topLeft = Offset(mouthX - mouthW * 0.22f, headCenter.y - mouthH * 0.22f),
-                size = Size(mouthW * 0.52f, mouthH * 0.44f)
+                topLeft = Offset(mouthX - mouthW * 0.24f, headCenter.y - mouthH * 0.24f),
+                size = Size(mouthW * 0.52f, mouthH * 0.48f)
             )
         } else {
-            // 4. Tiny snout nostrils when mouth is closed
-            val nostrilX = snoutCenter.x + headR * 0.56f
-            val nostrilSpread = headR * 0.25f
-            drawCircle(nostrilColor, cell * 0.028f, Offset(nostrilX, headCenter.y - nostrilSpread))
-            drawCircle(nostrilColor, cell * 0.028f, Offset(nostrilX, headCenter.y + nostrilSpread))
+            // 4. Tiny snout nostrils
+            val nostrilX = snoutCenter.x + headR * 0.58f
+            val nostrilSpread = headR * 0.24f
+            drawCircle(nostrilColor, cell * 0.026f, Offset(nostrilX, headCenter.y - nostrilSpread))
+            drawCircle(nostrilColor, cell * 0.026f, Offset(nostrilX, headCenter.y + nostrilSpread))
         }
 
-        // 5. Bulging Google-style eyes
-        val eyeForward = -headR * 0.02f
-        val eyeSpread = headR * 0.56f
-        val socketR = cell * 0.205f
-        val whiteR = cell * 0.155f
-        val pupilR = cell * 0.082f
-        val glintR = cell * 0.028f
+        // 5. Google Snake eye sockets (clean flat head-colored bumps + white sclera + pupils / dizzy X)
+        val eyeForward = headR * 0.02f
+        val eyeSpread = headR * 0.60f
+        val socketR = cell * 0.195f
+        val whiteR = cell * 0.145f
+        val pupilR = cell * 0.078f
 
         val eye1 = Offset(headCenter.x + eyeForward, headCenter.y - eyeSpread)
         val eye2 = Offset(headCenter.x + eyeForward, headCenter.y + eyeSpread)
 
-        // Outer head-colored eye bumps
-        drawCircle(rimColor, socketR * 1.05f, eye1)
-        drawCircle(rimColor, socketR * 1.05f, eye2)
         drawCircle(headColor, socketR, eye1)
         drawCircle(headColor, socketR, eye2)
-
-        // White eyeballs
         drawCircle(Color.White, whiteR, eye1)
         drawCircle(Color.White, whiteR, eye2)
 
-        // Expressive tracking pupils + catchlights
-        val p1 = eye1 + localLookOffset
-        val p2 = eye2 + localLookOffset
-        drawCircle(skin.eyeColor, pupilR, p1)
-        drawCircle(skin.eyeColor, pupilR, p2)
-        drawCircle(Color.White, glintR, p1 - Offset(pupilR * 0.35f, pupilR * 0.35f))
-        drawCircle(Color.White, glintR, p2 - Offset(pupilR * 0.35f, pupilR * 0.35f))
+        if (isDizzy) {
+            // Stunned crossed X-eyes like Google Snake crash
+            val r = pupilR * 0.85f
+            val strokeW = cell * 0.038f
+            val dizzyCol = skin.eyeColor
+            for (eye in arrayOf(eye1, eye2)) {
+                drawLine(dizzyCol, Offset(eye.x - r, eye.y - r), Offset(eye.x + r, eye.y + r), strokeW, StrokeCap.Round)
+                drawLine(dizzyCol, Offset(eye.x - r, eye.y + r), Offset(eye.x + r, eye.y - r), strokeW, StrokeCap.Round)
+            }
+        } else {
+            val p1 = eye1 + localLookOffset
+            val p2 = eye2 + localLookOffset
+            drawCircle(skin.eyeColor, pupilR, p1)
+            drawCircle(skin.eyeColor, pupilR, p2)
+        }
+    }
+}
+
+private fun DrawScope.drawGoogleCrashImpactStars(
+    center: Offset,
+    headAngleDeg: Float,
+    cell: Float,
+    progress: Float
+) {
+    val alpha = (1f - progress * 0.85f).coerceIn(0f, 1f)
+    if (alpha <= 0.02f) return
+    val easeOut = 1f - (1f - progress) * (1f - progress)
+    val starOffsetsDeg = floatArrayOf(-58f, -18f, 20f, 56f, 110f)
+    val distScales = floatArrayOf(0.95f, 1.15f, 1.05f, 0.90f, 0.78f)
+    val sizes = floatArrayOf(0.22f, 0.27f, 0.20f, 0.24f, 0.18f)
+
+    for (i in starOffsetsDeg.indices) {
+        val rad = (headAngleDeg + starOffsetsDeg[i]) * PI.toFloat() / 180f
+        val dist = cell * (0.28f + easeOut * 0.85f * distScales[i])
+        val pos = center + Offset(cos(rad) * dist, sin(rad) * dist)
+        val starR = cell * sizes[i] * (0.65f + 0.55f * sin(progress * PI.toFloat()))
+        drawFourPointStar(
+            center = pos,
+            radius = starR,
+            rotationDeg = progress * 90f + i * 25f,
+            color = Color.White.copy(alpha = alpha)
+        )
+    }
+}
+
+private fun DrawScope.drawFourPointStar(
+    center: Offset,
+    radius: Float,
+    rotationDeg: Float,
+    color: Color
+) {
+    val innerR = radius * 0.32f
+    val starPath = Path().apply {
+        moveTo(center.x, center.y - radius)
+        lineTo(center.x + innerR, center.y - innerR)
+        lineTo(center.x + radius, center.y)
+        lineTo(center.x + innerR, center.y + innerR)
+        lineTo(center.x, center.y + radius)
+        lineTo(center.x - innerR, center.y + innerR)
+        lineTo(center.x - radius, center.y)
+        lineTo(center.x - innerR, center.y - innerR)
+        close()
+    }
+    rotate(degrees = rotationDeg, pivot = center) {
+        drawPath(path = starPath, color = color)
     }
 }
 
@@ -471,41 +653,47 @@ private fun buildGridSpineScreenPoints(
     val n = segments.size
     if (n == 0) return emptyList()
 
-    val interpWorld = ArrayList<Offset>(n)
-    for (i in 0 until n) {
-        val cur = segments[i]
-        val prv = prev.getOrElse(i) { cur }
-        val wx = prv.x + (cur.x - prv.x) * moveProgress
-        val wy = prv.y + (cur.y - prv.y) * moveProgress
-        interpWorld.add(Offset(wx, wy))
+    val worldPts = ArrayList<Offset>(n + 1)
+
+    // 1. Interpolated head position (strictly along segment[1] -> segment[0])
+    val curHead = segments[0]
+    val prevHead = prev.firstOrNull() ?: curHead
+    worldPts.add(
+        Offset(
+            prevHead.x + (curHead.x - prevHead.x) * moveProgress,
+            prevHead.y + (curHead.y - prevHead.y) * moveProgress
+        )
+    )
+
+    // 2. Stationary interior grid vertices so turns NEVER jitter or pop
+    for (i in 1 until n - 1) {
+        val seg = segments[i]
+        worldPts.add(Offset(seg.x.toFloat(), seg.y.toFloat()))
     }
 
-    val expandedWorld = ArrayList<Offset>(n * 2)
-    expandedWorld.add(interpWorld[0])
-    for (i in 1 until n) {
-        val prevPt = interpWorld[i - 1]
-        val curPt = interpWorld[i]
-        val corner = segments[i]
-        val dx = abs(prevPt.x - curPt.x)
-        val dy = abs(prevPt.y - curPt.y)
-        // When moving around a 90-degree turn, keep the true corner cell vertex so body bends around the corner instead of cutting diagonally
-        if (dx > 0.02f && dy > 0.02f && dx < 1.5f && dy < 1.5f) {
-            val cornerOffset = Offset(corner.x.toFloat(), corner.y.toFloat())
-            if (hypot(cornerOffset.x - prevPt.x, cornerOffset.y - prevPt.y) > 0.02f &&
-                hypot(cornerOffset.x - curPt.x, cornerOffset.y - curPt.y) > 0.02f
-            ) {
-                expandedWorld.add(cornerOffset)
-            }
+    // 3. Interpolated tail end (preserve corner vertex if tail is rounding a 90-degree turn)
+    if (n >= 2) {
+        val curTail = segments.last()
+        val prevTail = prev.lastOrNull() ?: curTail
+        val tailWorld = Offset(
+            prevTail.x + (curTail.x - prevTail.x) * moveProgress,
+            prevTail.y + (curTail.y - prevTail.y) * moveProgress
+        )
+        val anchorBeforeTail = segments[n - 2]
+        if (abs(tailWorld.x - anchorBeforeTail.x) > 0.005f &&
+            abs(tailWorld.y - anchorBeforeTail.y) > 0.005f
+        ) {
+            worldPts.add(Offset(curTail.x.toFloat(), curTail.y.toFloat()))
         }
-        expandedWorld.add(curPt)
+        worldPts.add(tailWorld)
     }
 
-    val screenPts = ArrayList<Offset>(expandedWorld.size)
-    for (w in expandedWorld) {
+    val screenPts = ArrayList<Offset>(worldPts.size)
+    for (w in worldPts) {
         val sx = halfW + (w.x - camX) * cell
         val sy = halfH + (w.y - camY) * cell
         val pt = Offset(sx, sy)
-        if (screenPts.isEmpty() || hypot(pt.x - screenPts.last().x, pt.y - screenPts.last().y) > 0.75f) {
+        if (screenPts.isEmpty() || hypot(pt.x - screenPts.last().x, pt.y - screenPts.last().y) > 0.05f) {
             screenPts.add(pt)
         }
     }
@@ -528,7 +716,7 @@ private fun buildRoundedPolylinePath(points: List<Offset>, cornerRadiusPx: Float
         val c = points[i + 1]
         val lenAB = hypot(b.x - a.x, b.y - a.y)
         val lenBC = hypot(c.x - b.x, c.y - b.y)
-        if (lenAB < 0.5f || lenBC < 0.5f) {
+        if (lenAB < 0.25f || lenBC < 0.25f) {
             path.lineTo(b.x, b.y)
             continue
         }
@@ -541,7 +729,7 @@ private fun buildRoundedPolylinePath(points: List<Offset>, cornerRadiusPx: Float
         if (dot > 0.992f) {
             path.lineTo(b.x, b.y)
         } else {
-            val d = min(cornerRadiusPx, min(lenAB, lenBC) * 0.48f)
+            val d = min(cornerRadiusPx, min(lenAB, lenBC) * 0.49f)
             val inX = b.x - ux * d
             val inY = b.y - uy * d
             val outX = b.x + vx * d

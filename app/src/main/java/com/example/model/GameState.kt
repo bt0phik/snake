@@ -1,5 +1,7 @@
 package com.example.model
 
+import androidx.compose.ui.graphics.Color
+
 enum class ScreenRoute {
     MAIN_MENU,
     GAME,
@@ -14,6 +16,7 @@ enum class GameStatus {
     IDLE,
     PLAYING,
     PAUSED,
+    CRASHING,
     GAME_OVER
 }
 
@@ -27,6 +30,12 @@ data class ActiveEffects(
     val speedEffect: SpeedEffectType = SpeedEffectType.NONE,
     val speedRemainingSec: Float = 0f,
     val rainbowRemainingSec: Float = 0f
+)
+
+data class SwallowedFoodPulse(
+    val eatenAtTime: Float,
+    val durationSec: Float,
+    val foodColor: Color
 )
 
 data class WorldBannerEvent(
@@ -51,7 +60,11 @@ data class AudioSettings(
     val sfxEnabled: Boolean = true,
     val musicVolume: Float = 0.55f,
     val sfxVolume: Float = 0.75f,
-    val showTouchDpad: Boolean = true
+    val showTouchDpad: Boolean = true,
+    val controlMode: String = "swipe",
+    val graphicsQuality: String = "high",
+    val language: String = "ru",
+    val showHudHints: Boolean = true
 )
 
 data class PlayerProgress(
@@ -64,7 +77,8 @@ data class PlayerProgress(
     val unlockedBiomes: Set<String> = setOf(BiomeType.GREEN_PLAINS.id),
     val appleCollectionCounts: Map<String, Int> = emptyMap(),
     val discoveredSecrets: Set<String> = emptySet(),
-    val completedQuests: Set<String> = emptySet()
+    val completedQuests: Set<String> = emptySet(),
+    val unlockedSpecialSkins: Set<String> = emptySet()
 ) {
     fun isSkinUnlocked(skin: SnakeSkin): Boolean = when (skin) {
         SnakeSkin.CLASSIC_BLUE,
@@ -91,5 +105,12 @@ data class PlayerProgress(
         SnakeSkin.CORAL_WAVE -> BiomeType.CORAL_REEF.id in unlockedBiomes
         SnakeSkin.GOLDEN_NECTAR -> BiomeType.HONEY_HIVE.id in unlockedBiomes
         SnakeSkin.PRISM -> (appleCollectionCounts[AppleType.RAINBOW.id] ?: 0) >= 1 || bestLength >= 25
+        SnakeSkin.GOLEM_FORGE,
+        SnakeSkin.SHROOM_MYCELIUM,
+        SnakeSkin.CRYSTAL_WYRM,
+        SnakeSkin.RUNIC_SENTINEL,
+        SnakeSkin.INFERNO_WYVERN,
+        SnakeSkin.ARCHITECT_GOLD,
+        SnakeSkin.PUZZLE_MASTER -> skin.id in unlockedSpecialSkins
     }
 }

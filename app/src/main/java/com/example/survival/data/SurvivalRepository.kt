@@ -18,6 +18,8 @@ import com.example.survival.model.SkillBranch
 import com.example.survival.model.SnakePoint
 import com.example.survival.model.SurvivalItemType
 import com.example.survival.model.WorldCreature
+import com.example.survival.model.WorldDifficulty
+import com.example.survival.model.WorldDropItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -54,7 +56,11 @@ data class SurvivalSaveData(
     val equipment: Map<EquipmentSlot, SurvivalItemType?> = emptyMap(),
     val craftHoldingSlot: InventorySlot? = null,
     val mpName: String = "Игрок",
-    val mpColorArgb: Int = 0xFF47B581.toInt()
+    val mpColorArgb: Int = 0xFF47B581.toInt(),
+    val characterName: String = "Путник",
+    val difficulty: WorldDifficulty = WorldDifficulty.NORMAL,
+    val worldDrops: List<WorldDropItem> = emptyList(),
+    val chestInventories: Map<String, List<InventorySlot>> = emptyMap()
 )
 
 data class SurvivalSlotSummary(
@@ -62,7 +68,9 @@ data class SurvivalSlotSummary(
     val slotName: String,
     val seed: Long,
     val level: Int,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    val characterName: String = "Путник",
+    val difficulty: WorldDifficulty = WorldDifficulty.NORMAL
 )
 
 class SurvivalRepository(private val dao: SurvivalDao) {
@@ -72,17 +80,18 @@ class SurvivalRepository(private val dao: SurvivalDao) {
     }
 
     private fun SurvivalSlotEntity.toSummary(): SurvivalSlotSummary {
-        val resolvedSeed = if (seed != 0L) {
-            seed
-        } else {
-            runCatching { JSONObject(stateJson).optLong("seed", 0L) }.getOrDefault(0L)
-        }
+        val parsed = runCatching { JSONObject(stateJson) }.getOrNull()
+        val resolvedSeed = if (seed != 0L) seed else parsed?.optLong("seed", 0L) ?: 0L
+        val charName = parsed?.optString("charName", "Путник")?.ifBlank { "Путник" } ?: "Путник"
+        val diff = WorldDifficulty.fromId(parsed?.optString("diff", "normal") ?: "normal")
         return SurvivalSlotSummary(
             slotId = slotId,
             slotName = slotName.ifBlank { "Мир #$slotId" },
             seed = resolvedSeed,
             level = level.coerceAtLeast(1),
-            updatedAtMs = updatedAtMs
+            updatedAtMs = updatedAtMs,
+            characterName = charName,
+            difficulty = diff
         )
     }
 
@@ -171,6 +180,39 @@ class SurvivalRepository(private val dao: SurvivalDao) {
         }
     }
 
+    /**
+     * Updates world name, character name, and difficulty metadata on an existing save slot
+     * WITHOUT touching or resetting the saved world map, inventory, structures, or progress!
+     */
+    suspend fun updateSlotMetadata(
+        slotId: Int,
+        newSlotName: String,
+        newCharacterName: String,
+        newDifficulty: WorldDifficulty
+    ) {
+        val existing = dao.getSlotById(slotId) ?: return
+        val cleanSlotName = newSlotName.trim().take(24).ifEmpty { existing.slotName }
+        val cleanCharName = newCharacterName.trim().take(20).ifEmpty { "Путник" }
+        val updatedJson = if (existing.stateJson.isNotBlank()) {
+            runCatching {
+                val obj = JSONObject(existing.stateJson)
+                obj.put("charName", cleanCharName)
+                obj.put("mpName", cleanCharName)
+                obj.put("diff", newDifficulty.id)
+                obj.toString()
+            }.getOrDefault(existing.stateJson)
+        } else {
+            existing.stateJson
+        }
+        dao.upsertSlot(
+            existing.copy(
+                slotName = cleanSlotName,
+                updatedAtMs = System.currentTimeMillis(),
+                stateJson = updatedJson
+            )
+        )
+    }
+
     suspend fun deleteSlot(slotId: Int) {
         dao.deleteSlotById(slotId)
     }
@@ -184,7 +226,7 @@ class SurvivalRepository(private val dao: SurvivalDao) {
         dao.clearSurvival()
     }
 
-    private fun encodeJson(data: SurvivalSaveData): String {
+    internal fun encodeJson(data: SurvivalSaveData): String {
         val root = JSONObject()
         root.put("seed", data.seed)
         root.put("dir", data.direction.name)
@@ -268,6 +310,7 @@ class SurvivalRepository(private val dao: SurvivalDao) {
                 put("defeated", JSONArray(d.defeatedEnemyIds.toList()))
                 put("secrets", JSONArray(d.openedSecrets.toList()))
                 put("boss", d.bossDefeated)
+                put("puzSolved", d.puzzleSolved)
             })
         }
         root.put("dungeons", dunArr)
@@ -288,6 +331,28 @@ class SurvivalRepository(private val dao: SurvivalDao) {
         }
         root.put("mpName", data.mpName)
         root.put("mpCol", data.mpColorArgb)
+        root.put("charName", data.characterName)
+        root.put("diff", data.difficulty.id)
+
+        val dropArr = JSONArray()
+        data.worldDrops.forEach { d ->
+            dropArr.put(JSONObject().apply {
+                put("id", d.id)
+                put("x", d.x.toDouble())
+                put("y", d.y.toDouble())
+                put("ug", d.isUnderground)
+                d.dungeonId?.let { put("dId", it) }
+                put("item", d.item.id)
+                put("c", d.count)
+            })
+        }
+        root.put("drops", dropArr)
+
+        val chestInvObj = JSONObject()
+        data.chestInventories.forEach { (nodeId, slots) ->
+            chestInvObj.put(nodeId, encodeSlots(slots))
+        }
+        root.put("chestInvs", chestInvObj)
 
         return root.toString()
     }
@@ -322,7 +387,7 @@ class SurvivalRepository(private val dao: SurvivalDao) {
         return arr
     }
 
-    private fun decodeJson(raw: String): SurvivalSaveData {
+    internal fun decodeJson(raw: String): SurvivalSaveData {
         val root = JSONObject(raw)
         val seed = root.getLong("seed")
         val dir = runCatching { Direction.valueOf(root.getString("dir")) }.getOrDefault(Direction.RIGHT)
@@ -461,7 +526,8 @@ class SurvivalRepository(private val dao: SurvivalDao) {
                         openedNodeIds = opened,
                         defeatedEnemyIds = defeated,
                         openedSecrets = secrets,
-                        bossDefeated = o.optBoolean("boss", false)
+                        bossDefeated = o.optBoolean("boss", false),
+                        puzzleSolved = o.optBoolean("puzSolved", false)
                     )
                 )
             }
@@ -488,6 +554,42 @@ class SurvivalRepository(private val dao: SurvivalDao) {
 
         val mpName = root.optString("mpName", "Игрок").ifBlank { "Игрок" }
         val mpCol = root.optInt("mpCol", 0xFF47B581.toInt())
+        val charName = root.optString("charName", mpName).ifBlank { "Путник" }
+        val diff = WorldDifficulty.fromId(root.optString("diff", "normal"))
+
+        val worldDrops = mutableListOf<WorldDropItem>()
+        val dArr = root.optJSONArray("drops")
+        if (dArr != null) {
+            for (i in 0 until dArr.length()) {
+                val o = dArr.optJSONObject(i) ?: continue
+                val it = SurvivalItemType.fromId(o.optString("item", "")) ?: continue
+                val c = o.optInt("c", 1).coerceAtLeast(1)
+                worldDrops.add(
+                    WorldDropItem(
+                        id = o.optString("id", "drop_$i"),
+                        x = o.optDouble("x", 0.0).toFloat(),
+                        y = o.optDouble("y", 0.0).toFloat(),
+                        isUnderground = o.optBoolean("ug", false),
+                        dungeonId = o.optString("dId", "").ifEmpty { null },
+                        item = it,
+                        count = c
+                    )
+                )
+            }
+        }
+
+        val chestInvs = mutableMapOf<String, List<InventorySlot>>()
+        val ciObj = root.optJSONObject("chestInvs")
+        if (ciObj != null) {
+            val keys = ciObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val sl = decodeSlots(ciObj.optJSONArray(k))
+                if (sl.any { !it.isEmpty }) {
+                    chestInvs[k] = sl
+                }
+            }
+        }
 
         return SurvivalSaveData(
             seed = seed,
@@ -520,7 +622,11 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             equipment = eqMap,
             craftHoldingSlot = craftHold,
             mpName = mpName,
-            mpColorArgb = mpCol
+            mpColorArgb = mpCol,
+            characterName = charName,
+            difficulty = diff,
+            worldDrops = worldDrops,
+            chestInventories = chestInvs
         )
     }
 

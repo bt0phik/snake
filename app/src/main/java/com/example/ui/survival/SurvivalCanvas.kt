@@ -30,7 +30,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import com.example.model.FloatingParticle
 import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
+import com.example.ui.components.drawSegmentedCrashShockwave
 import com.example.ui.components.drawSmoothSurvivalSnake
+import com.example.survival.engine.SurfaceStructureInfo
 import com.example.survival.engine.SurvivalInventoryHelper
 import com.example.survival.model.ArmorMaterialTier
 import com.example.survival.model.CreatureKind
@@ -67,10 +69,13 @@ fun SurvivalCanvas(
     getSurfaceTileArgb: (Int, Int) -> Int,
     onTouchMoveInput: (dirX: Float, dirY: Float, allowReverse: Boolean, isTouching: Boolean, touchWorldX: Float?, touchWorldY: Float?) -> Unit,
     modifier: Modifier = Modifier,
-    skinStyle: SnakeRenderStyle = SnakeRenderStyle.SEGMENTED
+    skinStyle: SnakeRenderStyle = SnakeRenderStyle.SEGMENTED,
+    getSurfaceStructureInfoAt: (Int, Int) -> SurfaceStructureInfo? = { _, _ -> null },
+    controlMode: String = "swipe"
 ) {
     val latestState by rememberUpdatedState(renderState)
     val latestOnTouch by rememberUpdatedState(onTouchMoveInput)
+    val latestControlMode by rememberUpdatedState(controlMode)
 
     val labelPaint = remember {
         AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
@@ -90,43 +95,92 @@ fun SurvivalCanvas(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    var dragOrigin = down.position
                     var lastScreenPos = down.position
                     var lastAngle: Float? = null
+                    var lastDirVec: Offset? = null
+                    val minSwipePx = 12f
+                    val reanchorMaxPx = 105f
 
-                    fun dispatchFor(pos: Offset, isInitial: Boolean) {
+                    fun dispatchSwipe(pos: Offset, isInitial: Boolean) {
                         val st = latestState
                         val cell = min(size.width.toFloat(), size.height.toFloat()) / 13.0f
                         if (cell <= 1f) return
-                        val halfW = size.width * 0.5f
-                        val halfH = size.height * 0.5f
-                        val wx = st.cameraX + (pos.x - halfW) / cell
-                        val wy = st.cameraY + (pos.y - halfH) / cell
                         val head = st.snakePoints.firstOrNull() ?: SnakePoint(0f, 0f)
-                        val dx = wx - head.x
-                        val dy = wy - head.y
-                        val dist = hypot(dx, dy)
 
-                        // Deadzone directly on snake head prevents jitter/unwanted flipping
-                        if (dist < 0.72f) {
-                            latestOnTouch(0f, 0f, false, false, null, null)
+                        if (latestControlMode == "dpad") {
+                            // Tap/drag relative to screen center in dpad mode as backup
+                            val wx = st.cameraX + (pos.x - size.width * 0.5f) / cell
+                            val wy = st.cameraY + (pos.y - size.height * 0.5f) / cell
+                            val dx = wx - head.x
+                            val dy = wy - head.y
+                            val dist = hypot(dx, dy)
+                            if (dist > 0.35f) {
+                                latestOnTouch(dx / dist, dy / dist, true, true, wx, wy)
+                            }
                             return
                         }
 
+                        // True swipe-anywhere virtual thumbstick anchored at finger down:
+                        val sdx = pos.x - dragOrigin.x
+                        val sdy = pos.y - dragOrigin.y
+                        val sDist = hypot(sdx, sdy)
+
+                        if (sDist < minSwipePx) {
+                            // On initial single tap away from head, steer toward tapped world direction once
+                            if (isInitial) {
+                                val wx = st.cameraX + (pos.x - size.width * 0.5f) / cell
+                                val wy = st.cameraY + (pos.y - size.height * 0.5f) / cell
+                                val hdx = wx - head.x
+                                val hdy = wy - head.y
+                                val hDist = hypot(hdx, hdy)
+                                if (hDist > 0.85f) {
+                                    val ux = hdx / hDist
+                                    val uy = hdy / hDist
+                                    lastDirVec = Offset(ux, uy)
+                                    lastAngle = atan2(uy, ux)
+                                    latestOnTouch(ux, uy, false, true, wx, wy)
+                                }
+                            }
+                            return
+                        }
+
+                        val ux = sdx / sDist
+                        val uy = sdy / sDist
+                        val angle = atan2(uy, ux)
+
+                        // Sharp reversal / continuous turn: pull dragOrigin behind finger so instant U-turns never lag
+                        val moveX = pos.x - lastScreenPos.x
+                        val moveY = pos.y - lastScreenPos.y
+                        val moveLen = hypot(moveX, moveY)
+                        if (moveLen > 8f && lastDirVec != null) {
+                            val dot = (moveX / moveLen) * lastDirVec!!.x + (moveY / moveLen) * lastDirVec!!.y
+                            if (dot < -0.45f) {
+                                // Finger sharply reversed direction -> re-anchor immediately near finger!
+                                dragOrigin = Offset(pos.x - moveX * 0.85f, pos.y - moveY * 0.85f)
+                            }
+                        }
+                        if (sDist > reanchorMaxPx) {
+                            dragOrigin = Offset(pos.x - ux * reanchorMaxPx, pos.y - uy * reanchorMaxPx)
+                        }
+
                         val movedPx = hypot(pos.x - lastScreenPos.x, pos.y - lastScreenPos.y)
-                        val angle = atan2(dy, dx)
                         val prevA = lastAngle
-                        if (!isInitial && prevA != null && movedPx < 5f) {
+                        if (!isInitial && prevA != null && movedPx < 4f) {
                             var diff = abs(angle - prevA)
                             if (diff > PI.toFloat()) diff = (2f * PI.toFloat()) - diff
-                            if (diff < 0.05f) return
+                            if (diff < 0.04f) return
                         }
+
                         lastAngle = angle
+                        lastDirVec = Offset(ux, uy)
                         lastScreenPos = pos
-                        val allowRev = dist in 0.72f..2.35f
-                        latestOnTouch(dx / dist, dy / dist, allowRev, true, wx, wy)
+                        val wx = head.x + ux * 3.2f
+                        val wy = head.y + uy * 3.2f
+                        latestOnTouch(ux, uy, true, true, wx, wy)
                     }
 
-                    dispatchFor(down.position, isInitial = true)
+                    dispatchSwipe(down.position, isInitial = true)
                     while (true) {
                         val event = awaitPointerEvent()
                         val active = event.changes.firstOrNull { it.id == down.id }
@@ -134,7 +188,7 @@ fun SurvivalCanvas(
                             break
                         }
                         active.consume()
-                        dispatchFor(active.position, isInitial = false)
+                        dispatchSwipe(active.position, isInitial = false)
                     }
                     latestOnTouch(0f, 0f, false, false, null, null)
                 }
@@ -180,48 +234,112 @@ fun SurvivalCanvas(
             }
         }
 
-        // 2. Floor / Bridge Structures under entities
-        for (struct in renderState.structures) {
-            if (struct.type == SurvivalItemType.WOOD_FLOOR || struct.type == SurvivalItemType.WOOD_BRIDGE) {
-                val sx = halfW + (struct.gx - camX) * cellSize
-                val sy = halfH + (struct.gy - camY) * cellSize
-                drawStructure(struct, sx, sy, cellSize, renderState.elapsedTime)
+        // 1.5. 5x5 Surface Landmarks around special chests/structures
+        if (!renderState.isUnderground) {
+            val drawnAnchors = HashSet<String>(8)
+            for (gy in minGy..maxGy step 2) {
+                for (gx in minGx..maxGx step 2) {
+                    val info = getSurfaceStructureInfoAt(gx, gy) ?: continue
+                    val key = "${info.anchorGx}_${info.anchorGy}"
+                    if (drawnAnchors.add(key)) {
+                        val ax = halfW + (info.anchorGx - camX) * cellSize
+                        val ay = halfH + (info.anchorGy - camY) * cellSize
+                        drawSurfaceStructureLandmark(info, ax, ay, cellSize)
+                    }
+                }
             }
         }
 
-        // Subtle Touch Direction Indicator on Ground
-        renderState.touchTargetWorld?.let { target ->
-            val tx = halfW + (target.x - camX) * cellSize
-            val ty = halfH + (target.y - camY) * cellSize
-            val pulse = 0.7f + 0.3f * sin(renderState.elapsedTime * 8f)
-            drawCircle(
-                color = Color(0xFF7BF2AE).copy(alpha = 0.25f * pulse),
-                radius = cellSize * 0.34f,
-                center = Offset(tx, ty),
-                style = Stroke(width = cellSize * 0.06f)
-            )
-            drawCircle(
-                color = Color(0xFF7BF2AE).copy(alpha = 0.55f),
-                radius = cellSize * 0.11f,
-                center = Offset(tx, ty)
+        // 2. Floor / Bridge Structures strictly under entities and furniture
+        val structGridMap = HashMap<Long, PlacedStructure>(renderState.structures.size * 2)
+        for (struct in renderState.structures) {
+            if (!struct.type.isFloorTile) {
+                val packed = (struct.gx.toLong() shl 32) or (struct.gy.toLong() and 0xFFFFFFFFL)
+                structGridMap[packed] = struct
+            } else {
+                val sx = halfW + (struct.gx - camX) * cellSize
+                val sy = halfH + (struct.gy - camY) * cellSize
+                drawFullFloorStructure(struct, sx, sy, cellSize)
+            }
+        }
+
+        // 2.5 Dungeon Puzzle Layer, Beams & Clues
+        if (renderState.isUnderground && dungeonType != null) {
+            drawDungeonPuzzleLayer(
+                dungeonType = dungeonType,
+                width = renderState.dungeonWidth,
+                height = renderState.dungeonHeight,
+                tiles = renderState.dungeonTiles,
+                puzzleElements = renderState.puzzleElements,
+                clueNotes = renderState.dungeonClues,
+                camX = camX,
+                camY = camY,
+                halfW = halfW,
+                halfH = halfH,
+                cell = cellSize,
+                time = renderState.elapsedTime
             )
         }
 
-        // 3. Resource Nodes, Trees, Entrances, Chests & Wrap/Harvest Rings
+        // 3. Resource Nodes, Architectural Entrances, Chests & Harvest Rings
+        val oreRadarActive = renderState.equipmentBonuses.hasOreRadar
         for (node in renderState.visibleNodes) {
             if (node.looted && node.type != ResourceNodeType.STUMP) continue
             val nx = halfW + (node.gx - camX) * cellSize
             val ny = halfH + (node.gy - camY) * cellSize
-            drawResourceNode(node, nx, ny, cellSize, renderState.elapsedTime, renderState.dayPhase)
+            if (node.type == ResourceNodeType.UNDERGROUND_ENTRANCE) {
+                drawArchitecturalDungeonEntrance(node, nx, ny, cellSize, renderState.elapsedTime)
+            } else {
+                drawResourceNode(node, nx, ny, cellSize, renderState.elapsedTime, renderState.dayPhase)
+            }
+            if (oreRadarActive && (node.type == ResourceNodeType.IRON_VEIN || node.type == ResourceNodeType.CRYSTAL_CLUSTER || node.type == ResourceNodeType.OBSIDIAN_NODE || node.type.chestTier != null)) {
+                val radarPulse = 0.55f + 0.45f * sin(renderState.elapsedTime * 5f + node.gx)
+                drawCircle(
+                    color = Color(0xFF4BE6DC).copy(alpha = 0.72f * radarPulse),
+                    radius = cellSize * 0.48f,
+                    center = Offset(nx, ny),
+                    style = Stroke(width = cellSize * 0.06f)
+                )
+            }
         }
 
-        // 4. Placed Base Structures
+        // 4. Placed Base Structures (Auto-tiling Walls, Swinging Doors, Furniture)
+        fun hasWallAt(wx: Int, wy: Int): Boolean {
+            val s = structGridMap[(wx.toLong() shl 32) or (wy.toLong() and 0xFFFFFFFFL)] ?: return false
+            return s.type.isWallTile || s.type.isDoorTile
+        }
         for (struct in renderState.structures) {
-            if (struct.type != SurvivalItemType.WOOD_FLOOR && struct.type != SurvivalItemType.WOOD_BRIDGE) {
-                val sx = halfW + (struct.gx - camX) * cellSize
-                val sy = halfH + (struct.gy - camY) * cellSize
-                drawStructure(struct, sx, sy, cellSize, renderState.elapsedTime)
+            if (struct.type.isFloorTile) continue
+            val sx = halfW + (struct.gx - camX) * cellSize
+            val sy = halfH + (struct.gy - camY) * cellSize
+            when {
+                struct.type.isDoorTile -> {
+                    val openRatio = renderState.doorOpenStates[struct.id] ?: 0f
+                    drawAnimatedDoor(struct, openRatio, sx, sy, cellSize)
+                }
+                struct.type.isWallTile -> {
+                    var mask = 0
+                    if (hasWallAt(struct.gx, struct.gy - 1)) mask = mask or 1
+                    if (hasWallAt(struct.gx + 1, struct.gy)) mask = mask or 2
+                    if (hasWallAt(struct.gx, struct.gy + 1)) mask = mask or 4
+                    if (hasWallAt(struct.gx - 1, struct.gy)) mask = mask or 8
+                    drawAutoTiledWall(struct, mask, sx, sy, cellSize)
+                }
+                else -> drawStructure(struct, sx, sy, cellSize, renderState.elapsedTime)
             }
+        }
+
+        // 4.5 Loop Harvest Pulse Polygons, Ground Drop Pickups & Boss AoE Telegraphs
+        for (loopEff in renderState.loopEffects) {
+            drawLoopHarvestEffect(loopEff, halfW, halfH, camX, camY, cellSize)
+        }
+        for (drop in renderState.worldDrops) {
+            if (drop.isUnderground == renderState.isUnderground) {
+                drawWorldDropItem(drop, halfW, halfH, camX, camY, cellSize, renderState.elapsedTime)
+            }
+        }
+        for (tele in renderState.bossTelegraphs) {
+            drawBossAttackTelegraph(tele, halfW, halfH, camX, camY, cellSize)
         }
 
         // 5. Building Ghost Preview
@@ -259,11 +377,11 @@ fun SurvivalCanvas(
             drawCreature(creature, cx, cy, cellSize, renderState.elapsedTime)
         }
 
-        // 7. Dungeon Enemies & Bosses (with hurt flash & damage label)
+        // 7. Dungeon Enemies, Mini-Bosses & Bosses
         for (enemy in renderState.enemies) {
             val ex = halfW + (enemy.x - camX) * cellSize
             val ey = halfH + (enemy.y - camY) * cellSize
-            drawDungeonEnemy(enemy, ex, ey, cellSize, renderState.elapsedTime, labelPaint)
+            drawDetailedDungeonEnemy(enemy, ex, ey, cellSize, renderState.elapsedTime, labelPaint)
         }
 
         // 7.5 Remote LAN Multiplayer Teammates on same layer
@@ -333,14 +451,11 @@ private fun DrawScope.drawDungeonTile(
                 strokeWidth = cell * 0.05f
             )
         }
-        DungeonTileKind.HEATED_FLOOR -> {
-            val glow = 0.7f + 0.3f * sin(time * 3.5f + gx + gy)
-            drawRect(Color(0xFF4A1E1B), Offset(left, top), Size(cell + 0.8f, cell + 0.8f))
-            drawCircle(
-                color = Color(0xFFFF6D3B).copy(alpha = 0.55f * glow),
-                radius = cell * 0.36f,
-                center = Offset(left + cell * 0.5f, top + cell * 0.5f)
-            )
+        DungeonTileKind.HEATED_FLOOR,
+        DungeonTileKind.RAIL_FLOOR,
+        DungeonTileKind.PUZZLE_GATE,
+        DungeonTileKind.TEMP_BRIDGE -> {
+            drawExtraDungeonTile(kind, type, gx, gy, left, top, cell, time)
         }
         DungeonTileKind.RUNE_FLOOR -> {
             val base = if (checker) type.floorLight else type.floorDark
@@ -936,22 +1051,44 @@ private fun DrawScope.drawContinuousSnake(
     val camY = state.cameraY
     val growthActive = state.growthAnimTimer > 0f
     val armorTier: ArmorMaterialTier? = state.equipmentBonuses.dominantArmorTier
+    val isHurt = state.hurtFlashAlpha > 0.10f
+    var headScreenPos = Offset.Zero
 
     for (i in n - 1 downTo 0) {
         val p = pts[i]
         val sx = halfW + (p.x - camX) * cell
         val sy = halfH + (p.y - camY) * cell
+        if (i == 0) headScreenPos = Offset(sx, sy)
 
         val ratio = if (n <= 1) 0f else i.toFloat() / (n - 1).toFloat()
         val growthWave = if (growthActive) {
-            0.14f * abs(sin(state.growthAnimTimer * 10f - i * 0.5f))
+            0.10f * abs(sin(state.growthAnimTimer * 10f - i * 0.5f))
         } else 0f
-        val sizeScale = (if (i == 0) 0.90f else (0.76f - ratio * 0.22f)) + growthWave
+
+        var bulgeBoost = 0f
+        for (pulse in state.swallowedPulses) {
+            val rawT = (state.elapsedTime - pulse.eatenAtTime) / pulse.durationSec
+            if (rawT in 0f..1f) {
+                val pulseIndex = rawT * (n - 1).coerceAtLeast(1)
+                val dist = abs(i - pulseIndex)
+                if (dist < 1.6f) {
+                    val f = 1f - (dist / 1.6f)
+                    bulgeBoost = maxOf(bulgeBoost, 0.24f * f * f)
+                }
+            }
+        }
+
+        val taper = if (i > n - 4 && n > 6) {
+            val tailIdx = (n - 1 - i).coerceAtLeast(0)
+            0.42f + tailIdx * 0.14f
+        } else 1f
+        val sizeScale = ((if (i == 0) 0.90f else (0.76f - ratio * 0.18f)) * taper) + growthWave + bulgeBoost
         val radius = cell * sizeScale * 0.5f
 
         val segColor = when {
             skin.isRainbow -> Color.hsv(((state.elapsedTime * 150f + i * 18f) % 360f), 0.70f, 0.96f)
             i == 0 -> skin.headColor
+            skin.bandColors.isNotEmpty() -> skin.bandColors[i % skin.bandColors.size]
             else -> lerpColor(skin.bodyStartColor, skin.bodyEndColor, ratio)
         }
 
@@ -1001,12 +1138,32 @@ private fun DrawScope.drawContinuousSnake(
                 val e2 = Offset(sx + forward, sy + spread)
                 drawCircle(Color.White, eyeR * 1.2f, e1)
                 drawCircle(Color.White, eyeR * 1.2f, e2)
-                drawCircle(skin.eyeColor, eyeR * 0.8f, e1 + Offset(eyeR * 0.2f, 0f))
-                drawCircle(skin.eyeColor, eyeR * 0.8f, e2 + Offset(eyeR * 0.2f, 0f))
-                drawCircle(Color.White, pupilR, e1 + Offset(eyeR * 0.35f, -pupilR * 0.3f))
-                drawCircle(Color.White, pupilR, e2 + Offset(eyeR * 0.35f, -pupilR * 0.3f))
+                if (isHurt) {
+                    val xr = eyeR * 0.65f
+                    val sw = eyeR * 0.34f
+                    drawLine(skin.eyeColor, Offset(e1.x - xr, e1.y - xr), Offset(e1.x + xr, e1.y + xr), sw, StrokeCap.Round)
+                    drawLine(skin.eyeColor, Offset(e1.x - xr, e1.y + xr), Offset(e1.x + xr, e1.y - xr), sw, StrokeCap.Round)
+                    drawLine(skin.eyeColor, Offset(e2.x - xr, e2.y - xr), Offset(e2.x + xr, e2.y + xr), sw, StrokeCap.Round)
+                    drawLine(skin.eyeColor, Offset(e2.x - xr, e2.y + xr), Offset(e2.x + xr, e2.y - xr), sw, StrokeCap.Round)
+                } else {
+                    drawCircle(skin.eyeColor, eyeR * 0.8f, e1 + Offset(eyeR * 0.2f, 0f))
+                    drawCircle(skin.eyeColor, eyeR * 0.8f, e2 + Offset(eyeR * 0.2f, 0f))
+                    drawCircle(Color.White, pupilR, e1 + Offset(eyeR * 0.35f, -pupilR * 0.3f))
+                    drawCircle(Color.White, pupilR, e2 + Offset(eyeR * 0.35f, -pupilR * 0.3f))
+                }
             }
         }
+    }
+
+    if (isHurt) {
+        val impactProgress = (1f - (state.hurtFlashAlpha / 0.65f)).coerceIn(0f, 1f)
+        drawSegmentedCrashShockwave(
+            center = headScreenPos,
+            cell = cell,
+            primaryColor = skin.headColor,
+            accentColor = skin.bodyEndColor,
+            progress = impactProgress
+        )
     }
 }
 

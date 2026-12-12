@@ -156,6 +156,7 @@ object MultiplayerCodec {
         put("defeated", JSONArray(d.defeatedEnemyIds.toList()))
         put("secrets", JSONArray(d.openedSecrets.toList()))
         put("boss", d.bossDefeated)
+        put("ps", d.puzzleSolved)
     }
 
     fun decodeDungeonSummary(o: JSONObject): PersistedDungeonSummary {
@@ -174,7 +175,8 @@ object MultiplayerCodec {
             openedNodeIds = opened,
             defeatedEnemyIds = defeated,
             openedSecrets = secrets,
-            bossDefeated = o.optBoolean("boss", false)
+            bossDefeated = o.optBoolean("boss", false),
+            puzzleSolved = o.optBoolean("ps", false)
         )
     }
 
@@ -186,6 +188,8 @@ object MultiplayerCodec {
         put("hp", e.hp.toDouble())
         put("mhp", e.maxHp.toDouble())
         put("hf", e.hurtFlashSec.toDouble())
+        put("ph", e.phase)
+        put("mb", e.isMiniBoss)
     }
 
     fun decodeEnemy(o: JSONObject): DungeonEnemy? {
@@ -197,7 +201,9 @@ object MultiplayerCodec {
             y = o.getDouble("y").toFloat(),
             hp = o.optDouble("hp", kind.maxHp.toDouble()).toFloat(),
             maxHp = o.optDouble("mhp", kind.maxHp.toDouble()).toFloat(),
-            hurtFlashSec = o.optDouble("hf", 0.0).toFloat()
+            hurtFlashSec = o.optDouble("hf", 0.0).toFloat(),
+            phase = o.optInt("ph", 1),
+            isMiniBoss = o.optBoolean("mb", kind.name.startsWith("MINIBOSS_"))
         )
     }
 

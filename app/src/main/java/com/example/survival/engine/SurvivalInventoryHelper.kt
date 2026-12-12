@@ -269,9 +269,13 @@ object SurvivalInventoryHelper {
         var critBonus = 0f
         var miningBonus = 0f
         var maxHpBonus = 0f
+        var hpRegen = 0f
         var hasLight = false
         var hasCompass = false
         var hasCold = false
+        var hasHeat = false
+        var hasSpore = false
+        var hasRadar = false
         var radiusBonus = 0
         var rareBonus = 0f
 
@@ -290,6 +294,7 @@ object SurvivalInventoryHelper {
                 critBonus += st.critBonus
                 miningBonus += st.miningSpeedBonus
                 maxHpBonus += st.maxHpBonus
+                hpRegen += st.hpRegenPerSec
                 st.armorTier?.let { tier -> tierCounts[tier] = (tierCounts[tier] ?: 0) + 1 }
             }
             when (item) {
@@ -298,6 +303,21 @@ object SurvivalInventoryHelper {
                 SurvivalItemType.ICE_STONE -> hasCold = true
                 SurvivalItemType.EXPLORER_AMULET -> radiusBonus += 6
                 SurvivalItemType.FOREST_TALISMAN -> rareBonus += 0.30f
+                SurvivalItemType.MINER_CHARM -> {
+                    hasLight = true
+                    hasRadar = true
+                }
+                SurvivalItemType.LAVA_CHARM -> hasHeat = true
+                SurvivalItemType.SPORE_CHARM -> {
+                    hasSpore = true
+                    rareBonus += 0.15f
+                }
+                SurvivalItemType.CRYSTAL_CORE -> radiusBonus += 4
+                SurvivalItemType.ANKH_SHIELD -> {
+                    hasCold = true
+                    hasHeat = true
+                    hasSpore = true
+                }
                 else -> Unit
             }
         }
@@ -324,29 +344,42 @@ object SurvivalInventoryHelper {
             else if (countItem(inventory, SurvivalItemType.WOOD_PICK) > 0) miningBonus += 0.30f
         }
         if (equipment[EquipmentSlot.WEAPON] == null) {
-            if (countItem(inventory, SurvivalItemType.CRYSTAL_BLADE) > 0) {
-                atkBonus += 18f; magDmgBonus += 10f
-            } else if (countItem(inventory, SurvivalItemType.IRON_SPEAR) > 0) {
-                atkBonus += 16f
-            } else if (countItem(inventory, SurvivalItemType.WOOD_SPEAR) > 0) {
-                atkBonus += 8f
+            when {
+                countItem(inventory, SurvivalItemType.INFERNO_BLADE) > 0 -> {
+                    atkBonus += 24f; magDmgBonus += 14f
+                }
+                countItem(inventory, SurvivalItemType.SPORE_STAFF) > 0 -> {
+                    atkBonus += 14f; magDmgBonus += 16f
+                }
+                countItem(inventory, SurvivalItemType.CRYSTAL_BLADE) > 0 -> {
+                    atkBonus += 18f; magDmgBonus += 10f
+                }
+                countItem(inventory, SurvivalItemType.MINER_HAMMER) > 0 -> {
+                    atkBonus += 17f; miningBonus += 0.35f
+                }
+                countItem(inventory, SurvivalItemType.IRON_SPEAR) > 0 -> atkBonus += 16f
+                countItem(inventory, SurvivalItemType.WOOD_SPEAR) > 0 -> atkBonus += 8f
             }
         }
 
         val dominantTier = tierCounts.maxByOrNull { it.value }?.key
         return ComputedEquipmentBonuses(
-            physicalDefense = physDef.coerceIn(0f, 0.72f),
-            magicDefense = magDef.coerceIn(0f, 0.75f),
-            speedMultiplier = (1f + speedBonus).coerceIn(0.75f, 1.35f),
+            physicalDefense = physDef.coerceIn(0f, 0.76f),
+            magicDefense = magDef.coerceIn(0f, 0.78f),
+            speedMultiplier = (1f + speedBonus).coerceIn(0.75f, 1.45f),
             attackDamage = 14f + atkBonus + mageLevel * 3f,
             magicDamage = magDmgBonus + mageLevel * 4f,
-            critChance = (0.12f + critBonus + mageLevel * 0.02f).coerceIn(0f, 0.65f),
-            miningMultiplier = (1f + miningBonus).coerceIn(1f, 2.5f),
+            critChance = (0.12f + critBonus + mageLevel * 0.02f).coerceIn(0f, 0.70f),
+            miningMultiplier = (1f + miningBonus).coerceIn(1f, 2.8f),
             maxHpBonus = maxHpBonus,
+            hpRegenPerSec = hpRegen,
             dominantArmorTier = dominantTier,
             hasLightSource = hasLight,
             hasCompass = hasCompass,
             hasColdShield = hasCold,
+            hasHeatShield = hasHeat,
+            hasSporeShield = hasSpore,
+            hasOreRadar = hasRadar,
             discoveryRadiusBonus = radiusBonus,
             rareDropBonus = rareBonus
         )

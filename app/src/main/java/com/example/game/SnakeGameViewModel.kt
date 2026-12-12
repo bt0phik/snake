@@ -24,6 +24,7 @@ import com.example.model.SecretItem
 import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
 import com.example.model.SpeedEffectType
+import com.example.model.SwallowedFoodPulse
 import com.example.model.WorldBannerEvent
 import com.example.model.packPos
 import com.example.world.TileData
@@ -76,7 +77,9 @@ data class GameRenderState(
     val particles: List<FloatingParticle> = emptyList(),
     val minimap: MinimapSnapshot = MinimapSnapshot(),
     val banner: WorldBannerEvent? = null,
-    val runSummary: RunSummary = RunSummary()
+    val runSummary: RunSummary = RunSummary(),
+    val swallowedPulses: List<SwallowedFoodPulse> = emptyList(),
+    val crashElapsedSec: Float = 0f
 )
 
 class SnakeGameViewModel(
@@ -100,6 +103,7 @@ class SnakeGameViewModel(
     val renderState: StateFlow<GameRenderState> = _renderState.asStateFlow()
 
     private var gameLoopJob: Job? = null
+    private var crashJob: Job? = null
     private val initDbJob: Job
     private val turnQueue = ArrayDeque<Direction>(2)
     private val snakeBodySet = HashSet<Long>(128)
@@ -120,6 +124,7 @@ class SnakeGameViewModel(
     private var currentBiome = BiomeType.GREEN_PLAINS
     private var activeEffects = ActiveEffects()
     private val particles = ArrayList<FloatingParticle>(96)
+    private val swallowedPulses = ArrayList<SwallowedFoodPulse>(10)
     private var bannerTimer = 0f
     private var currentBanner: WorldBannerEvent? = null
     private var ambientSpawnTimer = 0f
@@ -151,7 +156,8 @@ class SnakeGameViewModel(
             totalRuns = maxOf(local.totalRuns, saved.totalRuns),
             unlockedBiomes = local.unlockedBiomes + saved.unlockedBiomes,
             discoveredSecrets = local.discoveredSecrets + saved.discoveredSecrets,
-            completedQuests = local.completedQuests + saved.completedQuests
+            completedQuests = local.completedQuests + saved.completedQuests,
+            unlockedSpecialSkins = local.unlockedSpecialSkins + saved.unlockedSpecialSkins
         )
     }
 
@@ -185,6 +191,8 @@ class SnakeGameViewModel(
 
     fun startNewGame() {
         soundEngine.playUiClick()
+        crashJob?.cancel()
+        crashJob = null
         worldRepo.resetForNewRun(nextRandomSeed())
         worldRepo.ensureChunksAround(0, 0, 2)
         worldRepo.markExploredAround(0, 0, 9)
@@ -208,6 +216,7 @@ class SnakeGameViewModel(
         currentBiome = BiomeType.GREEN_PLAINS
         activeEffects = ActiveEffects()
         particles.clear()
+        swallowedPulses.clear()
         currentBanner = null
         bannerTimer = 0f
 
@@ -282,6 +291,19 @@ class SnakeGameViewModel(
         }
     }
 
+    fun unlockSpecialSkin(skinId: String) {
+        val clean = skinId.trim()
+        if (clean.isEmpty()) return
+        _playerProgress.update { cur ->
+            if (clean in cur.unlockedSpecialSkins) cur
+            else cur.copy(unlockedSpecialSkins = cur.unlockedSpecialSkins + clean)
+        }
+        viewModelScope.launch {
+            initDbJob.join()
+            progressRepo.unlockSpecialSkin(clean)
+        }
+    }
+
     fun updateAudioSettings(transform: (AudioSettings) -> AudioSettings) {
         val updated = transform(_audioSettings.value)
         _audioSettings.value = updated
@@ -315,7 +337,7 @@ class SnakeGameViewModel(
                 val dt = rawDt.coerceIn(0.001f, 0.05f)
 
                 tickSimulation(dt)
-                delay(16L)
+                delay(10L)
             }
         }
     }
@@ -357,12 +379,13 @@ class SnakeGameViewModel(
         val prevHead = prevSegments.first()
         val interpHeadX = prevHead.x + (head.x - prevHead.x) * moveProgress
         val interpHeadY = prevHead.y + (head.y - prevHead.y) * moveProgress
-        val camLerp = 1f - exp(-9.2f * dt)
+        val camLerp = 1f - exp(-12.5f * dt)
         cameraX += (interpHeadX - cameraX) * camLerp
         cameraY += (interpHeadY - cameraY) * camLerp
 
         updateParticles(dt)
         spawnAmbientParticles(dt)
+        swallowedPulses.removeAll { (elapsedTime - it.eatenAtTime) > it.durationSec }
 
         _renderState.value = GameRenderState(
             status = GameStatus.PLAYING,
@@ -382,7 +405,9 @@ class SnakeGameViewModel(
             particles = particles.toList(),
             minimap = cachedMinimap,
             banner = currentBanner,
-            runSummary = _renderState.value.runSummary
+            runSummary = _renderState.value.runSummary,
+            swallowedPulses = swallowedPulses.toList(),
+            crashElapsedSec = 0f
         )
     }
 
@@ -471,6 +496,13 @@ class SnakeGameViewModel(
         score += apple.type.points
         pendingGrowth += apple.type.lengthGain
         soundEngine.playAppleCollect(apple.type)
+        swallowedPulses.add(
+            SwallowedFoodPulse(
+                eatenAtTime = elapsedTime,
+                durationSec = (0.72f + snakeSegments.size * 0.045f).coerceIn(0.85f, 1.85f),
+                foodColor = apple.type.primaryColor
+            )
+        )
 
         when (apple.type) {
             AppleType.PURPLE, AppleType.FIRE -> {
@@ -612,6 +644,7 @@ class SnakeGameViewModel(
     private fun triggerGameOver(reasonRu: String) {
         gameLoopJob?.cancel()
         gameLoopJob = null
+        crashJob?.cancel()
         soundEngine.playGameOver()
 
         val head = snakeSegments.first()
@@ -645,14 +678,45 @@ class SnakeGameViewModel(
 
         _renderState.update {
             it.copy(
-                status = GameStatus.GAME_OVER,
+                status = GameStatus.CRASHING,
                 snakeSegments = snakeSegments.toList(),
                 prevSnakeSegments = prevSegments.toList(),
+                moveProgress = 0.92f,
                 score = score,
                 length = snakeSegments.size,
                 particles = particles.toList(),
-                runSummary = summary
+                runSummary = summary,
+                swallowedPulses = swallowedPulses.toList(),
+                crashElapsedSec = 0f
             )
+        }
+
+        crashJob = viewModelScope.launch {
+            var crashSec = 0f
+            var lastNs = System.nanoTime()
+            val crashDuration = 0.85f
+            while (isActive && crashSec < crashDuration) {
+                delay(12L)
+                val nowNs = System.nanoTime()
+                val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNs = nowNs
+                crashSec += dt
+                elapsedTime += dt
+                updateParticles(dt)
+                _renderState.update {
+                    it.copy(
+                        elapsedTime = elapsedTime,
+                        particles = particles.toList(),
+                        crashElapsedSec = crashSec.coerceAtMost(crashDuration)
+                    )
+                }
+            }
+            _renderState.update {
+                it.copy(
+                    status = GameStatus.GAME_OVER,
+                    crashElapsedSec = crashDuration
+                )
+            }
         }
     }
 
@@ -814,6 +878,7 @@ class SnakeGameViewModel(
 
     override fun onCleared() {
         gameLoopJob?.cancel()
+        crashJob?.cancel()
         soundEngine.release()
         super.onCleared()
     }

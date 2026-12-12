@@ -2,6 +2,18 @@ package com.example.survival.model
 
 import androidx.compose.ui.graphics.Color
 
+enum class ItemRarity(
+    val id: String,
+    val titleRu: String,
+    val color: Color
+) {
+    COMMON("common", "Обычный", Color(0xFFDCE4EC)),
+    UNCOMMON("uncommon", "Необычный", Color(0xFF66D98A)),
+    RARE("rare", "Редкий", Color(0xFF5EB8FF)),
+    EPIC("epic", "Эпический", Color(0xFFC47BFF)),
+    LEGENDARY("legendary", "Легендарный", Color(0xFFFFC145))
+}
+
 enum class ItemCategory(val titleRu: String) {
     RESOURCES("Ресурсы"),
     FOOD("Еда"),
@@ -9,9 +21,11 @@ enum class ItemCategory(val titleRu: String) {
     TOOLS("Инструменты"),
     WEAPONS("Оружие"),
     ARMOR("Броня"),
+    ACCESSORIES("Аксессуары"),
+    AMULETS("Амулеты"),
     RARE("Редкие"),
     SEEDS("Семена"),
-    DECOR("Декорации")
+    DECOR("Строительство")
 }
 
 enum class FoodEffectType {
@@ -71,6 +85,7 @@ data class ItemEquipStats(
     val critBonus: Float = 0f,           // e.g., 0.06f = +6% crit chance
     val miningSpeedBonus: Float = 0f,    // e.g., 0.35f = +35% faster harvest
     val maxHpBonus: Float = 0f,          // extra max HP
+    val hpRegenPerSec: Float = 0f,       // passive HP regen per second
     val bonusStatSummaryRu: String = ""
 ) {
     fun acceptsSlot(slot: EquipmentSlot): Boolean = slot == primarySlot || slot == alternateSlot
@@ -85,10 +100,14 @@ data class ComputedEquipmentBonuses(
     val critChance: Float = 0.12f,
     val miningMultiplier: Float = 1f,
     val maxHpBonus: Float = 0f,
+    val hpRegenPerSec: Float = 0f,
     val dominantArmorTier: ArmorMaterialTier? = null,
     val hasLightSource: Boolean = false,
     val hasCompass: Boolean = false,
     val hasColdShield: Boolean = false,
+    val hasHeatShield: Boolean = false,
+    val hasSporeShield: Boolean = false,
+    val hasOreRadar: Boolean = false,
     val discoveryRadiusBonus: Int = 0,
     val rareDropBonus: Float = 0f
 )
@@ -109,6 +128,11 @@ enum class SurvivalItemType(
     val effectDurationSec: Float = 0f,
     val isPlaceable: Boolean = false,
     val blocksMovement: Boolean = false,
+    val isFloorTile: Boolean = false,
+    val isWallTile: Boolean = false,
+    val isDoorTile: Boolean = false,
+    val rarity: ItemRarity = ItemRarity.COMMON,
+    val obtainHintRu: String = "Встречается в диком мире или крафтится на базе",
     val coinValue: Int = 4,
     val equipStats: ItemEquipStats? = null
 ) {
@@ -195,36 +219,65 @@ enum class SurvivalItemType(
     MAGIC_BODY_GUARD("magic_body_guard", "Магическая защита тела", "Чары леса: +11% защ., +12% маг., +6% скорость, +15% добыча.", ItemCategory.ARMOR, Color(0xFFA066F2), Color(0xFFF5E3FF), maxStack = 1, coinValue = 50, equipStats = ItemEquipStats(EquipmentSlot.BODY_GUARD, armorTier = ArmorMaterialTier.MAGIC, physicalDefense = 0.11f, magicDefense = 0.12f, speedBonus = 0.06f, miningSpeedBonus = 0.15f, maxHpBonus = 15f, bonusStatSummaryRu = "+11% защ., +6% скор., +15% доб.")),
     MAGIC_TAIL_GUARD("magic_tail_guard", "Магический нахвостник", "Ускоряет движение (+8% скор.), +6% крит, +10% маг. защ.", ItemCategory.ARMOR, Color(0xFFB37FFF), Color(0xFFFFFFFF), maxStack = 1, coinValue = 44, equipStats = ItemEquipStats(EquipmentSlot.TAIL_GUARD, armorTier = ArmorMaterialTier.MAGIC, physicalDefense = 0.09f, magicDefense = 0.10f, speedBonus = 0.08f, critBonus = 0.06f, bonusStatSummaryRu = "+8% скорость, +6% крит, +10% маг.")),
 
-    // --- Rare Exploration Items, Amulets, Rings & Off-Tools ---
-    EXPLORER_AMULET("explorer_amulet", "Амулет исследователя", "Расширяет обзор карты (+6 тайлов) и +5% к скорости.", ItemCategory.RARE, Color(0xFF39C9B8), Color(0xFFB8FFF6), maxStack = 1, coinValue = 45, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, speedBonus = 0.05f, bonusStatSummaryRu = "+6 обзор карты, +5% скорость")),
-    PROTECTIVE_AMULET("protective_amulet", "Защитный амулет", "Снижает получаемый физ. и маг. урон на 18%, даёт +15 HP.", ItemCategory.RARE, Color(0xFFE8A838), Color(0xFFFFF0C2), maxStack = 1, coinValue = 48, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, physicalDefense = 0.18f, magicDefense = 0.18f, maxHpBonus = 15f, bonusStatSummaryRu = "+18% защ., +18% маг., +15 HP")),
-    FOREST_TALISMAN("forest_talisman", "Лесной талисман", "Увеличивает шанс найти редкие семена (+30%) и +20% скорость добычи.", ItemCategory.RARE, Color(0xFF52B870), Color(0xFFC2FFD4), maxStack = 1, coinValue = 45, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, miningSpeedBonus = 0.20f, bonusStatSummaryRu = "+30% редкие находки, +20% доб.")),
-    ICE_STONE("ice_stone", "Ледяной камень", "Защита от холода бурь и +14% защиты от огня/магии.", ItemCategory.RARE, Color(0xFF5DC4F5), Color(0xFFE3F7FF), maxStack = 1, coinValue = 40, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, magicDefense = 0.14f, bonusStatSummaryRu = "Защита от холода, +14% маг. защ.")),
-    IRON_RING("iron_ring", "Кольцо бойца", "Увеличивает силу удара (+8 урон) и шанс крита (+6%).", ItemCategory.RARE, Color(0xFF9EB0C4), Color(0xFFFFD54F), maxStack = 1, coinValue = 30, equipStats = ItemEquipStats(EquipmentSlot.RING, attackBonus = 8f, critBonus = 0.06f, bonusStatSummaryRu = "+8 урон, +6% крит")),
-    MAGIC_RING("magic_ring", "Магическое кольцо", "Даёт +10 маг. урона, +8% крит и +6% скорости.", ItemCategory.RARE, Color(0xFFB36BFF), Color(0xFF70F5FF), maxStack = 1, coinValue = 46, equipStats = ItemEquipStats(EquipmentSlot.RING, magicDamageBonus = 10f, critBonus = 0.08f, speedBonus = 0.06f, bonusStatSummaryRu = "+10 маг. урон, +8% крит, +6% скор.")),
-    SPEED_CRYSTAL("speed_crystal", "Кристалл скорости", "Нажмите «Применить» для рывка скорости на 25с.", ItemCategory.RARE, Color(0xFF6B9EFF), Color(0xFFD6E6FF), maxStack = 16, foodEffect = FoodEffectType.SPEED_BOOST, effectDurationSec = 25f, coinValue = 25, equipStats = ItemEquipStats(EquipmentSlot.QUICK_ITEM, bonusStatSummaryRu = "Быстрый слот: рывок 25с")),
-    TELEPORT_CRYSTAL("teleport_crystal", "Кристалл телепортации", "Мгновенно возвращает на поверхность в безопасный лагерь (0, 0).", ItemCategory.RARE, Color(0xFFB36BFF), Color(0xFF70F5FF), maxStack = 8, coinValue = 32, equipStats = ItemEquipStats(EquipmentSlot.QUICK_ITEM, bonusStatSummaryRu = "Быстрый слот: телепорт в лагерь")),
-    MAGIC_COMPASS("magic_compass", "Магический компас", "Показывает на мини-карте направление к ближайшим сундукам и подземельям.", ItemCategory.RARE, Color(0xFFE8A838), Color(0xFFFFF2A6), maxStack = 1, coinValue = 50, equipStats = ItemEquipStats(EquipmentSlot.OFF_TOOL, EquipmentSlot.MAIN_TOOL, bonusStatSummaryRu = "Компас сундуков и подземелий")),
-    COLLECTOR_BAG("collector_bag", "Рюкзак", "Расширяет вместимость инвентаря на +8 слотов.", ItemCategory.RARE, Color(0xFFBA784E), Color(0xFFF5CBA7), maxStack = 1, coinValue = 45),
-    ANCIENT_KEY("ancient_key", "Древний ключ", "Открывает запертые древние двери и старинные сундуки с артефактами.", ItemCategory.RARE, Color(0xFFFFD54F), Color(0xFFFFF7CC), maxStack = 16, coinValue = 30),
+    // --- Dungeon-Exclusive Materials & Biome Resources ---
+    MINERS_BRASS("miners_brass", "Шахтёрская латунь", "Прочный сплав, добываемый только в Заброшенных шахтах.", ItemCategory.MATERIALS, Color(0xFFD4A039), Color(0xFFFFEAA1), rarity = ItemRarity.UNCOMMON, obtainHintRu = "Заброшенная шахта (сундуки и босс)", coinValue = 22),
+    ABYSS_SPORE("abyss_spore", "Глубинная спора", "Биолюминесцентная спора из глубин Грибного подземелья.", ItemCategory.MATERIALS, Color(0xFFE84FB8), Color(0xFFFFCCF8), rarity = ItemRarity.RARE, obtainHintRu = "Грибное подземелье", coinValue = 26),
+    PRISM_SHARD("prism_shard", "Призматический осколок", "Идеально чистый кристалл, преломляющий лучи.", ItemCategory.MATERIALS, Color(0xFF4BE6DC), Color(0xFFFFFFFF), rarity = ItemRarity.RARE, obtainHintRu = "Кристальный лабиринт", coinValue = 30),
+    RUNE_TABLET("rune_tablet", "Рунная скрижаль", "Древняя плита с высеченными символами силы.", ItemCategory.MATERIALS, Color(0xFF566378), Color(0xFFFFD54F), rarity = ItemRarity.EPIC, obtainHintRu = "Древние руины (головоломки и босс)", coinValue = 34),
+    EMBER_CORE("ember_core", "Пылающее ядро", "Раскалённый артефакт из Огненных катакомб.", ItemCategory.MATERIALS, Color(0xFFE84626), Color(0xFFFFD15C), rarity = ItemRarity.EPIC, obtainHintRu = "Огненные катакомбы", coinValue = 36),
+
+    // --- Weapons (Dungeon & Tiered) ---
+    MINER_HAMMER("miner_hammer", "Молот рудокопа", "Дробит камень на +65% быстрее и наносит +26 урона.", ItemCategory.WEAPONS, Color(0xFFD4A039), Color(0xFF8C6239), maxStack = 1, rarity = ItemRarity.RARE, obtainHintRu = "Крафт из Шахтёрской латуни или награда шахты", coinValue = 42, equipStats = ItemEquipStats(EquipmentSlot.WEAPON, attackBonus = 26f, miningSpeedBonus = 0.65f, critBonus = 0.08f, bonusStatSummaryRu = "+26 урон, +65% добыча")),
+    SPORE_STAFF("spore_staff", "Посох мицелия", "Выпускает волны спор: +20 физ., +24 маг. урона и +10% крит.", ItemCategory.WEAPONS, Color(0xFF9C468B), Color(0xFFFFA8E4), maxStack = 1, rarity = ItemRarity.EPIC, obtainHintRu = "Грибное подземелье / крафт", coinValue = 54, equipStats = ItemEquipStats(EquipmentSlot.WEAPON, attackBonus = 20f, magicDamageBonus = 24f, critBonus = 0.10f, bonusStatSummaryRu = "+20 физ., +24 маг. урон, +10% крит")),
+    INFERNO_BLADE("inferno_blade", "Клинок инферно", "Легендарный огненный меч: +38 физ., +22 маг. урона, +14% крита.", ItemCategory.WEAPONS, Color(0xFFE03E26), Color(0xFFFFE57F), maxStack = 1, rarity = ItemRarity.LEGENDARY, obtainHintRu = "Огненные катакомбы / Пылающее ядро", coinValue = 75, equipStats = ItemEquipStats(EquipmentSlot.WEAPON, attackBonus = 38f, magicDamageBonus = 22f, critBonus = 0.14f, bonusStatSummaryRu = "+38 физ., +22 маг. урон, +14% крит")),
+
+    // --- Terraria-Style Accessories & Amulets ---
+    EXPLORER_AMULET("explorer_amulet", "Амулет исследователя", "Расширяет обзор карты (+6 тайлов) и +4% к скорости.", ItemCategory.AMULETS, Color(0xFF39C9B8), Color(0xFFB8FFF6), maxStack = 1, rarity = ItemRarity.RARE, obtainHintRu = "Сундуки, торговец и крафт", coinValue = 45, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, speedBonus = 0.04f, bonusStatSummaryRu = "+6 обзор карты, +4% скорость")),
+    PROTECTIVE_AMULET("protective_amulet", "Защитный амулет", "Снижает получаемый физ. и маг. урон на 18%, даёт +15 HP.", ItemCategory.AMULETS, Color(0xFFE8A838), Color(0xFFFFF0C2), maxStack = 1, rarity = ItemRarity.RARE, obtainHintRu = "Сундуки, торговец и крафт", coinValue = 48, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, physicalDefense = 0.18f, magicDefense = 0.18f, maxHpBonus = 15f, bonusStatSummaryRu = "+18% защ., +18% маг., +15 HP")),
+    FOREST_TALISMAN("forest_talisman", "Лесной талисман", "Увеличивает шанс найти редкие семена (+30%) и +20% скорость добычи.", ItemCategory.AMULETS, Color(0xFF52B870), Color(0xFFC2FFD4), maxStack = 1, rarity = ItemRarity.UNCOMMON, obtainHintRu = "Лесные сундуки и структуры", coinValue = 45, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, miningSpeedBonus = 0.20f, bonusStatSummaryRu = "+30% редкие находки, +20% доб.")),
+    ICE_STONE("ice_stone", "Ледяной камень", "Защита от холода бурь и +14% защиты от огня/магии.", ItemCategory.AMULETS, Color(0xFF5DC4F5), Color(0xFFE3F7FF), maxStack = 1, rarity = ItemRarity.UNCOMMON, obtainHintRu = "Ледяные земли и сундуки", coinValue = 40, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, magicDefense = 0.14f, bonusStatSummaryRu = "Защита от холода, +14% маг. защ.")),
+    IRON_RING("iron_ring", "Кольцо бойца", "Увеличивает силу удара (+8 урон) и шанс крита (+6%).", ItemCategory.ACCESSORIES, Color(0xFF9EB0C4), Color(0xFFFFD54F), maxStack = 1, rarity = ItemRarity.UNCOMMON, obtainHintRu = "Крафт на верстаке", coinValue = 30, equipStats = ItemEquipStats(EquipmentSlot.RING, attackBonus = 8f, critBonus = 0.06f, bonusStatSummaryRu = "+8 урон, +6% крит")),
+    MAGIC_RING("magic_ring", "Магическое кольцо", "Даёт +10 маг. урона, +8% крит и +5% скорости.", ItemCategory.ACCESSORIES, Color(0xFFB36BFF), Color(0xFF70F5FF), maxStack = 1, rarity = ItemRarity.RARE, obtainHintRu = "Крафт на верстаке", coinValue = 46, equipStats = ItemEquipStats(EquipmentSlot.RING, magicDamageBonus = 10f, critBonus = 0.08f, speedBonus = 0.05f, bonusStatSummaryRu = "+10 маг. урон, +8% крит, +5% скор.")),
+    SWIFTNESS_BOOTS("swiftness_boots", "Сапоги Гермеса", "Ускоряют ползание змейки на +16% в любом биоме.", ItemCategory.ACCESSORIES, Color(0xFF47C8FF), Color(0xFFFFE57F), maxStack = 1, rarity = ItemRarity.RARE, obtainHintRu = "Суперструктуры на поверхности / крафт", coinValue = 44, equipStats = ItemEquipStats(EquipmentSlot.RING, EquipmentSlot.AMULET_1, speedBonus = 0.16f, bonusStatSummaryRu = "+16% скорость движения")),
+    REGEN_RING("regen_ring", "Кольцо регенерации", "Медленно восстанавливает здоровье (+1.6 HP/сек) даже в бою.", ItemCategory.ACCESSORIES, Color(0xFFE84F74), Color(0xFFFFD5E0), maxStack = 1, rarity = ItemRarity.EPIC, obtainHintRu = "Сундуки данжей и крафт", coinValue = 56, equipStats = ItemEquipStats(EquipmentSlot.RING, EquipmentSlot.AMULET_2, hpRegenPerSec = 1.6f, maxHpBonus = 15f, bonusStatSummaryRu = "+1.6 HP/сек реген, +15 HP")),
+    WARRIOR_EMBLEM("warrior_emblem", "Эмблема воина", "Значительно усиливает ближний бой: +16 физ. урона и +10% крит.", ItemCategory.ACCESSORIES, Color(0xFFE0523C), Color(0xFFFFC145), maxStack = 1, rarity = ItemRarity.EPIC, obtainHintRu = "Победа над боссом или крафт", coinValue = 62, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, attackBonus = 16f, critBonus = 0.10f, bonusStatSummaryRu = "+16 урон, +10% крит")),
+    MINER_CHARM("miner_charm", "Талисман рудокопа", "Освещает тьму подземелий, +45% к добыче и отмечает руды/сундуки.", ItemCategory.ACCESSORIES, Color(0xFFD4A039), Color(0xFF4BE6DC), maxStack = 1, rarity = ItemRarity.RARE, obtainHintRu = "Заброшенная шахта / крафт из латуни", coinValue = 50, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.OFF_TOOL, miningSpeedBonus = 0.45f, bonusStatSummaryRu = "Радар руд, свет и +45% добыча")),
+    LAVA_CHARM("lava_charm", "Амулет обсидиана", "Полная защита от горячих плит лавы в Огненных катакомбах и +20 HP.", ItemCategory.AMULETS, Color(0xFFFF6D3B), Color(0xFF493259), maxStack = 1, rarity = ItemRarity.EPIC, obtainHintRu = "Огненные катакомбы / Пылающее ядро", coinValue = 58, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, magicDefense = 0.22f, maxHpBonus = 20f, bonusStatSummaryRu = "Иммунитет к лаве, +22% маг. защ.")),
+    SPORE_CHARM("spore_charm", "Сердце споры", "Ускоряет регенерацию (+1.2 HP/сек), защищает в болотах и ускоряет добычу.", ItemCategory.ACCESSORIES, Color(0xFFF279C8), Color(0xFF9BE34B), maxStack = 1, rarity = ItemRarity.RARE, obtainHintRu = "Грибное подземелье / глубинная спора", coinValue = 52, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, hpRegenPerSec = 1.2f, miningSpeedBonus = 0.25f, magicDefense = 0.12f, bonusStatSummaryRu = "+1.2 HP/сек, защита от токсинов")),
+    CRYSTAL_CORE("crystal_core", "Сердце кристалла", "Увеличивает макс. здоровье (+35 HP), +14 магии и обзор (+4).", ItemCategory.AMULETS, Color(0xFF39E6DC), Color(0xFFE6FFF9), maxStack = 1, rarity = ItemRarity.EPIC, obtainHintRu = "Кристальный лабиринт / призмат. осколок", coinValue = 68, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, magicDamageBonus = 14f, maxHpBonus = 35f, magicDefense = 0.14f, bonusStatSummaryRu = "+35 HP, +14 маг., +4 обзор")),
+    ANKH_SHIELD("ankh_shield", "Щит Анкх", "Легендарная защита от холода, лавы и токсинов: +24% броня, +40 HP.", ItemCategory.AMULETS, Color(0xFFFFC145), Color(0xFF4BE6DC), maxStack = 1, rarity = ItemRarity.LEGENDARY, obtainHintRu = "Древние руины (босс и скрижали)", coinValue = 95, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, physicalDefense = 0.24f, magicDefense = 0.26f, maxHpBonus = 40f, hpRegenPerSec = 1.0f, bonusStatSummaryRu = "Иммунитет ко всем стихиям, +24% защ.")),
+
+    SPEED_CRYSTAL("speed_crystal", "Кристалл скорости", "Нажмите «Применить» для рывка скорости на 25с.", ItemCategory.RARE, Color(0xFF6B9EFF), Color(0xFFD6E6FF), maxStack = 16, foodEffect = FoodEffectType.SPEED_BOOST, effectDurationSec = 25f, rarity = ItemRarity.UNCOMMON, coinValue = 25, equipStats = ItemEquipStats(EquipmentSlot.QUICK_ITEM, bonusStatSummaryRu = "Быстрый слот: рывок 25с")),
+    TELEPORT_CRYSTAL("teleport_crystal", "Кристалл телепортации", "Мгновенно возвращает на поверхность в безопасный лагерь (0, 0).", ItemCategory.RARE, Color(0xFFB36BFF), Color(0xFF70F5FF), maxStack = 8, rarity = ItemRarity.RARE, coinValue = 32, equipStats = ItemEquipStats(EquipmentSlot.QUICK_ITEM, bonusStatSummaryRu = "Быстрый слот: телепорт в лагерь")),
+    MAGIC_COMPASS("magic_compass", "Магический компас", "Показывает на мини-карте направление к ближайшим сундукам и подземельям.", ItemCategory.TOOLS, Color(0xFFE8A838), Color(0xFFFFF2A6), maxStack = 1, rarity = ItemRarity.RARE, coinValue = 50, equipStats = ItemEquipStats(EquipmentSlot.OFF_TOOL, EquipmentSlot.MAIN_TOOL, bonusStatSummaryRu = "Компас сундуков и подземелий")),
+    COLLECTOR_BAG("collector_bag", "Рюкзак", "Расширяет вместимость инвентаря на +8 слотов.", ItemCategory.ACCESSORIES, Color(0xFFBA784E), Color(0xFFF5CBA7), maxStack = 1, rarity = ItemRarity.UNCOMMON, coinValue = 45),
+    ANCIENT_KEY("ancient_key", "Древний ключ", "Открывает запертые древние двери и старинные сундуки с артефактами.", ItemCategory.RARE, Color(0xFFFFD54F), Color(0xFFFFF7CC), maxStack = 16, rarity = ItemRarity.RARE, obtainHintRu = "Сундуки данжей и торговец", coinValue = 30),
 
     // --- Seeds (Семена) ---
     BERRY_SEEDS("berry_seeds", "Семена ягод", "Можно посадить на свободной земле, чтобы вырастить куст ягод.", ItemCategory.SEEDS, Color(0xFF67BA59), Color(0xFFE85C7A), coinValue = 4),
     FLOWER_SEEDS("flower_seeds", "Семена цветов", "Выращивают яркие цветы для красителей и декора.", ItemCategory.SEEDS, Color(0xFFE89AC8), Color(0xFFFFF0A1), coinValue = 4),
-    GLOW_SEEDS("glow_seeds", "Споровые семена", "Выращивают редкие светящиеся грибы.", ItemCategory.SEEDS, Color(0xFFA974FF), Color(0xFFEAD4FF), coinValue = 7),
+    GLOW_SEEDS("glow_seeds", "Споровые семена", "Выращивают редкие светящиеся грибы.", ItemCategory.SEEDS, Color(0xFFA974FF), Color(0xFFEAD4FF), rarity = ItemRarity.UNCOMMON, coinValue = 7),
 
-    // --- Base Structures & Decor (Декорации и постройки) ---
-    WOOD_WALL("wood_wall", "Деревянная стена", "Прочная стена для защиты и уюта вашей базы.", ItemCategory.DECOR, Color(0xFF9C6D44), Color(0xFFC28E5F), isPlaceable = true, blocksMovement = true, coinValue = 6),
-    STONE_WALL("stone_wall", "Каменный блок", "Массивный каменный блок для крепости.", ItemCategory.DECOR, Color(0xFF7B8591), Color(0xFFAAB5C2), isPlaceable = true, blocksMovement = true, coinValue = 7),
-    WOOD_FLOOR("wood_floor", "Деревянный пол", "Тёплый настил под ногами — змейка свободно ползает сверху.", ItemCategory.DECOR, Color(0xFFC29263), Color(0xFFE0B88D), isPlaceable = true, blocksMovement = false, coinValue = 4),
-    FENCE("fence", "Деревянный забор", "Аккуратная ограда для огорода и загона.", ItemCategory.DECOR, Color(0xFFA6794E), Color(0xFFD6AC82), isPlaceable = true, blocksMovement = true, coinValue = 4),
-    GATE("gate", "Ворота", "Ворота в стене — свободно пропускают вашу змейку.", ItemCategory.DECOR, Color(0xFF8C6239), Color(0xFFF2C97D), isPlaceable = true, blocksMovement = false, coinValue = 7),
+    // --- Base Structures, Floors, Walls, Doors & Biome Blocks ---
+    WOOD_WALL("wood_wall", "Деревянная стена", "Цельная стена — автоматически соединяется с соседними стенами.", ItemCategory.DECOR, Color(0xFF9C6D44), Color(0xFFC28E5F), isPlaceable = true, blocksMovement = true, isWallTile = true, coinValue = 6),
+    STONE_WALL("stone_wall", "Каменная стена", "Массивный каменный блок крепости — соединяется бесшовно.", ItemCategory.DECOR, Color(0xFF7B8591), Color(0xFFAAB5C2), isPlaceable = true, blocksMovement = true, isWallTile = true, coinValue = 7),
+    WOOD_FLOOR("wood_floor", "Деревянный пол", "Заполняет всю клетку — поверх можно ставить мебель, сундуки и двери.", ItemCategory.DECOR, Color(0xFFC29263), Color(0xFFE0B88D), isPlaceable = true, blocksMovement = false, isFloorTile = true, coinValue = 4),
+    FENCE("fence", "Деревянный забор", "Аккуратная ограда для огорода и загона.", ItemCategory.DECOR, Color(0xFFA6794E), Color(0xFFD6AC82), isPlaceable = true, blocksMovement = true, isWallTile = true, coinValue = 4),
+    WOOD_DOOR("wood_door", "Деревянная дверь", "Плавная дверь — автоматически открывается при приближении змейки!", ItemCategory.DECOR, Color(0xFF8C5D32), Color(0xFFE6BE8A), isPlaceable = true, blocksMovement = true, isDoorTile = true, rarity = ItemRarity.UNCOMMON, coinValue = 9),
+    GATE("gate", "Ворота", "Широкие ворота в стене — плавно распахиваются для змейки.", ItemCategory.DECOR, Color(0xFF8C6239), Color(0xFFF2C97D), isPlaceable = true, blocksMovement = true, isDoorTile = true, coinValue = 7),
+    CACTUS_BLOCK("cactus_block", "Кактусовая стена", "Плотный блок из пустынного кактуса.", ItemCategory.DECOR, Color(0xFF4CA862), Color(0xFF83D496), isPlaceable = true, blocksMovement = true, isWallTile = true, obtainHintRu = "Пустыня", coinValue = 6),
+    MUSHROOM_PLANK("mushroom_plank", "Грибной настил", "Уютный розовый пол из грибной древесины (можно ставить мебель сверху).", ItemCategory.DECOR, Color(0xFFD964A6), Color(0xFFFFCEF0), isPlaceable = true, blocksMovement = false, isFloorTile = true, obtainHintRu = "Грибные пустоши", coinValue = 7),
+    CRYSTAL_BRICK("crystal_brick", "Кристальная кладка", "Светящаяся стена из пещерных кристаллов.", ItemCategory.DECOR, Color(0xFF28A8A0), Color(0xFF9EFFF9), isPlaceable = true, blocksMovement = true, isWallTile = true, rarity = ItemRarity.UNCOMMON, obtainHintRu = "Кристальные пещеры", coinValue = 12),
+    OBSIDIAN_WALL("obsidian_wall", "Обсидиановая стена", "Несокрушимая тёмная стена вулканической крепости.", ItemCategory.DECOR, Color(0xFF33293F), Color(0xFFFF7A3B), isPlaceable = true, blocksMovement = true, isWallTile = true, rarity = ItemRarity.RARE, obtainHintRu = "Огненные земли и катакомбы", coinValue = 16),
+    ICE_BRICK("ice_brick", "Ледяной кирпич", "Прозрачная северная стена из вечного льда.", ItemCategory.DECOR, Color(0xFF69C6F5), Color(0xFFE3F7FF), isPlaceable = true, blocksMovement = true, isWallTile = true, obtainHintRu = "Ледяные земли", coinValue = 8),
+    GOLD_HIVE_BLOCK("gold_hive_block", "Янтарный пол", "Золотистый пол из медовых сот — подходит для уютных комнат.", ItemCategory.DECOR, Color(0xFFF2BA3F), Color(0xFFFFF0A8), isPlaceable = true, blocksMovement = false, isFloorTile = true, rarity = ItemRarity.UNCOMMON, obtainHintRu = "Медовые соты", coinValue = 10),
+    SAKURA_PLANK("sakura_plank", "Розовый настил сакуры", "Нежный паркет из лепестковой древесины.", ItemCategory.DECOR, Color(0xFFE87EA8), Color(0xFFFFDDF0), isPlaceable = true, blocksMovement = false, isFloorTile = true, rarity = ItemRarity.UNCOMMON, obtainHintRu = "Сакуровая роща", coinValue = 9),
     CHEST("chest", "Деревянный сундук", "Общий склад базы для хранения и обмена ресурсов.", ItemCategory.DECOR, Color(0xFFAD743B), Color(0xFFE8B954), isPlaceable = true, blocksMovement = false, coinValue = 12),
-    IMPROVED_CHEST("improved_chest", "Улучшенный сундук", "Вместительный железный сундук, расширяет склад базы.", ItemCategory.DECOR, Color(0xFF5E7187), Color(0xFFF2C75C), isPlaceable = true, blocksMovement = false, coinValue = 28),
+    IMPROVED_CHEST("improved_chest", "Улучшенный сундук", "Вместительный железный сундук, расширяет склад базы.", ItemCategory.DECOR, Color(0xFF5E7187), Color(0xFFF2C75C), isPlaceable = true, blocksMovement = false, rarity = ItemRarity.UNCOMMON, coinValue = 28),
     CAMPFIRE("campfire", "Костёр", "Согревает ночью и позволяет готовить сытные блюда.", ItemCategory.DECOR, Color(0xFFE86A2C), Color(0xFFFFD15C), isPlaceable = true, blocksMovement = false, coinValue = 10),
     WORKBENCH("workbench", "Верстак", "Открывает доступ к продвинутому крафту, броне и оружию.", ItemCategory.DECOR, Color(0xFF8F5F38), Color(0xFF5FA673), isPlaceable = true, blocksMovement = false, coinValue = 16),
     TORCH("torch", "Факел", "Можно поставить на землю или взять в доп. руку для света в пещерах.", ItemCategory.DECOR, Color(0xFFE68D2E), Color(0xFFFFEE88), isPlaceable = true, blocksMovement = false, coinValue = 5, equipStats = ItemEquipStats(EquipmentSlot.OFF_TOOL, bonusStatSummaryRu = "Освещает пещеры в руке")),
-    WOOD_BRIDGE("wood_bridge", "Деревянный мост", "Удобный настил через лужи, пруды и озёра.", ItemCategory.DECOR, Color(0xFFB38252), Color(0xFFE3BA8B), isPlaceable = true, blocksMovement = false, coinValue = 10),
+    WOOD_BRIDGE("wood_bridge", "Деревянный мост", "Удобный настил через лужи, пруды, лаву и озёра.", ItemCategory.DECOR, Color(0xFFB38252), Color(0xFFE3BA8B), isPlaceable = true, blocksMovement = false, isFloorTile = true, coinValue = 10),
     RESOURCE_TRAP("resource_trap", "Ловушка для ресурсов", "Собирает древесину, камни и ягоды поблизости со временем.", ItemCategory.DECOR, Color(0xFF7D6B52), Color(0xFF4F9D7A), isPlaceable = true, blocksMovement = false, coinValue = 14),
     DECOR_PLANT("decor_plant", "Декоративный куст", "Уютное цветущее растение для украшения базы.", ItemCategory.DECOR, Color(0xFF56B373), Color(0xFFFFA8CC), isPlaceable = true, blocksMovement = false, coinValue = 6),
     FURNITURE_TABLE("furniture_table", "Уютный стол", "Деревянная мебель для обустройства домика.", ItemCategory.DECOR, Color(0xFFA16F47), Color(0xFFE6C59E), isPlaceable = true, blocksMovement = false, coinValue = 9),
@@ -232,7 +285,28 @@ enum class SurvivalItemType(
     LANTERN("lantern", "Фонарь", "Яркий свет для базы или в слоте доп. инструмента.", ItemCategory.DECOR, Color(0xFF455466), Color(0xFFFFE57F), isPlaceable = true, blocksMovement = false, coinValue = 12, equipStats = ItemEquipStats(EquipmentSlot.OFF_TOOL, EquipmentSlot.MAIN_TOOL, bonusStatSummaryRu = "Яркий свет в темноте")),
     ANIMAL_PEN("animal_pen", "Уголок питомца", "Привлекает приручённых зверьков и приносит пушистые ресурсы.", ItemCategory.DECOR, Color(0xFF9C7A54), Color(0xFFFFD873), isPlaceable = true, blocksMovement = false, coinValue = 14);
 
+    val effectiveRarity: ItemRarity
+        get() = when {
+            rarity != ItemRarity.COMMON -> rarity
+            this in listOf(RAINBOW_APPLE, MAGIC_SPEAR_CHECK_PLACEHOLDER) -> ItemRarity.EPIC
+            this in listOf(
+                GOLDEN_APPLE, DRIED_MUSHROOMS, BERRY_PIE, MUSHROOM_SOUP, FRUIT_SALAD,
+                GLOW_MUSHROOM, MAGIC_FRUIT, CRYSTAL, OBSIDIAN, FIRE_CRYSTAL, SOLAR_CRYSTAL,
+                FROST_CRYSTAL, IRON_INGOT, HEAT_MATERIAL, IRON_SPEAR, WOOD_PICK,
+                IRON_HELMET, IRON_CHESTPLATE, IRON_BODY_GUARD, IRON_TAIL_GUARD
+            ) -> ItemRarity.UNCOMMON
+            this in listOf(
+                MAGIC_APPLE, HEALING_POTION, ADVANCED_PICKAXE, CRYSTAL_BLADE, MAGIC_ESSENCE,
+                ENERGY_SHARD, CRYSTAL_HELMET, CRYSTAL_CHESTPLATE, CRYSTAL_BODY_GUARD, CRYSTAL_TAIL_GUARD
+            ) -> ItemRarity.RARE
+            this in listOf(
+                MAGIC_HELMET, MAGIC_CHESTPLATE, MAGIC_BODY_GUARD, MAGIC_TAIL_GUARD
+            ) -> ItemRarity.EPIC
+            else -> ItemRarity.COMMON
+        }
+
     companion object {
+        private val MAGIC_SPEAR_CHECK_PLACEHOLDER: SurvivalItemType? = null
         fun fromId(id: String): SurvivalItemType? = entries.firstOrNull { it.id == id }
     }
 }
@@ -333,6 +407,29 @@ object SurvivalRecipes {
         CraftRecipe("craft_protective_amulet", SurvivalItemType.PROTECTIVE_AMULET, 1, listOf(SurvivalItemType.IRON_INGOT to 3, SurvivalItemType.CRYSTAL to 2), requiresWorkbench = true, unlockLevel = 2),
         CraftRecipe("craft_explorer_amulet", SurvivalItemType.EXPLORER_AMULET, 1, listOf(SurvivalItemType.IRON_INGOT to 3, SurvivalItemType.SOLAR_CRYSTAL to 2), requiresWorkbench = true, unlockLevel = 3),
         CraftRecipe("craft_collector_bag", SurvivalItemType.COLLECTOR_BAG, 1, listOf(SurvivalItemType.MUSHROOM_FIBER to 4, SurvivalItemType.ANIMAL_WOOL to 2), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("craft_magic_compass", SurvivalItemType.MAGIC_COMPASS, 1, listOf(SurvivalItemType.IRON_INGOT to 2, SurvivalItemType.CRYSTAL to 2, SurvivalItemType.MAGIC_ESSENCE to 1), requiresWorkbench = true, unlockLevel = 3)
+        CraftRecipe("craft_magic_compass", SurvivalItemType.MAGIC_COMPASS, 1, listOf(SurvivalItemType.IRON_INGOT to 2, SurvivalItemType.CRYSTAL to 2, SurvivalItemType.MAGIC_ESSENCE to 1), requiresWorkbench = true, unlockLevel = 3),
+
+        // Doors & Biome Building Blocks
+        CraftRecipe("wood_door", SurvivalItemType.WOOD_DOOR, 1, listOf(SurvivalItemType.WOOD to 4, SurvivalItemType.IRON_INGOT to 1)),
+        CraftRecipe("cactus_block", SurvivalItemType.CACTUS_BLOCK, 2, listOf(SurvivalItemType.CACTUS_WOOD to 4)),
+        CraftRecipe("mushroom_plank", SurvivalItemType.MUSHROOM_PLANK, 2, listOf(SurvivalItemType.MUSHROOM_WOOD to 4)),
+        CraftRecipe("crystal_brick", SurvivalItemType.CRYSTAL_BRICK, 2, listOf(SurvivalItemType.CRYSTAL to 2, SurvivalItemType.STONE to 2), requiresWorkbench = true),
+        CraftRecipe("obsidian_wall", SurvivalItemType.OBSIDIAN_WALL, 2, listOf(SurvivalItemType.OBSIDIAN to 3, SurvivalItemType.FIRE_CRYSTAL to 1), requiresWorkbench = true, unlockLevel = 2),
+        CraftRecipe("ice_brick", SurvivalItemType.ICE_BRICK, 2, listOf(SurvivalItemType.ICE to 4)),
+        CraftRecipe("gold_hive_block", SurvivalItemType.GOLD_HIVE_BLOCK, 2, listOf(SurvivalItemType.SOLAR_CRYSTAL to 2, SurvivalItemType.WOOD to 2)),
+        CraftRecipe("sakura_plank", SurvivalItemType.SAKURA_PLANK, 2, listOf(SurvivalItemType.WOOD to 3, SurvivalItemType.FLOWER_DYE to 1)),
+
+        // Dungeon-Exclusive Weapons & Terraria Accessories
+        CraftRecipe("craft_miner_hammer", SurvivalItemType.MINER_HAMMER, 1, listOf(SurvivalItemType.MINERS_BRASS to 3, SurvivalItemType.IRON_INGOT to 2), requiresWorkbench = true, unlockLevel = 2),
+        CraftRecipe("craft_spore_staff", SurvivalItemType.SPORE_STAFF, 1, listOf(SurvivalItemType.ABYSS_SPORE to 3, SurvivalItemType.MAGIC_WOOD to 3), requiresWorkbench = true, unlockLevel = 3),
+        CraftRecipe("craft_inferno_blade", SurvivalItemType.INFERNO_BLADE, 1, listOf(SurvivalItemType.EMBER_CORE to 2, SurvivalItemType.OBSIDIAN to 4, SurvivalItemType.FIRE_CRYSTAL to 2), requiresWorkbench = true, unlockLevel = 4),
+        CraftRecipe("craft_swiftness_boots", SurvivalItemType.SWIFTNESS_BOOTS, 1, listOf(SurvivalItemType.ANIMAL_WOOL to 2, SurvivalItemType.SOLAR_CRYSTAL to 2, SurvivalItemType.IRON_INGOT to 1), requiresWorkbench = true, unlockLevel = 2),
+        CraftRecipe("craft_regen_ring", SurvivalItemType.REGEN_RING, 1, listOf(SurvivalItemType.IRON_INGOT to 2, SurvivalItemType.HEALING_POTION to 2, SurvivalItemType.GLOW_SPORE to 2), requiresWorkbench = true, unlockLevel = 3),
+        CraftRecipe("craft_warrior_emblem", SurvivalItemType.WARRIOR_EMBLEM, 1, listOf(SurvivalItemType.MINERS_BRASS to 2, SurvivalItemType.IRON_INGOT to 3, SurvivalItemType.FIRE_CRYSTAL to 1), requiresWorkbench = true, unlockLevel = 3),
+        CraftRecipe("craft_miner_charm", SurvivalItemType.MINER_CHARM, 1, listOf(SurvivalItemType.MINERS_BRASS to 2, SurvivalItemType.COAL to 3, SurvivalItemType.TORCH to 2), requiresWorkbench = true, unlockLevel = 2),
+        CraftRecipe("craft_lava_charm", SurvivalItemType.LAVA_CHARM, 1, listOf(SurvivalItemType.EMBER_CORE to 1, SurvivalItemType.OBSIDIAN to 3, SurvivalItemType.HEAT_MATERIAL to 2), requiresWorkbench = true, unlockLevel = 3),
+        CraftRecipe("craft_spore_charm", SurvivalItemType.SPORE_CHARM, 1, listOf(SurvivalItemType.ABYSS_SPORE to 2, SurvivalItemType.GLOW_MUSHROOM to 2), requiresWorkbench = true, unlockLevel = 2),
+        CraftRecipe("craft_crystal_core", SurvivalItemType.CRYSTAL_CORE, 1, listOf(SurvivalItemType.PRISM_SHARD to 2, SurvivalItemType.CRYSTAL to 3, SurvivalItemType.ENERGY_SHARD to 1), requiresWorkbench = true, unlockLevel = 3),
+        CraftRecipe("craft_ankh_shield", SurvivalItemType.ANKH_SHIELD, 1, listOf(SurvivalItemType.RUNE_TABLET to 2, SurvivalItemType.PROTECTIVE_AMULET to 1, SurvivalItemType.ICE_STONE to 1), requiresWorkbench = true, unlockLevel = 4)
     )
 }

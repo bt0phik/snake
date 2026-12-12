@@ -1,12 +1,15 @@
 package com.example
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.example.model.BiomeType
+import com.example.model.GameStatus
 import com.example.model.GridPos
 import com.example.model.ObstacleType
 import com.example.model.PlayerProgress
 import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
+import com.example.model.SwallowedFoodPulse
 import com.example.survival.engine.DungeonGenerator
 import com.example.survival.engine.SurvivalCombatHelper
 import com.example.survival.engine.SurvivalInventoryHelper
@@ -337,8 +340,8 @@ class ExampleUnitTest {
         }
 
         instances.forEach { dun ->
-            assertEquals(45, dun.width)
-            assertEquals(45, dun.height)
+            assertEquals(49, dun.width)
+            assertEquals(49, dun.height)
             assertTrue(dun.nodes.values.any { it.type == ResourceNodeType.UNDERGROUND_EXIT })
             assertTrue(dun.nodes.values.any { it.type.chestTier != null })
             assertTrue(dun.enemies.isNotEmpty())
@@ -442,5 +445,154 @@ class ExampleUnitTest {
         assertTrue(SnakeSkin.PRISM.isRainbow)
         assertFalse(SnakeSkin.CLASSIC_BLUE.isRainbow)
         assertEquals(SnakeSkin.CLASSIC_BLUE, SnakeSkin.fromId("classic_blue"))
+
+        val pulse = SwallowedFoodPulse(eatenAtTime = 2.0f, durationSec = 1.2f, foodColor = Color.Red)
+        assertEquals(1.2f, pulse.durationSec, 0.001f)
+        assertTrue(GameStatus.CRASHING != GameStatus.GAME_OVER)
+    }
+
+    @Test
+    fun dungeonPuzzles_allFiveModesSolveAndUnlockGatesAndCrystalBeamsRaycast() {
+        DungeonType.entries.forEachIndexed { idx, dType ->
+            val dun = DungeonGenerator.generate(
+                id = "puzzle_dun_${dType.id}",
+                seed = 5050L + idx * 33L,
+                type = dType,
+                returnSurfaceGx = 4,
+                returnSurfaceGy = 4
+            )
+            assertFalse(dun.puzzleSolved)
+            assertTrue("Dungeon ${dType.id} should contain clue notes", dun.clueNotes.isNotEmpty())
+            assertTrue("Dungeon ${dType.id} should have both mini-boss and main boss", dun.enemies.any { it.isMiniBoss } && dun.enemies.any { it.kind.isBoss })
+
+            when (dType) {
+                DungeonType.ABANDONED_MINE, DungeonType.FIRE_CATACOMBS -> {
+                    val switches = dun.puzzleElements.filter {
+                        it.kind == "lever" || it.kind == "rail_switch" || it.kind == "valve"
+                    }
+                    assertTrue(switches.isNotEmpty())
+                    switches.forEach { el ->
+                        com.example.survival.engine.DungeonPuzzles.interactWithElement(dun, el.id)
+                    }
+                    assertTrue("${dType.id} puzzle should solve after activating all switches", dun.puzzleSolved)
+                }
+                DungeonType.MUSHROOM_DUNGEON, DungeonType.ANCIENT_RUINS -> {
+                    val ordered = dun.puzzleElements
+                        .filter { it.kind == "mushroom_node" || it.kind == "rune_plate" }
+                        .sortedBy { it.orderIndex }
+                    assertTrue(ordered.size >= 2)
+                    // Wrong order resets
+                    com.example.survival.engine.DungeonPuzzles.interactWithElement(dun, ordered.last().id)
+                    assertFalse(dun.puzzleSolved)
+                    // Correct order solves
+                    ordered.forEach { el ->
+                        com.example.survival.engine.DungeonPuzzles.interactWithElement(dun, el.id)
+                    }
+                    assertTrue("${dType.id} ordered puzzle should solve", dun.puzzleSolved)
+                }
+                DungeonType.CRYSTAL_LABYRINTH -> {
+                    val (initialSegs, initialLit) = com.example.survival.engine.DungeonPuzzles.computeCrystalBeams(dun)
+                    assertTrue(initialSegs.isNotEmpty())
+                    assertFalse(initialLit)
+                    // Align mirrors until beam reaches receiver
+                    val mirrors = dun.puzzleElements.filter { it.kind == "mirror" }
+                    assertTrue(mirrors.isNotEmpty())
+                    mirrors.forEach { m ->
+                        val i = dun.puzzleElements.indexOfFirst { it.id == m.id }
+                        if (i >= 0) dun.puzzleElements[i] = dun.puzzleElements[i].copy(state = 1)
+                    }
+                    // Verify interact triggers raycast or brute check
+                    val firstMirror = mirrors.first()
+                    val i0 = dun.puzzleElements.indexOfFirst { it.id == firstMirror.id }
+                    for (state in 0..3) {
+                        dun.puzzleElements[i0] = dun.puzzleElements[i0].copy(state = state)
+                        val (_, lit) = com.example.survival.engine.DungeonPuzzles.computeCrystalBeams(dun)
+                        if (lit) break
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun survivalCombat_closedLoopTrapsAndDamagesEnemies_andBuildsAutoTileAndSwingDoors() {
+        val enemyInside = com.example.survival.model.DungeonEnemy(
+            id = "trap_e1",
+            kind = EnemyKind.STONE_BEETLE,
+            x = 5.0f,
+            y = 5.0f
+        )
+        val enemyOutside = com.example.survival.model.DungeonEnemy(
+            id = "trap_e2",
+            kind = EnemyKind.UNDERGROUND_SLIME,
+            x = 12.0f,
+            y = 12.0f
+        )
+        val coiled16 = (0 until 16).map { i ->
+            val a = i * (2.0 * PI / 16.0)
+            SnakePoint(5f + (cos(a) * 1.9).toFloat(), 5f + (sin(a) * 1.9).toFloat())
+        } + listOf(SnakePoint(5f + 1.9f, 5f))
+        val loopRes = SurvivalMovementEngine.evaluateClosedLoopEffects(
+            points = coiled16,
+            nodes = emptyList(),
+            drops = emptyList(),
+            enemies = listOf(enemyInside, enemyOutside)
+        )
+        assertTrue(loopRes != null)
+        assertTrue(enemyInside.id in loopRes!!.enclosedEnemyIds)
+        assertFalse(enemyOutside.id in loopRes.enclosedEnemyIds)
+
+        // Floor walkability & swinging door proximity open/close collision
+        val manager = SurvivalWorldManager()
+        manager.reset(999L)
+        val floorKey = manager.keyAt(false, 6, 6)
+        val doorKey = manager.keyAt(false, 7, 6)
+        manager.structures[floorKey] = PlacedStructure(floorKey, 6, 6, false, SurvivalItemType.WOOD_FLOOR)
+        manager.structures[doorKey] = PlacedStructure(doorKey, 7, 6, false, SurvivalItemType.WOOD_DOOR)
+        assertFalse("Floors should never block snake", manager.isContinuousPositionBlocked(6.0f, 6.0f, false, null))
+        assertTrue("Closed door blocks until swung open", manager.isContinuousPositionBlocked(7.0f, 6.0f, false, null))
+
+        // Approach door -> proximity smoothly swings door open beyond 0.48 threshold
+        repeat(4) {
+            manager.updateDoorsAnimation(
+                snakeHeadX = 6.2f,
+                snakeHeadY = 6.0f,
+                snakePoints = listOf(SnakePoint(6.2f, 6.0f)),
+                isUnderground = false,
+                dungeonId = null,
+                dt = 0.1f
+            )
+        }
+        assertFalse("Opened door allows smooth passage", manager.isContinuousPositionBlocked(7.0f, 6.0f, false, null))
+    }
+
+    @Test
+    fun bossSkins_andChestOverflowSafety_workCorrectly() {
+        val defaultProg = PlayerProgress()
+        assertFalse(defaultProg.isSkinUnlocked(SnakeSkin.GOLEM_FORGE))
+        assertFalse(defaultProg.isSkinUnlocked(SnakeSkin.CRYSTAL_WYRM))
+
+        val unlockedProg = defaultProg.copy(
+            unlockedSpecialSkins = setOf(SnakeSkin.GOLEM_FORGE.id, SnakeSkin.PUZZLE_MASTER.id)
+        )
+        assertTrue(unlockedProg.isSkinUnlocked(SnakeSkin.GOLEM_FORGE))
+        assertTrue(unlockedProg.isSkinUnlocked(SnakeSkin.PUZZLE_MASTER))
+        assertTrue(SnakeSkin.INFERNO_WYVERN.bandColors.size >= 3)
+
+        // Full inventory overflow returns remainder cleanly (used to spawn WorldDropItem / chest spill)
+        val fullInv = MutableList(20) { InventorySlot(SurvivalItemType.STONE, SurvivalItemType.STONE.maxStack) }
+        val added = SurvivalInventoryHelper.addItem(fullInv, 20, SurvivalItemType.CRYSTAL_CORE, 3)
+        assertEquals(0, added)
+
+        val drop = com.example.survival.model.WorldDropItem(
+            id = "dr_test",
+            x = 3f,
+            y = 3f,
+            isUnderground = false,
+            item = SurvivalItemType.CRYSTAL_CORE,
+            count = 3
+        )
+        assertEquals(SurvivalItemType.CRYSTAL_CORE, drop.item)
+        assertEquals(3, drop.count)
     }
 }

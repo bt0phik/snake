@@ -207,6 +207,66 @@ class SoundEngine {
         )
     }
 
+    fun playPuzzleStep() {
+        if (!settings.sfxEnabled) return
+        playToneSequence(
+            floatArrayOf(523.25f, 659.25f),
+            noteDurationMs = 55,
+            decay = 9f,
+            gain = 0.20f
+        )
+    }
+
+    fun playPuzzleSolved() {
+        if (!settings.sfxEnabled) return
+        playToneSequence(
+            floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f),
+            noteDurationMs = 95,
+            decay = 4.2f,
+            gain = 0.30f
+        )
+    }
+
+    fun playDoorToggle() {
+        if (!settings.sfxEnabled) return
+        playToneSequence(
+            floatArrayOf(310f, 390f),
+            noteDurationMs = 45,
+            decay = 12f,
+            gain = 0.16f
+        )
+    }
+
+    fun playBossWarning() {
+        if (!settings.sfxEnabled) return
+        playToneSequence(
+            floatArrayOf(196f, 185f, 146.83f),
+            noteDurationMs = 140,
+            decay = 3.5f,
+            gain = 0.32f
+        )
+    }
+
+    fun playBossAttack() {
+        if (!settings.sfxEnabled) return
+        playToneSequence(
+            floatArrayOf(246.94f, 174.61f),
+            noteDurationMs = 80,
+            decay = 7.5f,
+            gain = 0.25f
+        )
+    }
+
+    fun playLoopCollect() {
+        if (!settings.sfxEnabled) return
+        playToneSequence(
+            floatArrayOf(440f, 587.33f, 880f, 1174.66f),
+            noteDurationMs = 60,
+            decay = 6.5f,
+            gain = 0.28f
+        )
+    }
+
     private fun playToneSequence(
         freqs: FloatArray,
         noteDurationMs: Int,

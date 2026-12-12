@@ -25,6 +25,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AudioSettings
@@ -161,7 +165,7 @@ fun SettingsScreen(
                             Column {
                                 Text("Звуковые эффекты", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "Сбор яблок, открытия и переходы",
+                                    "Сбор яблок, головоломки, двери и боссы",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -196,36 +200,116 @@ fun SettingsScreen(
                 tonalElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.TouchApp, contentDescription = null)
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
-                            Text("Кнопки управления на экране", style = MaterialTheme.typography.titleMedium)
+                            Text("Управление змейкой", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                             Text(
-                                "Свайпы работают всегда. Кнопки в углу удобны для точных поворотов.",
-                                style = MaterialTheme.typography.bodyMedium,
+                                "Свободный свайп по экрану или классическая крестовина",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Switch(
-                        checked = settings.showTouchDpad,
-                        onCheckedChange = { enabled ->
-                            onUpdateSettings { it.copy(showTouchDpad = enabled) }
-                        },
-                        modifier = Modifier.testTag("dpad_switch")
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = settings.controlMode == "swipe",
+                            onClick = { onUpdateSettings { it.copy(controlMode = "swipe") } },
+                            label = { Text("Свайп везде") },
+                            modifier = Modifier.testTag("control_mode_swipe")
+                        )
+                        FilterChip(
+                            selected = settings.controlMode == "dpad",
+                            onClick = { onUpdateSettings { it.copy(controlMode = "dpad", showTouchDpad = true) } },
+                            label = { Text("Касание / Кнопки") },
+                            modifier = Modifier.testTag("control_mode_dpad")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Кнопки поворота в Классике", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = settings.showTouchDpad,
+                            onCheckedChange = { enabled ->
+                                onUpdateSettings { it.copy(showTouchDpad = enabled) }
+                            },
+                            modifier = Modifier.testTag("dpad_switch")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Подсказки на экране", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = settings.showHudHints,
+                            onCheckedChange = { enabled ->
+                                onUpdateSettings { it.copy(showHudHints = enabled) }
+                            },
+                            modifier = Modifier.testTag("hud_hints_switch")
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Tune, contentDescription = null)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("Графика и эффекты", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = settings.graphicsQuality == "high",
+                            onClick = { onUpdateSettings { it.copy(graphicsQuality = "high") } },
+                            label = { Text("Высокая (с освещением)") },
+                            modifier = Modifier.testTag("gfx_high_chip")
+                        )
+                        FilterChip(
+                            selected = settings.graphicsQuality == "low",
+                            onClick = { onUpdateSettings { it.copy(graphicsQuality = "low") } },
+                            label = { Text("Экономная") },
+                            modifier = Modifier.testTag("gfx_low_chip")
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Language, contentDescription = null)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("Язык интерфейса", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = settings.language == "ru",
+                            onClick = { onUpdateSettings { it.copy(language = "ru") } },
+                            label = { Text("Русский") },
+                            modifier = Modifier.testTag("lang_ru_chip")
+                        )
+                        FilterChip(
+                            selected = settings.language == "en",
+                            onClick = { onUpdateSettings { it.copy(language = "en") } },
+                            label = { Text("English") },
+                            modifier = Modifier.testTag("lang_en_chip")
+                        )
+                    }
                 }
             }
 

@@ -1,0 +1,433 @@
+package com.example.ui.survival
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.survival.model.EquipmentSlot
+import com.example.survival.model.ItemCategory
+import com.example.survival.model.ItemRarity
+import com.example.survival.model.SurvivalItemType
+
+@Composable
+fun ItemVectorIcon(
+    item: SurvivalItemType,
+    modifier: Modifier = Modifier,
+    sizeDp: Dp = 32.dp,
+    showRarityFrame: Boolean = true
+) {
+    val rarity = item.effectiveRarity
+    val shape = RoundedCornerShape((sizeDp.value * 0.28f).dp)
+    val frameAlpha = when (rarity) {
+        ItemRarity.COMMON -> 0.22f
+        ItemRarity.UNCOMMON -> 0.55f
+        ItemRarity.RARE -> 0.78f
+        ItemRarity.EPIC -> 0.88f
+        ItemRarity.LEGENDARY -> 0.96f
+    }
+    Box(
+        modifier = modifier
+            .size(sizeDp)
+            .clip(shape)
+            .background(
+                if (showRarityFrame) {
+                    Brush.radialGradient(
+                        listOf(
+                            rarity.color.copy(alpha = if (rarity == ItemRarity.COMMON) 0.14f else 0.28f),
+                            Color(0xFF1A222D).copy(alpha = 0.72f)
+                        )
+                    )
+                } else {
+                    Brush.radialGradient(listOf(Color.Transparent, Color.Transparent))
+                }
+            )
+            .then(
+                if (showRarityFrame) {
+                    Modifier.border(
+                        width = if (rarity == ItemRarity.COMMON) 1.dp else 1.5.dp,
+                        color = rarity.color.copy(alpha = frameAlpha),
+                        shape = shape
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .padding(if (showRarityFrame) 3.dp else 1.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawProceduralItemVector(item)
+        }
+    }
+}
+
+fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
+    val w = size.width
+    val h = size.height
+    val cx = w * 0.5f
+    val cy = h * 0.5f
+    val m = size.minDimension
+    val p = item.primaryColor
+    val a = item.accentColor
+
+    when (item) {
+        // Pickaxes & Hammers
+        SurvivalItemType.WOOD_PICK, SurvivalItemType.ADVANCED_PICKAXE -> {
+            drawLine(Color(0xFF7D5432), Offset(w * 0.22f, h * 0.82f), Offset(w * 0.76f, h * 0.24f), strokeWidth = m * 0.14f, cap = StrokeCap.Round)
+            val head = Path().apply {
+                moveTo(w * 0.28f, h * 0.18f)
+                quadraticTo(w * 0.65f, h * 0.12f, w * 0.86f, h * 0.52f)
+                quadraticTo(w * 0.64f, h * 0.36f, w * 0.28f, h * 0.18f)
+                close()
+            }
+            drawPath(head, p)
+            drawPath(head, a, style = Stroke(width = m * 0.06f))
+        }
+        SurvivalItemType.MINER_HAMMER -> {
+            drawLine(Color(0xFF7D5432), Offset(w * 0.22f, h * 0.82f), Offset(w * 0.66f, h * 0.36f), strokeWidth = m * 0.15f, cap = StrokeCap.Round)
+            rotate(-42f, Offset(w * 0.65f, h * 0.35f)) {
+                drawRoundRect(p, Offset(w * 0.42f, h * 0.18f), Size(w * 0.46f, h * 0.30f), CornerRadius(m * 0.08f))
+                drawRoundRect(a, Offset(w * 0.44f, h * 0.20f), Size(w * 0.42f, h * 0.10f), CornerRadius(m * 0.04f))
+            }
+        }
+        SurvivalItemType.SPORE_STAFF -> {
+            drawLine(p, Offset(w * 0.24f, h * 0.84f), Offset(w * 0.68f, h * 0.34f), strokeWidth = m * 0.12f, cap = StrokeCap.Round)
+            drawCircle(a.copy(alpha = 0.40f), m * 0.24f, Offset(w * 0.72f, h * 0.28f))
+            drawCircle(a, m * 0.15f, Offset(w * 0.72f, h * 0.28f))
+            drawCircle(Color.White, m * 0.06f, Offset(w * 0.69f, h * 0.24f))
+        }
+
+        // Spears & Blades
+        SurvivalItemType.WOOD_SPEAR, SurvivalItemType.IRON_SPEAR -> {
+            drawLine(Color(0xFF8C6239), Offset(w * 0.16f, h * 0.84f), Offset(w * 0.64f, h * 0.36f), strokeWidth = m * 0.11f, cap = StrokeCap.Round)
+            val tip = Path().apply {
+                moveTo(w * 0.88f, h * 0.12f)
+                lineTo(w * 0.72f, h * 0.44f)
+                lineTo(w * 0.56f, h * 0.28f)
+                close()
+            }
+            drawPath(tip, p)
+            drawPath(tip, a, style = Stroke(width = m * 0.05f))
+        }
+        SurvivalItemType.CRYSTAL_BLADE, SurvivalItemType.INFERNO_BLADE -> {
+            drawLine(Color(0xFF3E2D24), Offset(w * 0.18f, h * 0.82f), Offset(w * 0.34f, h * 0.66f), strokeWidth = m * 0.12f, cap = StrokeCap.Round)
+            drawLine(Color(0xFFFFD54F), Offset(w * 0.26f, h * 0.56f), Offset(w * 0.44f, h * 0.74f), strokeWidth = m * 0.10f, cap = StrokeCap.Round)
+            val blade = Path().apply {
+                moveTo(w * 0.88f, h * 0.12f)
+                lineTo(w * 0.42f, h * 0.68f)
+                lineTo(w * 0.32f, h * 0.58f)
+                close()
+            }
+            drawPath(blade, p)
+            drawLine(a, Offset(w * 0.38f, h * 0.62f), Offset(w * 0.84f, h * 0.16f), strokeWidth = m * 0.06f, cap = StrokeCap.Round)
+        }
+
+        // Armor Helmets
+        SurvivalItemType.WOOD_HELMET, SurvivalItemType.STONE_HELMET,
+        SurvivalItemType.IRON_HELMET, SurvivalItemType.CRYSTAL_HELMET,
+        SurvivalItemType.MAGIC_HELMET -> {
+            drawRoundRect(p, Offset(w * 0.18f, h * 0.20f), Size(w * 0.64f, h * 0.58f), CornerRadius(m * 0.26f))
+            drawRoundRect(a, Offset(w * 0.28f, h * 0.42f), Size(w * 0.44f, h * 0.16f), CornerRadius(m * 0.06f))
+            drawRoundRect(Color(0xFF171D26), Offset(w * 0.30f, h * 0.56f), Size(w * 0.40f, h * 0.16f), CornerRadius(m * 0.04f))
+        }
+
+        // Armor Chestplates
+        SurvivalItemType.WOOD_CHESTPLATE, SurvivalItemType.STONE_CHESTPLATE,
+        SurvivalItemType.IRON_CHESTPLATE, SurvivalItemType.CRYSTAL_CHESTPLATE,
+        SurvivalItemType.MAGIC_CHESTPLATE -> {
+            drawRoundRect(p, Offset(w * 0.14f, h * 0.20f), Size(w * 0.72f, h * 0.24f), CornerRadius(m * 0.10f))
+            drawRoundRect(p, Offset(w * 0.26f, h * 0.24f), Size(w * 0.48f, h * 0.58f), CornerRadius(m * 0.10f))
+            drawCircle(a, m * 0.12f, Offset(cx, h * 0.48f))
+        }
+
+        // Armor Body Guards
+        SurvivalItemType.WOOD_BODY_GUARD, SurvivalItemType.STONE_BODY_GUARD,
+        SurvivalItemType.IRON_BODY_GUARD, SurvivalItemType.CRYSTAL_BODY_GUARD,
+        SurvivalItemType.MAGIC_BODY_GUARD -> {
+            val shield = Path().apply {
+                moveTo(cx, h * 0.14f)
+                lineTo(w * 0.82f, h * 0.28f)
+                lineTo(w * 0.72f, h * 0.68f)
+                lineTo(cx, h * 0.86f)
+                lineTo(w * 0.28f, h * 0.68f)
+                lineTo(w * 0.18f, h * 0.28f)
+                close()
+            }
+            drawPath(shield, p)
+            drawPath(shield, a, style = Stroke(width = m * 0.07f))
+        }
+
+        // Armor Tail Guards
+        SurvivalItemType.WOOD_TAIL_GUARD, SurvivalItemType.STONE_TAIL_GUARD,
+        SurvivalItemType.IRON_TAIL_GUARD, SurvivalItemType.CRYSTAL_TAIL_GUARD,
+        SurvivalItemType.MAGIC_TAIL_GUARD -> {
+            val tail = Path().apply {
+                moveTo(w * 0.22f, h * 0.76f)
+                quadraticTo(w * 0.34f, h * 0.24f, w * 0.82f, h * 0.22f)
+                lineTo(w * 0.64f, h * 0.66f)
+                close()
+            }
+            drawPath(tail, p)
+            drawPath(tail, a, style = Stroke(width = m * 0.06f))
+        }
+
+        // Rings
+        SurvivalItemType.IRON_RING, SurvivalItemType.MAGIC_RING, SurvivalItemType.REGEN_RING -> {
+            drawCircle(p, m * 0.28f, Offset(cx, cy + m * 0.05f), style = Stroke(width = m * 0.11f))
+            drawCircle(a, m * 0.12f, Offset(cx, cy - m * 0.23f))
+            drawCircle(Color.White.copy(alpha = 0.8f), m * 0.045f, Offset(cx - m * 0.03f, cy - m * 0.25f))
+        }
+
+        // Boots
+        SurvivalItemType.SWIFTNESS_BOOTS -> {
+            drawRoundRect(p, Offset(w * 0.28f, h * 0.20f), Size(w * 0.28f, h * 0.56f), CornerRadius(m * 0.08f))
+            drawRoundRect(p, Offset(w * 0.28f, h * 0.54f), Size(w * 0.52f, h * 0.24f), CornerRadius(m * 0.10f))
+            drawLine(a, Offset(w * 0.16f, h * 0.32f), Offset(w * 0.32f, h * 0.24f), strokeWidth = m * 0.07f, cap = StrokeCap.Round)
+            drawLine(a, Offset(w * 0.14f, h * 0.44f), Offset(w * 0.28f, h * 0.38f), strokeWidth = m * 0.07f, cap = StrokeCap.Round)
+        }
+
+        // Amulets, Talismans, Emblems & Relics
+        SurvivalItemType.EXPLORER_AMULET, SurvivalItemType.PROTECTIVE_AMULET,
+        SurvivalItemType.FOREST_TALISMAN, SurvivalItemType.ICE_STONE,
+        SurvivalItemType.WARRIOR_EMBLEM, SurvivalItemType.MINER_CHARM,
+        SurvivalItemType.LAVA_CHARM, SurvivalItemType.SPORE_CHARM,
+        SurvivalItemType.CRYSTAL_CORE, SurvivalItemType.ANKH_SHIELD -> {
+            drawCircle(Color(0xFFD9C788), m * 0.24f, Offset(cx, h * 0.34f), style = Stroke(width = m * 0.055f))
+            val gem = Path().apply {
+                moveTo(cx, h * 0.32f)
+                lineTo(w * 0.78f, h * 0.58f)
+                lineTo(cx, h * 0.86f)
+                lineTo(w * 0.22f, h * 0.58f)
+                close()
+            }
+            drawPath(gem, p)
+            drawPath(gem, a, style = Stroke(width = m * 0.06f))
+            drawCircle(a, m * 0.10f, Offset(cx, h * 0.58f))
+        }
+
+        // Key
+        SurvivalItemType.ANCIENT_KEY -> {
+            drawCircle(p, m * 0.17f, Offset(w * 0.30f, cy), style = Stroke(width = m * 0.09f))
+            drawLine(p, Offset(w * 0.46f, cy), Offset(w * 0.84f, cy), strokeWidth = m * 0.09f, cap = StrokeCap.Round)
+            drawLine(p, Offset(w * 0.70f, cy), Offset(w * 0.70f, h * 0.68f), strokeWidth = m * 0.08f, cap = StrokeCap.Round)
+            drawLine(p, Offset(w * 0.82f, cy), Offset(w * 0.82f, h * 0.66f), strokeWidth = m * 0.08f, cap = StrokeCap.Round)
+        }
+
+        // Compass
+        SurvivalItemType.MAGIC_COMPASS -> {
+            drawCircle(p, m * 0.36f, Offset(cx, cy))
+            drawCircle(Color(0xFF1A222D), m * 0.26f, Offset(cx, cy))
+            val n1 = Path().apply {
+                moveTo(w * 0.68f, h * 0.30f)
+                lineTo(cx + m * 0.05f, cy + m * 0.05f)
+                lineTo(cx - m * 0.05f, cy - m * 0.05f)
+                close()
+            }
+            drawPath(n1, Color(0xFFFF5E6C))
+            val n2 = Path().apply {
+                moveTo(w * 0.32f, h * 0.70f)
+                lineTo(cx + m * 0.05f, cy + m * 0.05f)
+                lineTo(cx - m * 0.05f, cy - m * 0.05f)
+                close()
+            }
+            drawPath(n2, a)
+        }
+
+        // Collector Bag
+        SurvivalItemType.COLLECTOR_BAG -> {
+            drawRoundRect(p, Offset(w * 0.20f, h * 0.28f), Size(w * 0.60f, h * 0.56f), CornerRadius(m * 0.18f))
+            drawRoundRect(a, Offset(w * 0.26f, h * 0.16f), Size(w * 0.48f, h * 0.22f), CornerRadius(m * 0.10f))
+            drawCircle(Color(0xFFFFD54F), m * 0.07f, Offset(cx, h * 0.46f))
+        }
+
+        // Potions & Soups
+        SurvivalItemType.HEALING_POTION -> {
+            drawRoundRect(Color(0xFFD4A054), Offset(w * 0.40f, h * 0.14f), Size(w * 0.20f, h * 0.14f), CornerRadius(m * 0.04f))
+            drawRoundRect(Color(0xFFD6E6F2), Offset(w * 0.36f, h * 0.26f), Size(w * 0.28f, h * 0.16f), CornerRadius(m * 0.04f))
+            drawCircle(p, m * 0.28f, Offset(cx, h * 0.62f))
+            drawCircle(a.copy(alpha = 0.7f), m * 0.10f, Offset(cx - m * 0.09f, h * 0.55f))
+        }
+        SurvivalItemType.MUSHROOM_SOUP, SurvivalItemType.FRUIT_SALAD -> {
+            drawArc(p, 0f, 180f, true, Offset(w * 0.16f, h * 0.36f), Size(w * 0.68f, h * 0.48f))
+            drawOval(a, Offset(w * 0.18f, h * 0.42f), Size(w * 0.64f, h * 0.18f))
+        }
+        SurvivalItemType.BERRY_PIE -> {
+            drawCircle(Color(0xFFE0A958), m * 0.36f, Offset(cx, cy))
+            drawCircle(p, m * 0.26f, Offset(cx, cy))
+            drawCircle(a, m * 0.08f, Offset(cx - m * 0.08f, cy - m * 0.04f))
+        }
+
+        // Apples & Fruits
+        SurvivalItemType.RED_APPLE, SurvivalItemType.GOLDEN_APPLE,
+        SurvivalItemType.MAGIC_APPLE, SurvivalItemType.RAINBOW_APPLE,
+        SurvivalItemType.FOREST_FRUIT, SurvivalItemType.MAGIC_FRUIT -> {
+            val appleCol = if (item == SurvivalItemType.RAINBOW_APPLE) Color(0xFFFF66B8) else p
+            drawCircle(appleCol, m * 0.32f, Offset(cx, h * 0.56f))
+            drawRoundRect(Color(0xFF66BA7E), Offset(cx + m * 0.02f, h * 0.14f), Size(w * 0.22f, h * 0.14f), CornerRadius(m * 0.07f))
+            drawCircle(a.copy(alpha = 0.8f), m * 0.09f, Offset(cx - m * 0.11f, h * 0.46f))
+        }
+        SurvivalItemType.BERRY, SurvivalItemType.BLUEBERRY -> {
+            drawCircle(p, m * 0.18f, Offset(w * 0.38f, h * 0.56f))
+            drawCircle(p, m * 0.18f, Offset(w * 0.62f, h * 0.58f))
+            drawCircle(a, m * 0.15f, Offset(w * 0.50f, h * 0.40f))
+        }
+        SurvivalItemType.CARROT -> {
+            drawRoundRect(a, Offset(w * 0.42f, h * 0.14f), Size(w * 0.16f, h * 0.20f), CornerRadius(m * 0.06f))
+            val body = Path().apply {
+                moveTo(w * 0.32f, h * 0.32f)
+                lineTo(w * 0.68f, h * 0.32f)
+                lineTo(cx, h * 0.86f)
+                close()
+            }
+            drawPath(body, p)
+        }
+        SurvivalItemType.MUSHROOM, SurvivalItemType.GLOW_MUSHROOM, SurvivalItemType.DRIED_MUSHROOMS -> {
+            drawRoundRect(Color(0xFFF6E7D7), Offset(w * 0.38f, h * 0.48f), Size(w * 0.24f, h * 0.34f), CornerRadius(m * 0.08f))
+            drawRoundRect(p, Offset(w * 0.16f, h * 0.20f), Size(w * 0.68f, h * 0.36f), CornerRadius(m * 0.18f))
+            drawCircle(a, m * 0.07f, Offset(w * 0.36f, h * 0.34f))
+            drawCircle(a, m * 0.06f, Offset(w * 0.60f, h * 0.38f))
+        }
+
+        // Wood & Planks & Ingots
+        SurvivalItemType.WOOD, SurvivalItemType.CACTUS_WOOD,
+        SurvivalItemType.MAGIC_WOOD, SurvivalItemType.MUSHROOM_WOOD -> {
+            rotate(-25f, Offset(cx, cy)) {
+                drawRoundRect(p, Offset(w * 0.14f, h * 0.34f), Size(w * 0.72f, h * 0.32f), CornerRadius(m * 0.12f))
+                drawCircle(a, m * 0.12f, Offset(w * 0.76f, cy))
+            }
+        }
+        SurvivalItemType.IRON_INGOT, SurvivalItemType.MINERS_BRASS, SurvivalItemType.HEAT_MATERIAL -> {
+            val ingot = Path().apply {
+                moveTo(w * 0.24f, h * 0.30f)
+                lineTo(w * 0.78f, h * 0.30f)
+                lineTo(w * 0.88f, h * 0.70f)
+                lineTo(w * 0.12f, h * 0.70f)
+                close()
+            }
+            drawPath(ingot, p)
+            drawRoundRect(a, Offset(w * 0.28f, h * 0.36f), Size(w * 0.44f, h * 0.14f), CornerRadius(m * 0.04f))
+        }
+
+        // Crystals & Shards & Cores
+        SurvivalItemType.CRYSTAL, SurvivalItemType.FIRE_CRYSTAL,
+        SurvivalItemType.SOLAR_CRYSTAL, SurvivalItemType.FROST_CRYSTAL,
+        SurvivalItemType.ENERGY_SHARD, SurvivalItemType.PRISM_SHARD,
+        SurvivalItemType.SPEED_CRYSTAL, SurvivalItemType.TELEPORT_CRYSTAL -> {
+            val crystal = Path().apply {
+                moveTo(cx, h * 0.12f)
+                lineTo(w * 0.78f, cy)
+                lineTo(cx, h * 0.88f)
+                lineTo(w * 0.22f, cy)
+                close()
+            }
+            drawPath(crystal, p)
+            drawPath(crystal, a, style = Stroke(width = m * 0.06f))
+            drawCircle(a, m * 0.09f, Offset(cx - m * 0.06f, cy - m * 0.12f))
+        }
+        SurvivalItemType.EMBER_CORE, SurvivalItemType.ABYSS_SPORE, SurvivalItemType.GLOW_SPORE, SurvivalItemType.MAGIC_ESSENCE -> {
+            drawCircle(p.copy(alpha = 0.35f), m * 0.38f, Offset(cx, cy))
+            drawCircle(p, m * 0.25f, Offset(cx, cy))
+            drawCircle(a, m * 0.12f, Offset(cx - m * 0.05f, cy - m * 0.05f))
+        }
+        SurvivalItemType.RUNE_TABLET -> {
+            drawRoundRect(p, Offset(w * 0.20f, h * 0.16f), Size(w * 0.60f, h * 0.68f), CornerRadius(m * 0.12f))
+            drawCircle(a, m * 0.14f, Offset(cx, cy), style = Stroke(width = m * 0.07f))
+            drawLine(a, Offset(cx, h * 0.28f), Offset(cx, h * 0.72f), strokeWidth = m * 0.06f, cap = StrokeCap.Round)
+        }
+
+        // Building: Doors & Gates
+        SurvivalItemType.WOOD_DOOR, SurvivalItemType.GATE -> {
+            drawRoundRect(p, Offset(w * 0.24f, h * 0.14f), Size(w * 0.52f, h * 0.72f), CornerRadius(m * 0.10f))
+            drawRoundRect(a, Offset(w * 0.32f, h * 0.22f), Size(w * 0.36f, h * 0.22f), CornerRadius(m * 0.05f))
+            drawCircle(Color(0xFFFFD54F), m * 0.065f, Offset(w * 0.64f, h * 0.54f))
+        }
+
+        // Building: Floors & Bridges
+        SurvivalItemType.WOOD_FLOOR, SurvivalItemType.WOOD_BRIDGE,
+        SurvivalItemType.MUSHROOM_PLANK, SurvivalItemType.GOLD_HIVE_BLOCK,
+        SurvivalItemType.SAKURA_PLANK -> {
+            drawRoundRect(p, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.64f), CornerRadius(m * 0.10f))
+            drawLine(a, Offset(w * 0.16f, h * 0.40f), Offset(w * 0.84f, h * 0.40f), strokeWidth = m * 0.06f)
+            drawLine(a, Offset(w * 0.16f, h * 0.62f), Offset(w * 0.84f, h * 0.62f), strokeWidth = m * 0.06f)
+        }
+
+        // Building: Walls & Fences
+        SurvivalItemType.WOOD_WALL, SurvivalItemType.STONE_WALL,
+        SurvivalItemType.CACTUS_BLOCK, SurvivalItemType.CRYSTAL_BRICK,
+        SurvivalItemType.OBSIDIAN_WALL, SurvivalItemType.ICE_BRICK -> {
+            drawRoundRect(p, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.64f), CornerRadius(m * 0.12f))
+            drawRoundRect(a.copy(alpha = 0.7f), Offset(w * 0.20f, h * 0.24f), Size(w * 0.28f, h * 0.20f), CornerRadius(m * 0.04f))
+            drawRoundRect(a.copy(alpha = 0.7f), Offset(w * 0.52f, h * 0.50f), Size(w * 0.28f, h * 0.20f), CornerRadius(m * 0.04f))
+        }
+        SurvivalItemType.FENCE -> {
+            drawRoundRect(p, Offset(w * 0.22f, h * 0.20f), Size(w * 0.16f, h * 0.62f), CornerRadius(m * 0.05f))
+            drawRoundRect(p, Offset(w * 0.62f, h * 0.20f), Size(w * 0.16f, h * 0.62f), CornerRadius(m * 0.05f))
+            drawRoundRect(a, Offset(w * 0.14f, h * 0.42f), Size(w * 0.72f, h * 0.16f), CornerRadius(m * 0.04f))
+        }
+
+        // Furniture & Stations
+        SurvivalItemType.CHEST, SurvivalItemType.IMPROVED_CHEST -> {
+            drawRoundRect(p, Offset(w * 0.16f, h * 0.26f), Size(w * 0.68f, h * 0.50f), CornerRadius(m * 0.12f))
+            drawRoundRect(a, Offset(w * 0.16f, h * 0.44f), Size(w * 0.68f, h * 0.11f), CornerRadius(m * 0.03f))
+            drawCircle(Color.White, m * 0.07f, Offset(cx, h * 0.50f))
+        }
+        SurvivalItemType.CAMPFIRE -> {
+            drawLine(Color(0xFF7D5333), Offset(w * 0.22f, h * 0.74f), Offset(w * 0.78f, h * 0.64f), strokeWidth = m * 0.12f, cap = StrokeCap.Round)
+            drawLine(Color(0xFF7D5333), Offset(w * 0.22f, h * 0.64f), Offset(w * 0.78f, h * 0.74f), strokeWidth = m * 0.12f, cap = StrokeCap.Round)
+            drawCircle(p, m * 0.24f, Offset(cx, h * 0.46f))
+            drawCircle(a, m * 0.12f, Offset(cx, h * 0.48f))
+        }
+        SurvivalItemType.WORKBENCH -> {
+            drawRoundRect(p, Offset(w * 0.16f, h * 0.28f), Size(w * 0.68f, h * 0.46f), CornerRadius(m * 0.10f))
+            drawRoundRect(a, Offset(w * 0.24f, h * 0.36f), Size(w * 0.32f, h * 0.16f), CornerRadius(m * 0.04f))
+        }
+        SurvivalItemType.TORCH, SurvivalItemType.LANTERN -> {
+            drawLine(Color(0xFF7D5432), Offset(cx, h * 0.84f), Offset(cx, h * 0.44f), strokeWidth = m * 0.12f, cap = StrokeCap.Round)
+            drawCircle(a.copy(alpha = 0.45f), m * 0.28f, Offset(cx, h * 0.32f))
+            drawCircle(p, m * 0.17f, Offset(cx, h * 0.32f))
+        }
+        SurvivalItemType.BED -> {
+            drawRoundRect(Color(0xFF8F5F38), Offset(w * 0.18f, h * 0.18f), Size(w * 0.64f, h * 0.64f), CornerRadius(m * 0.10f))
+            drawRoundRect(a, Offset(w * 0.26f, h * 0.24f), Size(w * 0.48f, h * 0.16f), CornerRadius(m * 0.06f))
+            drawRoundRect(p, Offset(w * 0.24f, h * 0.42f), Size(w * 0.52f, h * 0.32f), CornerRadius(m * 0.06f))
+        }
+
+        // Seeds & Ore & Default
+        SurvivalItemType.BERRY_SEEDS, SurvivalItemType.FLOWER_SEEDS, SurvivalItemType.GLOW_SEEDS -> {
+            drawCircle(p, m * 0.13f, Offset(w * 0.38f, h * 0.56f))
+            drawCircle(a, m * 0.13f, Offset(w * 0.62f, h * 0.58f))
+            drawCircle(p, m * 0.12f, Offset(w * 0.50f, h * 0.36f))
+        }
+        else -> {
+            if (item.category == ItemCategory.RESOURCES || item.category == ItemCategory.MATERIALS) {
+                drawRoundRect(p, Offset(w * 0.18f, h * 0.22f), Size(w * 0.64f, h * 0.56f), CornerRadius(m * 0.20f))
+                drawCircle(a, m * 0.12f, Offset(w * 0.38f, h * 0.42f))
+                drawCircle(a, m * 0.08f, Offset(w * 0.60f, h * 0.58f))
+            } else {
+                drawRoundRect(p, Offset(w * 0.20f, h * 0.20f), Size(w * 0.60f, h * 0.60f), CornerRadius(m * 0.16f))
+                drawCircle(a, m * 0.14f, Offset(cx, cy))
+            }
+        }
+    }
+}

@@ -33,7 +33,8 @@ enum class SnakeSkin(
     val bodyEndColor: Color,
     val glowColor: Color,
     val eyeColor: Color = Color(0xFF1A241E),
-    val isRainbow: Boolean = false
+    val isRainbow: Boolean = false,
+    val bandColors: List<Color> = emptyList()
 ) {
     CLASSIC_BLUE(
         id = "classic_blue",
@@ -262,6 +263,81 @@ enum class SnakeSkin(
         bodyEndColor = Color(0xFFFFE066),
         glowColor = Color(0x77FF8FD8),
         isRainbow = true
+    ),
+    GOLEM_FORGE(
+        id = "golem_forge",
+        titleRu = "Кованый голем",
+        unlockHintRu = "Победите босса Заброшенной шахты",
+        headColor = Color(0xFF636B78),
+        bodyStartColor = Color(0xFFE0A958),
+        bodyEndColor = Color(0xFF454B54),
+        glowColor = Color(0x66FF9B42),
+        eyeColor = Color(0xFFFFD166),
+        bandColors = listOf(Color(0xFF636B78), Color(0xFFE0A958), Color(0xFF454B54), Color(0xFFFF9B42))
+    ),
+    SHROOM_MYCELIUM(
+        id = "shroom_mycelium",
+        titleRu = "Мицелий",
+        unlockHintRu = "Победите босса Грибного подземелья",
+        headColor = Color(0xFFD94FA4),
+        bodyStartColor = Color(0xFFFFB5E2),
+        bodyEndColor = Color(0xFF7D2E68),
+        glowColor = Color(0x66F279C8),
+        eyeColor = Color(0xFF2B0A22),
+        bandColors = listOf(Color(0xFFD94FA4), Color(0xFFFFD6F4), Color(0xFF9C468B))
+    ),
+    CRYSTAL_WYRM(
+        id = "crystal_wyrm",
+        titleRu = "Кристальный змей",
+        unlockHintRu = "Победите Кристального дракона",
+        headColor = Color(0xFF2DC7D6),
+        bodyStartColor = Color(0xFF9EFFF9),
+        bodyEndColor = Color(0xFF196E96),
+        glowColor = Color(0x774BE6DC),
+        eyeColor = Color(0xFF072230),
+        bandColors = listOf(Color(0xFF2DC7D6), Color(0xFFBAF9F5), Color(0xFF6C9BFF))
+    ),
+    RUNIC_SENTINEL(
+        id = "runic_sentinel",
+        titleRu = "Рунный страж",
+        unlockHintRu = "Победите Древнего хранителя руин",
+        headColor = Color(0xFF3E4757),
+        bodyStartColor = Color(0xFFF5C84C),
+        bodyEndColor = Color(0xFF262D38),
+        glowColor = Color(0x66F5C84C),
+        eyeColor = Color(0xFFFFF3A1),
+        bandColors = listOf(Color(0xFF3E4757), Color(0xFFF5C84C), Color(0xFF2B323E))
+    ),
+    INFERNO_WYVERN(
+        id = "inferno_wyvern",
+        titleRu = "Инферно",
+        unlockHintRu = "Победите Титана Огненных катакомб",
+        headColor = Color(0xFFE03E26),
+        bodyStartColor = Color(0xFFFFB240),
+        bodyEndColor = Color(0xFF3A1614),
+        glowColor = Color(0x77FF6D3B),
+        eyeColor = Color(0xFFFFF0A1),
+        bandColors = listOf(Color(0xFFE03E26), Color(0xFFFFB240), Color(0xFF521B18), Color(0xFFFF6D3B))
+    ),
+    ARCHITECT_GOLD(
+        id = "architect_gold",
+        titleRu = "Зодчий",
+        unlockHintRu = "Постройте уютную базу в Выживании",
+        headColor = Color(0xFFD9943B),
+        bodyStartColor = Color(0xFFF7D58B),
+        bodyEndColor = Color(0xFF7D532B),
+        glowColor = Color(0x66F7D58B),
+        bandColors = listOf(Color(0xFFD9943B), Color(0xFFF7D58B), Color(0xFF8C5D32))
+    ),
+    PUZZLE_MASTER(
+        id = "puzzle_master",
+        titleRu = "Мастер тайн",
+        unlockHintRu = "Решите головоломку в любом подземелье",
+        headColor = Color(0xFF6754D6),
+        bodyStartColor = Color(0xFF4BE6DC),
+        bodyEndColor = Color(0xFFFFD54F),
+        glowColor = Color(0x774BE6DC),
+        bandColors = listOf(Color(0xFF6754D6), Color(0xFF4BE6DC), Color(0xFFFFD54F))
     );
 
     companion object {

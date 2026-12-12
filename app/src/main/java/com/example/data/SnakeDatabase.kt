@@ -42,7 +42,12 @@ data class PlayerProgressEntity(
     val sfxEnabled: Boolean = true,
     val musicVolume: Float = 0.55f,
     val sfxVolume: Float = 0.75f,
-    val showTouchDpad: Boolean = true
+    val showTouchDpad: Boolean = true,
+    val controlMode: String = "swipe",
+    val graphicsQuality: String = "high",
+    val language: String = "ru",
+    val showHudHints: Boolean = true,
+    val unlockedSpecialSkinsCsv: String = ""
 ) {
     fun toPlayerProgress(): PlayerProgress {
         val counts = buildMap {
@@ -77,6 +82,11 @@ data class PlayerProgressEntity(
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .toSet()
+        val specialSkins = unlockedSpecialSkinsCsv
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
         return PlayerProgress(
             highScore = highScore.coerceAtLeast(0),
             totalApplesCollected = totalApplesCollected.coerceAtLeast(0),
@@ -87,7 +97,8 @@ data class PlayerProgressEntity(
             unlockedBiomes = biomes,
             appleCollectionCounts = counts,
             discoveredSecrets = secrets,
-            completedQuests = quests
+            completedQuests = quests,
+            unlockedSpecialSkins = specialSkins
         )
     }
 
@@ -96,7 +107,11 @@ data class PlayerProgressEntity(
         sfxEnabled = sfxEnabled,
         musicVolume = musicVolume.coerceIn(0f, 1f),
         sfxVolume = sfxVolume.coerceIn(0f, 1f),
-        showTouchDpad = showTouchDpad
+        showTouchDpad = showTouchDpad,
+        controlMode = controlMode.ifBlank { "swipe" },
+        graphicsQuality = graphicsQuality.ifBlank { "high" },
+        language = language.ifBlank { "ru" },
+        showHudHints = showHudHints
     )
 }
 
@@ -161,7 +176,7 @@ interface SurvivalDao {
 
 @Database(
     entities = [PlayerProgressEntity::class, SurvivalStateEntity::class, SurvivalSlotEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class SnakeDatabase : RoomDatabase() {
@@ -205,6 +220,16 @@ abstract class SnakeDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE player_progress ADD COLUMN controlMode TEXT NOT NULL DEFAULT 'swipe'")
+                db.execSQL("ALTER TABLE player_progress ADD COLUMN graphicsQuality TEXT NOT NULL DEFAULT 'high'")
+                db.execSQL("ALTER TABLE player_progress ADD COLUMN language TEXT NOT NULL DEFAULT 'ru'")
+                db.execSQL("ALTER TABLE player_progress ADD COLUMN showHudHints INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE player_progress ADD COLUMN unlockedSpecialSkinsCsv TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): SnakeDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -212,7 +237,7 @@ abstract class SnakeDatabase : RoomDatabase() {
                     SnakeDatabase::class.java,
                     "snake_world.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { INSTANCE = it }
             }

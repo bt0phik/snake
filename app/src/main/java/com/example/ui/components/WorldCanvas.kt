@@ -1,10 +1,17 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -12,7 +19,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.example.game.GameRenderState
@@ -20,13 +30,16 @@ import com.example.model.AppleItem
 import com.example.model.AppleType
 import com.example.model.DecorType
 import com.example.model.Direction
+import com.example.model.GameStatus
 import com.example.model.ObstacleType
 import com.example.model.SecretItem
 import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
 import com.example.world.TileData
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.sin
@@ -41,6 +54,25 @@ fun WorldCanvas(
     modifier: Modifier = Modifier,
     skinStyle: SnakeRenderStyle = SnakeRenderStyle.SEGMENTED
 ) {
+    val targetAngle = when (renderState.direction) {
+        Direction.RIGHT -> 0f
+        Direction.DOWN -> 90f
+        Direction.LEFT -> 180f
+        Direction.UP -> -90f
+    }
+    var unwrappedAngle by remember { mutableFloatStateOf(targetAngle) }
+    LaunchedEffect(targetAngle) {
+        var delta = (targetAngle - unwrappedAngle) % 360f
+        if (delta > 180f) delta -= 360f
+        if (delta < -180f) delta += 360f
+        unwrappedAngle += delta
+    }
+    val smoothHeadAngleDeg by animateFloatAsState(
+        targetValue = unwrappedAngle,
+        animationSpec = tween(durationMillis = 75),
+        label = "head_turn_angle"
+    )
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
@@ -99,8 +131,14 @@ fun WorldCanvas(
             }
     ) {
         val cellSize = min(size.width, size.height) / 13.5f
-        val halfW = size.width * 0.5f
-        val halfH = size.height * 0.5f
+        val shakeMag = if (renderState.status == GameStatus.CRASHING && renderState.crashElapsedSec < 0.28f) {
+            val decay = 1f - (renderState.crashElapsedSec / 0.28f)
+            cellSize * 0.14f * decay
+        } else 0f
+        val shakeX = if (shakeMag > 0f) sin(renderState.crashElapsedSec * 95f) * shakeMag else 0f
+        val shakeY = if (shakeMag > 0f) cos(renderState.crashElapsedSec * 110f) * shakeMag * 0.7f else 0f
+        val halfW = size.width * 0.5f + shakeX
+        val halfH = size.height * 0.5f + shakeY
 
         val camX = renderState.cameraX
         val camY = renderState.cameraY
@@ -158,7 +196,14 @@ fun WorldCanvas(
 
         // 5. Snake (smoothly interpolated from tail to head)
         if (skinStyle == SnakeRenderStyle.SMOOTH_GOOGLE) {
-            drawSmoothGridSnake(renderState, skin, halfW, halfH, cellSize)
+            drawSmoothGridSnake(
+                state = renderState,
+                skin = skin,
+                halfW = halfW,
+                halfH = halfH,
+                cell = cellSize,
+                smoothHeadAngleDeg = smoothHeadAngleDeg
+            )
         } else {
             drawSnake(renderState, skin, halfW, halfH, cellSize)
         }
@@ -526,11 +571,17 @@ private fun DrawScope.drawObstacle(
     time: Float,
     variant: Float
 ) {
-    // Soft ground shadow
+    // High-contrast dark base shadow + silhouette halo so obstacles always stand out from every biome tile
     drawCircle(
-        color = Color.Black.copy(alpha = 0.13f),
-        radius = cell * 0.37f,
-        center = Offset(cx + cell * 0.04f, cy + cell * 0.08f)
+        color = Color(0xFF0E131B).copy(alpha = 0.28f),
+        radius = cell * 0.41f,
+        center = Offset(cx + cell * 0.04f, cy + cell * 0.09f)
+    )
+    drawCircle(
+        color = Color(0xFF141820).copy(alpha = 0.38f),
+        radius = cell * 0.36f,
+        center = Offset(cx, cy),
+        style = Stroke(width = cell * 0.055f)
     )
 
     when (type) {
@@ -1079,6 +1130,16 @@ private fun DrawScope.drawSnake(
     val rainbowActive = skin.isRainbow || state.activeEffects.rainbowRemainingSec > 0f
     val n = segments.size
 
+    val isCrashing = state.status == GameStatus.CRASHING
+    val isGameOver = state.status == GameStatus.GAME_OVER
+    val crashProgress = when {
+        isCrashing -> (state.crashElapsedSec / 0.85f).coerceIn(0f, 1f)
+        isGameOver -> 1f
+        else -> 0f
+    }
+
+    var headScreenPos = Offset.Zero
+
     // Draw from tail to head
     for (i in n - 1 downTo 0) {
         val cur = segments[i]
@@ -1086,18 +1147,54 @@ private fun DrawScope.drawSnake(
         val wx = prv.x + (cur.x - prv.x) * t
         val wy = prv.y + (cur.y - prv.y) * t
 
-        val sx = halfW + (wx - camX) * cell
-        val sy = halfH + (wy - camY) * cell
+        var sx = halfW + (wx - camX) * cell
+        var sy = halfH + (wy - camY) * cell
 
         val ratio = if (n <= 1) 0f else i.toFloat() / (n - 1).toFloat()
-        val wave = sin(state.elapsedTime * 5f - i * 0.65f) * 0.025f
+        val wave = sin(state.elapsedTime * 5f - i * 0.65f) * 0.02f
+
+        // Food bulge passing smoothly down the blocks
+        var bulgeBoost = 0f
+        for (pulse in state.swallowedPulses) {
+            val rawT = (state.elapsedTime - pulse.eatenAtTime) / pulse.durationSec
+            if (rawT in 0f..1f) {
+                val pulseIndex = rawT * (n - 1).coerceAtLeast(1)
+                val dist = abs(i - pulseIndex)
+                if (dist < 1.35f) {
+                    val f = 1f - (dist / 1.35f)
+                    bulgeBoost = maxOf(bulgeBoost, 0.24f * f * f)
+                }
+            }
+        }
+
+        // Custom Segmented domino wobble on crash
+        var tiltDeg = 0f
+        var flashAlpha = 0f
+        if (isCrashing) {
+            val wavePhase = (crashProgress * 2.4f - i * 0.09f).coerceIn(0f, 1f)
+            if (wavePhase > 0f && wavePhase < 1f) {
+                val amp = sin(wavePhase * PI.toFloat())
+                sx += sin(i * 2.3f + crashProgress * 18f) * cell * 0.08f * amp
+                sy += cos(i * 1.9f + crashProgress * 16f) * cell * 0.08f * amp
+                tiltDeg = sin(i * 1.7f + crashProgress * 20f) * 14f * amp
+                flashAlpha = if (wavePhase < 0.35f) 0.45f * (1f - wavePhase / 0.35f) else 0f
+            }
+        } else if (isGameOver) {
+            tiltDeg = ((i % 3) - 1) * 6f
+        }
+
+        val taper = if (i > n - 3 && n > 5) 0.72f + (n - 1 - i) * 0.12f else 1f
         val sizeScale = if (i == 0) {
-            0.94f
+            0.94f + bulgeBoost * 0.4f
         } else {
-            (0.84f - ratio * 0.24f + wave).coerceIn(0.56f, 0.88f)
+            ((0.84f - ratio * 0.20f + wave + bulgeBoost) * taper).coerceIn(0.46f, 1.12f)
         }
         val segPx = cell * sizeScale
         val corner = segPx * if (i == 0) 0.34f else 0.28f
+
+        if (i == 0) {
+            headScreenPos = Offset(sx, sy)
+        }
 
         val segColor = when {
             rainbowActive -> {
@@ -1105,44 +1202,104 @@ private fun DrawScope.drawSnake(
                 Color.hsv(hue, 0.68f, 0.96f)
             }
             i == 0 -> skin.headColor
+            skin.bandColors.isNotEmpty() -> skin.bandColors[i % skin.bandColors.size]
             else -> lerpColor(skin.bodyStartColor, skin.bodyEndColor, ratio)
         }
 
-        // Soft shadow
-        drawRoundRect(
-            color = Color.Black.copy(alpha = 0.14f),
-            topLeft = Offset(sx - segPx * 0.5f + cell * 0.04f, sy - segPx * 0.5f + cell * 0.07f),
-            size = Size(segPx, segPx),
-            cornerRadius = CornerRadius(corner)
-        )
-
-        // Head glow
-        if (i == 0) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        (if (rainbowActive) segColor.copy(alpha = 0.45f) else skin.glowColor),
-                        Color.Transparent
-                    ),
-                    center = Offset(sx, sy),
-                    radius = cell * 0.92f
-                ),
-                radius = cell * 0.92f,
-                center = Offset(sx, sy)
+        rotate(degrees = tiltDeg, pivot = Offset(sx, sy)) {
+            // Soft shadow
+            drawRoundRect(
+                color = Color.Black.copy(alpha = 0.14f),
+                topLeft = Offset(sx - segPx * 0.5f + cell * 0.04f, sy - segPx * 0.5f + cell * 0.07f),
+                size = Size(segPx, segPx),
+                cornerRadius = CornerRadius(corner)
             )
+
+            // Head glow
+            if (i == 0) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            (if (rainbowActive) segColor.copy(alpha = 0.45f) else skin.glowColor),
+                            Color.Transparent
+                        ),
+                        center = Offset(sx, sy),
+                        radius = cell * 0.92f
+                    ),
+                    radius = cell * 0.92f,
+                    center = Offset(sx, sy)
+                )
+            }
+
+            // Segment body
+            drawRoundRect(
+                color = segColor,
+                topLeft = Offset(sx - segPx * 0.5f, sy - segPx * 0.5f),
+                size = Size(segPx, segPx),
+                cornerRadius = CornerRadius(corner)
+            )
+
+            if (flashAlpha > 0.01f) {
+                drawRoundRect(
+                    color = Color.White.copy(alpha = flashAlpha),
+                    topLeft = Offset(sx - segPx * 0.5f, sy - segPx * 0.5f),
+                    size = Size(segPx, segPx),
+                    cornerRadius = CornerRadius(corner)
+                )
+            }
+
+            // Expressive eyes on head
+            if (i == 0) {
+                drawHeadEyes(sx, sy, segPx, state.direction, skin.eyeColor, isDizzy = crashProgress > 0f)
+            }
         }
+    }
 
-        // Segment body
-        drawRoundRect(
-            color = segColor,
-            topLeft = Offset(sx - segPx * 0.5f, sy - segPx * 0.5f),
-            size = Size(segPx, segPx),
-            cornerRadius = CornerRadius(corner)
+    if (isCrashing) {
+        drawSegmentedCrashShockwave(
+            center = headScreenPos,
+            cell = cell,
+            primaryColor = skin.headColor,
+            accentColor = skin.bodyEndColor,
+            progress = crashProgress
         )
+    }
+}
 
-        // Expressive eyes on head
-        if (i == 0) {
-            drawHeadEyes(sx, sy, segPx, state.direction, skin.eyeColor)
+fun DrawScope.drawSegmentedCrashShockwave(
+    center: Offset,
+    cell: Float,
+    primaryColor: Color,
+    accentColor: Color,
+    progress: Float
+) {
+    val alpha = (1f - progress).coerceIn(0f, 1f)
+    if (alpha <= 0.02f) return
+    val ease = 1f - (1f - progress) * (1f - progress)
+
+    // 1. Expanding shockwave ring
+    drawCircle(
+        color = Color.White.copy(alpha = alpha * 0.65f),
+        radius = cell * (0.45f + ease * 1.95f),
+        center = center,
+        style = Stroke(width = cell * 0.10f * alpha)
+    )
+
+    // 2. Flying square cube shards
+    val shardCount = 8
+    for (k in 0 until shardCount) {
+        val ang = k * (2f * PI.toFloat() / shardCount) + 0.35f
+        val dist = cell * (0.35f + ease * (1.25f + (k % 2) * 0.35f))
+        val shardCenter = center + Offset(cos(ang) * dist, sin(ang) * dist)
+        val shardSize = cell * (0.24f - 0.08f * progress)
+        val col = if (k % 2 == 0) primaryColor else accentColor
+        rotate(degrees = progress * 240f + k * 37f, pivot = shardCenter) {
+            drawRoundRect(
+                color = col.copy(alpha = alpha),
+                topLeft = Offset(shardCenter.x - shardSize * 0.5f, shardCenter.y - shardSize * 0.5f),
+                size = Size(shardSize, shardSize),
+                cornerRadius = CornerRadius(shardSize * 0.25f)
+            )
         }
     }
 }
@@ -1152,7 +1309,8 @@ private fun DrawScope.drawHeadEyes(
     cy: Float,
     headSize: Float,
     dir: Direction,
-    eyeColor: Color
+    eyeColor: Color,
+    isDizzy: Boolean = false
 ) {
     val forward = headSize * 0.17f
     val spread = headSize * 0.22f
@@ -1171,11 +1329,20 @@ private fun DrawScope.drawHeadEyes(
     drawCircle(Color.White.copy(alpha = 0.95f), eyeR * 1.25f, e1)
     drawCircle(Color.White.copy(alpha = 0.95f), eyeR * 1.25f, e2)
 
-    drawCircle(eyeColor, eyeR * 0.82f, e1 + lookOffset)
-    drawCircle(eyeColor, eyeR * 0.82f, e2 + lookOffset)
+    if (isDizzy) {
+        val xr = eyeR * 0.65f
+        val sw = eyeR * 0.34f
+        for (e in arrayOf(e1, e2)) {
+            drawLine(eyeColor, Offset(e.x - xr, e.y - xr), Offset(e.x + xr, e.y + xr), sw, StrokeCap.Round)
+            drawLine(eyeColor, Offset(e.x - xr, e.y + xr), Offset(e.x + xr, e.y - xr), sw, StrokeCap.Round)
+        }
+    } else {
+        drawCircle(eyeColor, eyeR * 0.82f, e1 + lookOffset)
+        drawCircle(eyeColor, eyeR * 0.82f, e2 + lookOffset)
 
-    drawCircle(Color.White, pupilR, e1 + lookOffset - Offset(pupilR * 0.4f, pupilR * 0.4f))
-    drawCircle(Color.White, pupilR, e2 + lookOffset - Offset(pupilR * 0.4f, pupilR * 0.4f))
+        drawCircle(Color.White, pupilR, e1 + lookOffset - Offset(pupilR * 0.4f, pupilR * 0.4f))
+        drawCircle(Color.White, pupilR, e2 + lookOffset - Offset(pupilR * 0.4f, pupilR * 0.4f))
+    }
 }
 
 private fun lerpColor(a: Color, b: Color, t: Float): Color {

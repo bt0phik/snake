@@ -5,7 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -135,6 +138,12 @@ fun SnakeWorldApp(
     val lobbyState by survivalViewModel.lobbyState.collectAsStateWithLifecycle()
     val appContext = LocalContext.current.applicationContext
 
+    LaunchedEffect(survivalViewModel) {
+        survivalViewModel.onSpecialSkinUnlocked = { skinId ->
+            viewModel.unlockSpecialSkin(skinId)
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (FirebaseApp.getApps(appContext).isNotEmpty()) {
             runCatching { Firebase.auth.authStateFlow() }
@@ -204,12 +213,12 @@ fun SnakeWorldApp(
                             survivalViewModel.startSurvivalSlot(slotId)
                             viewModel.navigateTo(ScreenRoute.SURVIVAL)
                         },
-                        onCreateSlot = { slotName, seedInput ->
+                        onCreateSlot = { slotName, seedInput, charName, difficulty ->
                             showSaveSlotsDialog = false
-                            survivalViewModel.createAndStartSurvivalSlot(slotName, seedInput)
+                            survivalViewModel.createAndStartSurvivalSlot(slotName, seedInput, charName, difficulty)
                             viewModel.navigateTo(ScreenRoute.SURVIVAL)
                         },
-                        onRenameSlot = survivalViewModel::renameSurvivalSlot,
+                        onEditSlotMetadata = survivalViewModel::updateSlotMetadata,
                         onDeleteSlot = survivalViewModel::deleteSurvivalSlot
                     )
                 }
@@ -305,7 +314,12 @@ fun SnakeWorldApp(
                             onRestartClick = { viewModel.startNewGame() },
                             onMenuClick = { viewModel.navigateTo(ScreenRoute.MAIN_MENU) }
                         )
-                    } else if (renderState.status == GameStatus.GAME_OVER) {
+                    }
+
+                    AnimatedVisibility(
+                        visible = renderState.status == GameStatus.GAME_OVER,
+                        enter = fadeIn(animationSpec = tween(240))
+                    ) {
                         GameOverOverlay(
                             summary = renderState.runSummary,
                             highScore = progress.highScore,
@@ -345,6 +359,8 @@ fun SnakeWorldApp(
 
                 BackHandler {
                     when {
+                        survivalState.activeChestNodeId != null -> survivalViewModel.closeActiveChest()
+                        survivalState.activeClueNote != null -> survivalViewModel.dismissClueNote()
                         survivalState.chestReveal != null -> survivalViewModel.dismissChestReveal()
                         survivalState.incomingTrade != null -> survivalViewModel.respondTradeInvite(false)
                         survivalState.activeTrade != null -> survivalViewModel.cancelTradeSession()
@@ -398,6 +414,8 @@ fun SnakeWorldApp(
                         skin = activeSkin,
                         skinStyle = activeStyle,
                         getSurfaceTileArgb = survivalViewModel::getSurfaceTileArgb,
+                        getSurfaceStructureInfoAt = survivalViewModel::getSurfaceStructureInfoAt,
+                        controlMode = audioSettings.controlMode,
                         onTouchMoveInput = survivalViewModel::onTouchMoveInput
                     )
 
@@ -419,11 +437,15 @@ fun SnakeWorldApp(
                                 survivalViewModel.openPanel(SurvivalPanel.INVENTORY)
                             }
                         },
-                        onOpenMapModal = { showMapModal = true },
+                        onOpenMapModal = {
+                            survivalViewModel.refreshInteractiveMapSnapshotNow()
+                            showMapModal = true
+                        },
                         onRotateBuild = survivalViewModel::rotateBuild,
                         onPlaceBuild = survivalViewModel::placeBuilding,
                         onDismantleBuild = survivalViewModel::dismantleStructureInFront,
                         onExitBuild = survivalViewModel::exitBuildMode,
+                        onDismissClueNote = survivalViewModel::dismissClueNote,
                         onRequestTradeWithPlayer = survivalViewModel::requestTradeWithPlayer
                     )
 
@@ -432,6 +454,7 @@ fun SnakeWorldApp(
                         initialInventoryCategory = initialInventoryCat,
                         showMapDialog = showMapModal,
                         onDismissMapDialog = { showMapModal = false },
+                        onRefreshMap = survivalViewModel::refreshInteractiveMapSnapshotNow,
                         onDismissChestReveal = survivalViewModel::dismissChestReveal,
                         onClosePanel = { survivalViewModel.openPanel(SurvivalPanel.NONE) },
                         onResumeFromPause = { survivalViewModel.setPaused(false) },
@@ -456,7 +479,10 @@ fun SnakeWorldApp(
                         onAdjustTradeItem = survivalViewModel::adjustTradeOfferItem,
                         onAdjustTradeCoins = survivalViewModel::adjustTradeCoins,
                         onConfirmTrade = survivalViewModel::confirmTradeSession,
-                        onCancelTrade = survivalViewModel::cancelTradeSession
+                        onCancelTrade = survivalViewModel::cancelTradeSession,
+                        onTakeFromChest = survivalViewModel::takeFromActiveChest,
+                        onTakeAllFromChest = survivalViewModel::takeAllFromActiveChest,
+                        onCloseChest = survivalViewModel::closeActiveChest
                     )
                 }
             }

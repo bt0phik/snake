@@ -100,6 +100,7 @@ fun SurvivalHud(
     onDismantleBuild: () -> Unit,
     onExitBuild: () -> Unit,
     onRequestTradeWithPlayer: (String) -> Unit,
+    onDismissClueNote: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (state.hideHud) {
@@ -436,8 +437,9 @@ fun SurvivalHud(
                 }
             }
 
-            // Boss Health Bar when inside a Boss Chamber
-            state.activeBoss?.let { boss ->
+            // Boss Health Bar strictly gated inside dungeon boss encounter
+            val boss = state.activeBoss
+            if (state.isUnderground && state.currentDungeonType != null && boss != null && boss.hp > 0f) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -461,9 +463,9 @@ fun SurvivalHud(
                                 Icon(Icons.Rounded.Warning, contentDescription = null, tint = boss.kind.accentColor, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = boss.kind.titleRu,
+                                    text = if (boss.phase >= 2) "${boss.kind.titleRu} • ФАЗА II" else boss.kind.titleRu,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White
+                                    color = if (boss.phase >= 2) Color(0xFFFFD54F) else Color.White
                                 )
                             }
                             Text(
@@ -474,12 +476,54 @@ fun SurvivalHud(
                         }
                         LinearProgressIndicator(
                             progress = { (boss.hp / boss.maxHp.coerceAtLeast(1f)).coerceIn(0f, 1f) },
-                            color = boss.kind.accentColor,
+                            color = if (boss.phase >= 2) Color(0xFFFF3864) else boss.kind.accentColor,
                             trackColor = Color.White.copy(alpha = 0.16f),
                             strokeCap = StrokeCap.Round,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
+                        )
+                    }
+                }
+            }
+
+            // Dungeon Clue / Lore Note Overlay
+            state.activeClueNote?.let { clue ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFF2B2218).copy(alpha = 0.96f),
+                    tonalElevation = 8.dp,
+                    modifier = Modifier
+                        .widthIn(max = 380.dp)
+                        .fillMaxWidth()
+                        .border(1.5.dp, Color(0xFFE6C88A).copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = clue.titleRu,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFFFFE57F)
+                            )
+                            IconButton(
+                                onClick = onDismissClueNote,
+                                modifier = Modifier.size(36.dp).testTag("clue_note_close")
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Закрыть записку", tint = Color(0xFFFFE57F))
+                            }
+                        }
+                        Text(
+                            text = clue.textRu,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFF6EAD4)
                         )
                     }
                 }
@@ -536,12 +580,7 @@ fun SurvivalHud(
                             .height(48.dp)
                             .testTag("survival_quick_item_button")
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(quickItem.primaryColor)
-                        )
+                        ItemVectorIcon(item = quickItem, sizeDp = 20.dp, showRarityFrame = false)
                         Spacer(Modifier.width(6.dp))
                         Text(quickItem.titleRu, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -549,11 +588,24 @@ fun SurvivalHud(
                     Spacer(Modifier.width(1.dp))
                 }
 
-                // Right floating actions: Context Action OR Build Toolbar
+                // Right floating actions: Quick Dismantle, Context Action OR Build Toolbar
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (state.nearbyDismantleId != null && state.buildModeItem == null) {
+                        FilledTonalButton(
+                            onClick = onDismantleBuild,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .height(42.dp)
+                                .testTag("survival_quick_dismantle_button")
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Разобрать", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                     if (state.contextActionLabel != null && state.buildModeItem == null) {
                         val onCd = state.attackCooldownRatio > 0.05f && state.contextActionLabel.startsWith("Ударить")
                         Button(
@@ -616,7 +668,7 @@ fun SurvivalHud(
                 }
             }
 
-            // Bottom Action Bar: Inventory(+Equipment), Craft, Build, Map, Skills
+            // Bottom Action Bar: Inventory(+Equipment), Craft, Build, Skills (Map is accessed via top-right Minimap tap)
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
@@ -649,13 +701,6 @@ fun SurvivalHud(
                         selected = state.buildModeItem != null,
                         onClick = onOpenBuildTab,
                         testTag = "survival_build_button"
-                    )
-                    HudTabButton(
-                        icon = Icons.Rounded.Map,
-                        label = "Карта",
-                        selected = false,
-                        onClick = onOpenMapModal,
-                        testTag = "survival_map_button"
                     )
                     HudTabButton(
                         icon = Icons.Rounded.Star,

@@ -118,6 +118,20 @@ class LocalProgressRepository(private val dao: ProgressDao) {
         }
     }
 
+    suspend fun unlockSpecialSkin(skinId: String) {
+        val clean = skinId.trim()
+        if (clean.isEmpty()) return
+        updateEntity { current ->
+            val existing = current.unlockedSpecialSkinsCsv
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            if (clean in existing) current
+            else current.copy(unlockedSpecialSkinsCsv = (existing + clean).joinToString(","))
+        }
+    }
+
     suspend fun updateAudioSettings(settings: AudioSettings) {
         updateEntity { current ->
             current.copy(
@@ -125,7 +139,11 @@ class LocalProgressRepository(private val dao: ProgressDao) {
                 sfxEnabled = settings.sfxEnabled,
                 musicVolume = settings.musicVolume.coerceIn(0f, 1f),
                 sfxVolume = settings.sfxVolume.coerceIn(0f, 1f),
-                showTouchDpad = settings.showTouchDpad
+                showTouchDpad = settings.showTouchDpad,
+                controlMode = settings.controlMode.ifBlank { "swipe" },
+                graphicsQuality = settings.graphicsQuality.ifBlank { "high" },
+                language = settings.language.ifBlank { "ru" },
+                showHudHints = settings.showHudHints
             )
         }
     }

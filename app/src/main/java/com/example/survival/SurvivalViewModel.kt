@@ -9,20 +9,24 @@ import com.example.model.AppleType
 import com.example.model.BiomeType
 import com.example.model.FloatingParticle
 import com.example.model.GridPos
+import com.example.model.SwallowedFoodPulse
 import com.example.survival.data.SurvivalRepository
 import com.example.survival.data.SurvivalSaveData
 import com.example.survival.data.SurvivalSeedHelper
 import com.example.survival.data.SurvivalSlotSummary
+import com.example.survival.engine.DungeonPuzzles
 import com.example.survival.engine.PersistedDungeonSummary
 import com.example.survival.engine.SurvivalCombatHelper
 import com.example.survival.engine.SurvivalInventoryHelper
 import com.example.survival.engine.SurvivalMovementEngine
 import com.example.survival.engine.SurvivalWorldManager
+import com.example.survival.model.BossAttackTelegraph
 import com.example.survival.model.ChestLootReveal
 import com.example.survival.model.ChestTier
 import com.example.survival.model.ComputedEquipmentBonuses
 import com.example.survival.model.CraftRecipe
 import com.example.survival.model.DayPhase
+import com.example.survival.model.DungeonClueNote
 import com.example.survival.model.DungeonEnemy
 import com.example.survival.model.DungeonInstance
 import com.example.survival.model.DungeonTileKind
@@ -32,6 +36,8 @@ import com.example.survival.model.FoodEffectType
 import com.example.survival.model.IncomingTradeInvite
 import com.example.survival.model.InventorySlot
 import com.example.survival.model.ItemCategory
+import com.example.survival.model.LoopEffectEvent
+import com.example.survival.model.MapSnapshotTile
 import com.example.survival.model.MerchantNpc
 import com.example.survival.model.MerchantOffer
 import com.example.survival.model.MultiplayerRole
@@ -52,6 +58,8 @@ import com.example.survival.model.SurvivalRenderState
 import com.example.survival.model.TradeOfferEntry
 import com.example.survival.model.TradeSessionState
 import com.example.survival.model.WeatherType
+import com.example.survival.model.WorldDifficulty
+import com.example.survival.model.WorldDropItem
 import com.example.survival.multiplayer.DiscoveredLanRoom
 import com.example.survival.multiplayer.FirestoreMultiplayerTransport
 import com.example.survival.multiplayer.LanMultiplayerTransport
@@ -125,6 +133,7 @@ class SurvivalViewModel(
     private var reconnectJob: Job? = null
     private var onlinePublicServersJob: Job? = null
     private val activeParticles = ArrayList<FloatingParticle>(96)
+    var onSpecialSkinUnlocked: ((String) -> Unit)? = null
 
     // Continuous Snake State & Touch Steering
     private val snakePoints = ArrayList<SnakePoint>(48)
@@ -138,6 +147,7 @@ class SurvivalViewModel(
     private var touchSpeedRamp = 0f
     private var isReversing = false
     private var growthAnimTimer = 0f
+    private val swallowedPulses = ArrayList<SwallowedFoodPulse>(8)
 
     private var cameraX = 0f
     private var cameraY = 0f
@@ -148,6 +158,16 @@ class SurvivalViewModel(
     private var activeDungeon: DungeonInstance? = null
     private val defeatedEnemiesByDungeon = HashMap<String, MutableSet<String>>()
     private val openedDungeonSecrets = HashSet<String>()
+    private val bossTelegraphs = ArrayList<BossAttackTelegraph>(8)
+    private var activeClueNote: DungeonClueNote? = null
+
+    // World Drops, Loop Harvest, Chests & Map Snapshot
+    private val worldDrops = ArrayList<WorldDropItem>(32)
+    private val loopEffects = ArrayList<LoopEffectEvent>(12)
+    private var loopCooldownSec = 0f
+    private var activeChestNodeId: String? = null
+    private var cachedMapSnapshotTiles: List<MapSnapshotTile> = emptyList()
+    private var mapSnapshotRefreshTimer = 0f
 
     // Survival Stats
     private var hp = 100f
@@ -191,9 +211,11 @@ class SurvivalViewModel(
     private var noticeTimer = 0f
     private var chestReveal: ChestLootReveal? = null
 
-    // Active Save Slot State
+    // Active Save Slot & Profile Metadata
     private var activeSlotId: Int? = null
     private var activeSlotName: String = "Мой мир"
+    private var characterName: String = "Путник"
+    private var worldDifficulty: WorldDifficulty = WorldDifficulty.NORMAL
 
     // Multiplayer Runtime State
     private var multiplayerRole = MultiplayerRole.SOLO
@@ -241,6 +263,9 @@ class SurvivalViewModel(
     }
 
     fun getSurfaceTileArgb(gx: Int, gy: Int): Int = world.surfaceTileArgb(gx, gy)
+
+    fun getSurfaceStructureInfoAt(gx: Int, gy: Int): com.example.survival.engine.SurfaceStructureInfo? =
+        world.getSurfaceStructureInfoAt(gx, gy)
 
     fun startOrContinueSurvival(forceNewWorld: Boolean = false) {
         stopMultiplayerSession(disconnectClients = true, keepProfile = true)
@@ -291,16 +316,25 @@ class SurvivalViewModel(
         }
     }
 
-    fun createAndStartSurvivalSlot(slotName: String, seedInput: String) {
+    fun createAndStartSurvivalSlot(
+        slotName: String,
+        seedInput: String,
+        characterNameInput: String = "Путник",
+        difficulty: WorldDifficulty = WorldDifficulty.NORMAL
+    ) {
         stopMultiplayerSession(disconnectClients = true, keepProfile = true)
         multiplayerRole = MultiplayerRole.SOLO
         isOnlineSession = false
         viewModelScope.launch {
             val existingCount = survivalRepo.listSlots().size
             val cleanName = slotName.trim().take(24).ifEmpty { "Мир #${existingCount + 1}" }
+            val cleanChar = characterNameInput.trim().take(20).ifEmpty { "Путник" }
             val parsedSeed = SurvivalSeedHelper.parseSeedInput(seedInput) ?: SurvivalSeedHelper.generateRandomSeed()
             activeSlotId = null
             activeSlotName = cleanName
+            characterName = cleanChar
+            worldDifficulty = difficulty
+            _lobbyState.update { it.copy(playerName = cleanChar) }
             initFreshSurvivalWorld(customSeed = parsedSeed, slotName = cleanName)
             prepareRuntimeStart()
             publishRenderState()
@@ -322,6 +356,26 @@ class SurvivalViewModel(
         }
     }
 
+    fun updateSlotMetadata(
+        slotId: Int,
+        newSlotName: String,
+        newCharacterName: String,
+        newDifficulty: WorldDifficulty
+    ) {
+        viewModelScope.launch {
+            survivalRepo.updateSlotMetadata(slotId, newSlotName, newCharacterName, newDifficulty)
+            if (activeSlotId == slotId) {
+                activeSlotName = newSlotName.trim().take(24).ifEmpty { activeSlotName }
+                characterName = newCharacterName.trim().take(20).ifEmpty { characterName }
+                worldDifficulty = newDifficulty
+                _lobbyState.update { it.copy(playerName = characterName) }
+                if (_renderState.value.isActive) {
+                    publishRenderState()
+                }
+            }
+        }
+    }
+
     fun deleteSurvivalSlot(slotId: Int) {
         viewModelScope.launch {
             survivalRepo.deleteSlot(slotId)
@@ -336,25 +390,37 @@ class SurvivalViewModel(
         openPanel = SurvivalPanel.NONE
         buildModeItem = null
         chestReveal = null
+        activeClueNote = null
+        activeChestNodeId = null
         incomingTrade = null
         activeTrade = null
         mpConnectionWarning = null
         resetTouchInput()
+        refreshInteractiveMapSnapshotNow()
+    }
+
+    fun refreshInteractiveMapSnapshotNow() {
+        val gHead = gridHeadPos()
+        cachedMapSnapshotTiles = world.buildInteractiveMapSnapshot(gHead.x, gHead.y, isUnderground, activeDungeon)
+        if (_renderState.value.isActive) publishRenderState()
+    }
+
+    fun dismissClueNote() {
+        activeClueNote = null
+        publishRenderState()
     }
 
     fun pauseAndExit() {
         loopJob?.cancel()
         loopJob = null
         resetTouchInput()
-        if (multiplayerRole == MultiplayerRole.HOST) {
-            persistNow()
-        } else if (multiplayerRole == MultiplayerRole.SOLO) {
+        if (multiplayerRole == MultiplayerRole.HOST || multiplayerRole == MultiplayerRole.SOLO) {
             persistNow()
         }
         if (multiplayerRole != MultiplayerRole.SOLO) {
             stopMultiplayerSession(disconnectClients = true, keepProfile = true)
         }
-        _renderState.update { it.copy(isActive = false, isPaused = false) }
+        _renderState.update { it.copy(isActive = false, isPaused = false, activeBoss = null) }
     }
 
     fun setPaused(paused: Boolean) {
@@ -447,6 +513,12 @@ class SurvivalViewModel(
         world.reset(newSeed)
         defeatedEnemiesByDungeon.clear()
         openedDungeonSecrets.clear()
+        worldDrops.clear()
+        loopEffects.clear()
+        bossTelegraphs.clear()
+        activeClueNote = null
+        activeChestNodeId = null
+        loopCooldownSec = 0f
 
         snakePoints.clear()
         for (i in 0 until 14) {
@@ -455,6 +527,7 @@ class SurvivalViewModel(
         headAngleRad = 0f
         isReversing = false
         growthAnimTimer = 0f
+        swallowedPulses.clear()
         cameraX = 0f
         cameraY = 0f
         isUnderground = false
@@ -493,13 +566,22 @@ class SurvivalViewModel(
         world.markExploredAround(0, 0, discoveryRadius(), false)
         world.ensureCreaturesAround(GridPos(0, 0), false, random)
         world.ensureMerchantNearby(GridPos(0, 0), false, random)
-        showNotice("Добро пожаловать!", "Мир «$activeSlotName» • Сид: $newSeed", Color(0xFF4F9D7A))
+        refreshInteractiveMapSnapshotNow()
+        showNotice("Добро пожаловать, $characterName!", "Мир «$activeSlotName» (${worldDifficulty.titleRu}) • Сид: $newSeed", Color(0xFF4F9D7A))
         if (persistSlot && multiplayerRole != MultiplayerRole.CLIENT) persistNow()
     }
 
     private fun applySaveData(save: SurvivalSaveData) {
         world.reset(save.seed)
         defeatedEnemiesByDungeon.clear()
+        worldDrops.clear()
+        loopEffects.clear()
+        bossTelegraphs.clear()
+        activeClueNote = null
+        activeChestNodeId = null
+        characterName = save.characterName.ifBlank { save.mpName }.ifBlank { "Путник" }
+        worldDifficulty = save.difficulty
+
         save.dungeons.forEach { sum ->
             world.savedDungeonSummaries[sum.id] = sum
             defeatedEnemiesByDungeon[sum.id] = sum.defeatedEnemyIds.toMutableSet()
@@ -538,17 +620,20 @@ class SurvivalViewModel(
         inventory.addAll(save.inventory)
         SurvivalInventoryHelper.normalizeSlots(inventory, cap)
 
+        save.structures.forEach { st ->
+            world.putStructure(st)
+        }
         baseStorage.clear()
         baseStorage.addAll(save.baseStorage)
         SurvivalInventoryHelper.normalizeSlots(baseStorage, storageCapacity())
 
-        save.structures.forEach { st ->
-            val key = if (st.isUnderground && save.activeDungeonId != null) "${save.activeDungeonId}:${st.gx}:${st.gy}" else world.keyAt(st.isUnderground, st.gx, st.gy)
-            world.structures[key] = st
-        }
         save.modifiedNodes.forEach { n -> world.nodeOverrides[n.id] = n }
         save.dynamicNodes.forEach { n -> world.dynamicNodes[n.id] = n }
         save.tamedCreatures.forEach { cr -> world.creatures.add(SurvivalWorldManager.WorldCreatureWrapper(cr)) }
+        worldDrops.addAll(save.worldDrops)
+        save.chestInventories.forEach { (nodeId, slots) ->
+            world.chestInventories[nodeId] = slots.map { it.copy() }.toMutableList()
+        }
 
         unlockedBiomes.clear()
         unlockedBiomes.addAll(save.unlockedBiomes)
@@ -594,6 +679,7 @@ class SurvivalViewModel(
         world.markExploredAround(gHead.x, gHead.y, discoveryRadius(), isUnderground)
         world.ensureCreaturesAround(gHead, isUnderground, random)
         world.ensureMerchantNearby(gHead, isUnderground, random)
+        refreshInteractiveMapSnapshotNow()
     }
 
     // ==================== MAIN SIMULATION LOOP ====================
@@ -621,10 +707,36 @@ class SurvivalViewModel(
             if (noticeTimer <= 0f) activeNotice = null
         }
         if (growthAnimTimer > 0f) growthAnimTimer = (growthAnimTimer - dt).coerceAtLeast(0f)
+        swallowedPulses.removeAll { (elapsedTime - it.eatenAtTime) > it.durationSec }
         if (invulnTimer > 0f) invulnTimer = (invulnTimer - dt).coerceAtLeast(0f)
         if (hurtFlashAlpha > 0f) hurtFlashAlpha = (hurtFlashAlpha - dt * 1.8f).coerceAtLeast(0f)
         if (shortTreeHintCooldown > 0f) shortTreeHintCooldown = (shortTreeHintCooldown - dt).coerceAtLeast(0f)
         if (playerAttackCooldownSec > 0f) playerAttackCooldownSec = (playerAttackCooldownSec - dt).coerceAtLeast(0f)
+        if (loopCooldownSec > 0f) loopCooldownSec = (loopCooldownSec - dt).coerceAtLeast(0f)
+
+        // Update visual closed-loop trail fade
+        for (i in loopEffects.lastIndex downTo 0) {
+            val le = loopEffects[i]
+            val rem = le.remainingSec - dt
+            if (rem <= 0f) loopEffects.removeAt(i) else loopEffects[i] = le.copy(remainingSec = rem)
+        }
+
+        // Update boss AoE telegraph countdowns & trigger impact
+        val curHead = snakePoints.firstOrNull()
+        for (i in bossTelegraphs.lastIndex downTo 0) {
+            val tg = bossTelegraphs[i]
+            val rem = tg.remainingSec - dt
+            if (rem <= 0f) {
+                bossTelegraphs.removeAt(i)
+                soundEngine.playBossAttack()
+                spawnBurst(tg.x, tg.y, Color(tg.colorArgb), 14)
+                if (curHead != null && isUnderground && hypot(curHead.x - tg.x, curHead.y - tg.y) <= tg.radius) {
+                    damageSnake(tg.damage * worldDifficulty.enemyDamageMult, isMagicAttack = tg.isMagic, sourceLabel = "Удар босса")
+                }
+            } else {
+                bossTelegraphs[i] = tg.copy(remainingSec = rem)
+            }
+        }
 
         timeOfDaySec = (timeOfDaySec + dt) % 180f
 
@@ -639,11 +751,13 @@ class SurvivalViewModel(
         val effectiveMoveY = if (touchActive) inputDirY else if (touchSpeedRamp > 0.02f) lastMoveDirY else 0f
         val isMovingNow = touchSpeedRamp > 0.04f && hypot(effectiveMoveX, effectiveMoveY) > 0.05f
 
+        val equipBonuses = currentEquipBonuses()
         val hungerDrain = if (isMovingNow) 0.28f else 0.08f
         hunger = (hunger - hungerDrain * dt).coerceIn(0f, 100f)
         energy = (energy + (if (isMovingNow) 1.5f else 7.8f) * dt).coerceIn(0f, 100f)
-        if (hunger > 55f && energy > 35f) {
-            hp = (hp + 1.2f * dt).coerceAtMost(maxHpValue())
+        val regenRate = (if (hunger > 55f && energy > 35f) 1.2f else 0f) + equipBonuses.hpRegenPerSec
+        if (regenRate > 0f) {
+            hp = (hp + regenRate * dt).coerceAtMost(maxHpValue())
         }
 
         buffs = SurvivalBuffState(
@@ -671,7 +785,6 @@ class SurvivalViewModel(
             tickRegrowthAndCreatures(dt)
         }
 
-        val equipBonuses = currentEquipBonuses()
         val buffMult = if (buffs.speedRemainingSec > 0f) 1.38f else 1.0f
         val weatherMult = if (weather == WeatherType.SNOW && !hasColdProtection() && !isUnderground) 0.85f else 1.0f
         val maxSpeed = 5.4f * equipBonuses.speedMultiplier * buffMult * weatherMult * touchSpeedRamp
@@ -694,14 +807,21 @@ class SurvivalViewModel(
         val gx = head.x.roundToInt()
         val gy = head.y.roundToInt()
 
+        // Animate player-placed swinging doors when snake approaches
+        if (world.updateDoorsAnimation(head.x, head.y, snakePoints, isUnderground, activeDungeon?.id, dt)) {
+            soundEngine.playDoorToggle()
+        }
+
         if (moveRes.moved) {
             onHeadMoved(head, GridPos(gx, gy))
         }
 
+        // Auto-pickup ground drops when gliding nearby (respecting spawn cooldown so manual drops stay dropped briefly)
+        tickGroundDropsPickup(head)
+
         if (isUnderground && activeDungeon != null) {
             tickDungeonHazardsAndEnemies(dt, head, activeDungeon!!)
         } else if (multiplayerRole == MultiplayerRole.HOST) {
-            // Tick any other dungeon where a client player is currently exploring
             tickRemoteDungeonsForHost(dt)
         }
 
@@ -710,11 +830,17 @@ class SurvivalViewModel(
         cameraX += (head.x - cameraX) * lerpAlpha
         cameraY += (head.y - cameraY) * lerpAlpha
 
-        // Enclosure Mining Check
+        // Enclosure Mining & Closed-Loop Polygon Harvest Check
         tickEnclosureHarvest(dt, equipBonuses)
 
         // Particles
         updateParticles(dt)
+
+        mapSnapshotRefreshTimer += dt
+        if (mapSnapshotRefreshTimer >= 1.4f) {
+            mapSnapshotRefreshTimer = 0f
+            cachedMapSnapshotTiles = world.buildInteractiveMapSnapshot(gx, gy, isUnderground, activeDungeon)
+        }
 
         if (multiplayerRole != MultiplayerRole.CLIENT) {
             autoSaveTimer += dt
@@ -725,6 +851,28 @@ class SurvivalViewModel(
         }
 
         publishRenderState()
+    }
+
+    private fun tickGroundDropsPickup(head: SnakePoint) {
+        val dId = activeDungeon?.id
+        for (i in worldDrops.lastIndex downTo 0) {
+            val dr = worldDrops[i]
+            if (dr.isUnderground != isUnderground || (isUnderground && dr.dungeonId != dId)) continue
+            if (abs(elapsedTime - dr.spawnTime) < 1.15f) continue
+            if (hypot(dr.x - head.x, dr.y - head.y) <= 0.95f) {
+                val added = SurvivalInventoryHelper.addItem(inventory, currentInventoryCapacity(), dr.item, dr.count)
+                if (added > 0) {
+                    soundEngine.playAppleCollect(AppleType.RED)
+                    spawnBurst(dr.x, dr.y, dr.item.primaryColor, 6)
+                    if (added >= dr.count) {
+                        worldDrops.removeAt(i)
+                    } else {
+                        worldDrops[i] = dr.copy(count = dr.count - added)
+                    }
+                    showNotice("Подобрано: ${dr.item.titleRu}", "x$added в рюкзак", dr.item.primaryColor)
+                }
+            }
+        }
     }
 
     private fun onHeadMoved(head: SnakePoint, gridHead: GridPos) {
@@ -763,6 +911,14 @@ class SurvivalViewModel(
                         }
                     }
                 }
+                // Auto-trigger rune plates when stepped onto in ANCIENT_RUINS puzzles
+                val steppedPlate = d.puzzleElements.firstOrNull {
+                    it.kind == "rune_plate" && it.gx == gridHead.x && it.gy == gridHead.y && it.state == 0
+                }
+                if (steppedPlate != null && !d.puzzleSolved) {
+                    val res = DungeonPuzzles.interactWithElement(d, steppedPlate.id)
+                    handlePuzzleResult(d, res)
+                }
             }
         }
 
@@ -774,7 +930,8 @@ class SurvivalViewModel(
             touchNode.type != ResourceNodeType.UNDERGROUND_ENTRANCE &&
             touchNode.type != ResourceNodeType.UNDERGROUND_EXIT &&
             touchNode.type.chestTier == null &&
-            touchNode.type != ResourceNodeType.STUMP
+            touchNode.type != ResourceNodeType.STUMP &&
+            touchNode.type != ResourceNodeType.MINECART_PROP
         ) {
             if (hypot(head.x - touchNode.gx, head.y - touchNode.gy) <= 0.72f) {
                 collectTouchNode(touchNode)
@@ -806,23 +963,22 @@ class SurvivalViewModel(
             if (tile == DungeonTileKind.HEATED_FLOOR) {
                 heatDamageTimer -= dt
                 if (heatDamageTimer <= 0f) {
-                    heatDamageTimer = 1.1f
-                    if (!hasColdProtection()) {
-                        damageSnake(7f, isMagicAttack = true, sourceLabel = "Жар раскалённого пола!")
+                    heatDamageTimer = 1.05f
+                    if (!hasHeatProtection()) {
+                        damageSnake(8f * worldDifficulty.enemyDamageMult, isMagicAttack = true, sourceLabel = "Лавовый пол")
                     }
                 }
             }
         }
 
         if (multiplayerRole == MultiplayerRole.CLIENT) {
-            // Host runs authoritative AI & syncs enemies; client still checks local contact + hurt flashes smoothly
             for (i in dungeon.enemies.indices) {
                 val en = dungeon.enemies[i]
                 val flash = (en.hurtFlashSec - dt).coerceAtLeast(0f)
                 val pulse = (en.pulseAlpha - dt * 1.6f).coerceAtLeast(0f)
                 val dist = hypot(en.x - head.x, en.y - head.y)
                 if (dist <= (if (en.kind.isBoss) 0.92f else 0.68f)) {
-                    damageSnake(en.kind.damage, isMagicAttack = false, sourceLabel = en.kind.titleRu)
+                    damageSnake(en.kind.damage * worldDifficulty.enemyDamageMult, isMagicAttack = false, sourceLabel = en.kind.titleRu)
                 }
                 dungeon.enemies[i] = en.copy(hurtFlashSec = flash, pulseAlpha = pulse)
             }
@@ -848,13 +1004,14 @@ class SurvivalViewModel(
         )
 
         val defeatedThisTick = ArrayList<DungeonEnemy>()
+        val summonedMinions = ArrayList<DungeonEnemy>()
+
         for (i in dungeon.enemies.indices) {
             var en = dungeon.enemies[i]
             val cooldown = (en.hitCooldownSec - dt).coerceAtLeast(0f)
             val hurtFlash = (en.hurtFlashSec - dt).coerceAtLeast(0f)
             val dist = hypot(en.x - head.x, en.y - head.y)
 
-            // Coiling around enemy deals cooldown-gated multi-hit damage (never instant 1-frame melt)
             if (targetPlayerIsHost &&
                 cooldown <= 0f &&
                 SurvivalMovementEngine.isPointSurrounded(snakePoints, en.x, en.y)
@@ -891,7 +1048,36 @@ class SurvivalViewModel(
                 continue
             }
 
-            // Knockback physics + AI steering with unified circle collision
+            // Phase 2 transition for Main Bosses at <= 50% HP
+            var phase = en.phase
+            if (en.kind.isBoss && phase == 1 && en.hp <= en.maxHp * 0.5f) {
+                phase = 2
+                soundEngine.playBossWarning()
+                spawnBurst(en.x, en.y, en.kind.accentColor, 20)
+                if (targetPlayerIsHost) {
+                    showNotice("ЯРОСТЬ БОССА (Фаза 2)!", "${en.kind.titleRu} усиливает атаки!", Color(0xFFFF5252))
+                }
+                if (dungeon.enemies.size < 16) {
+                    val summonKind = when (en.kind) {
+                        EnemyKind.BOSS_STONE_GOLEM -> EnemyKind.STONE_BEETLE
+                        EnemyKind.BOSS_MUSHROOM_WARDEN -> EnemyKind.GLOW_SHROOM_FIEND
+                        EnemyKind.BOSS_CRYSTAL_DRAGON -> EnemyKind.CRYSTAL_GUARD
+                        EnemyKind.BOSS_ANCIENT_KEEPER -> EnemyKind.ANCIENT_GUARDIAN
+                        else -> EnemyKind.MAGMA_ELEMENTAL
+                    }
+                    summonedMinions.add(
+                        DungeonEnemy(
+                            id = "sum_${en.id}_${System.nanoTime() % 10000}",
+                            kind = summonKind,
+                            x = en.x + 1.1f,
+                            y = en.y + 0.6f,
+                            hp = summonKind.maxHp * 0.8f,
+                            maxHp = summonKind.maxHp * 0.8f
+                        )
+                    )
+                }
+            }
+
             var kx = en.knockbackVx
             var ky = en.knockbackVy
             var nx = en.x + kx * dt
@@ -907,10 +1093,13 @@ class SurvivalViewModel(
             var nvx = en.vx
             var nvy = en.vy
             var actTimer = en.actionTimer - dt
+            var specCd = en.specialCooldown - dt
 
-            val aggroRange = if (en.kind.isBoss) 9.8f else 7.2f
+            val aggroRange = if (en.kind.isBoss) 10.5f else if (en.isMiniBoss) 8.5f else 7.2f
+            val phaseMult = if (phase >= 2) 1.28f else 1f
             if (dist < aggroRange && dist > 0.25f) {
-                val spd = en.kind.moveSpeed * (if (en.kind.isBoss && actTimer < 0.8f) 1.50f else 1f)
+                val lunge = if ((en.kind.isBoss || en.isMiniBoss) && actTimer < 0.7f) 1.48f else 1f
+                val spd = en.kind.moveSpeed * phaseMult * lunge
                 nvx = ((head.x - en.x) / dist) * spd
                 nvy = ((head.y - en.y) / dist) * spd
                 nx += nvx * dt
@@ -924,7 +1113,7 @@ class SurvivalViewModel(
                 ny += nvy * dt * 0.5f
             }
 
-            val enemyRadius = if (en.kind.isBoss) 0.50f else 0.34f
+            val enemyRadius = if (en.kind.isBoss) 0.50f else if (en.isMiniBoss) 0.42f else 0.34f
             val (rx, ry) = world.resolveCircleCollision(nx, ny, enemyRadius, true, dungeon)
             if (abs(rx - nx) > 0.02f) nvx = -nvx
             if (abs(ry - ny) > 0.02f) nvy = -nvy
@@ -932,22 +1121,44 @@ class SurvivalViewModel(
             ny = ry
 
             var pulse = (en.pulseAlpha - dt * 1.6f).coerceAtLeast(0f)
+
+            // Boss & Mini-Boss telegraphed AoE special attack
+            if ((en.kind.isBoss || en.isMiniBoss) && targetPlayerIsHost && dist <= aggroRange && specCd <= 0f && bossTelegraphs.size < 4) {
+                specCd = if (phase >= 2) 2.9f else 4.4f
+                pulse = 1f
+                bossTelegraphs.add(
+                    BossAttackTelegraph(
+                        id = "tg_${en.id}_${System.nanoTime() % 100000}",
+                        x = head.x,
+                        y = head.y,
+                        radius = if (en.kind.isBoss) 2.2f else 1.55f,
+                        colorArgb = en.kind.accentColor.toArgb().toLong() and 0xFFFFFFFFL,
+                        remainingSec = if (phase >= 2) 0.95f else 1.25f,
+                        totalSec = if (phase >= 2) 0.95f else 1.25f,
+                        damage = en.kind.damage * (if (phase >= 2) 1.25f else 1.0f),
+                        isMagic = en.kind != EnemyKind.BOSS_STONE_GOLEM
+                    )
+                )
+            }
+
             if (actTimer <= 0f) {
-                actTimer = if (en.kind.isBoss) 3.4f else 2.8f
+                actTimer = if (en.kind.isBoss) 3.2f else 2.8f
                 val isMagicRanged = en.kind == EnemyKind.GLOW_SHROOM_FIEND ||
                     en.kind == EnemyKind.CRYSTAL_GUARD ||
+                    en.kind == EnemyKind.MAGMA_ELEMENTAL ||
                     en.kind == EnemyKind.BOSS_CRYSTAL_DRAGON ||
-                    en.kind == EnemyKind.BOSS_MUSHROOM_WARDEN
-                if ((en.kind.isBoss || isMagicRanged) && dist <= 3.1f) {
+                    en.kind == EnemyKind.BOSS_MUSHROOM_WARDEN ||
+                    en.kind == EnemyKind.BOSS_INFERNO_TITAN
+                if ((en.kind.isBoss || en.isMiniBoss || isMagicRanged) && dist <= 2.9f) {
                     pulse = 1f
                     if (targetPlayerIsHost) {
-                        damageSnake(en.kind.damage * 0.88f, isMagicAttack = isMagicRanged, sourceLabel = en.kind.titleRu)
+                        damageSnake(en.kind.damage * 0.85f * worldDifficulty.enemyDamageMult, isMagicAttack = isMagicRanged, sourceLabel = en.kind.titleRu)
                     }
                 }
             }
 
             if (targetPlayerIsHost && hypot(nx - head.x, ny - head.y) <= (if (en.kind.isBoss) 0.92f else 0.68f)) {
-                damageSnake(en.kind.damage, isMagicAttack = false, sourceLabel = en.kind.titleRu)
+                damageSnake(en.kind.damage * worldDifficulty.enemyDamageMult, isMagicAttack = false, sourceLabel = en.kind.titleRu)
             }
 
             dungeon.enemies[i] = en.copy(
@@ -958,40 +1169,88 @@ class SurvivalViewModel(
                 actionTimer = actTimer,
                 pulseAlpha = pulse,
                 knockbackVx = kx,
-                knockbackVy = ky
+                knockbackVy = ky,
+                phase = phase,
+                specialCooldown = specCd
             )
         }
 
+        if (summonedMinions.isNotEmpty()) {
+            dungeon.enemies.addAll(summonedMinions)
+        }
         for (dead in defeatedThisTick) {
             onEnemyDefeated(dead, dungeon)
         }
     }
 
     private fun onEnemyDefeated(enemy: DungeonEnemy, dungeon: DungeonInstance) {
+        val head = snakePoints.firstOrNull()
+        val dropX = enemy.x
+        val dropY = enemy.y
         dungeon.enemies.removeAll { it.id == enemy.id }
         defeatedEnemiesByDungeon.getOrPut(dungeon.id) { mutableSetOf() }.add(enemy.id)
-        spawnBurst(enemy.x, enemy.y, enemy.kind.accentColor, 18)
+        spawnBurst(dropX, dropY, enemy.kind.accentColor, 18)
         soundEngine.playDiscovery()
+
+        val exclusiveMat = when (dungeon.type) {
+            com.example.survival.model.DungeonType.ABANDONED_MINE -> SurvivalItemType.MINERS_BRASS
+            com.example.survival.model.DungeonType.MUSHROOM_DUNGEON -> SurvivalItemType.ABYSS_SPORE
+            com.example.survival.model.DungeonType.CRYSTAL_LABYRINTH -> SurvivalItemType.PRISM_SHARD
+            com.example.survival.model.DungeonType.ANCIENT_RUINS -> SurvivalItemType.RUNE_TABLET
+            com.example.survival.model.DungeonType.FIRE_CATACOMBS -> SurvivalItemType.EMBER_CORE
+        }
 
         if (enemy.kind.isBoss) {
             dungeon.bossDefeated = true
-            coins += 65
-            addXp(90)
-            giveItemWithFeedback(SurvivalItemType.RAINBOW_APPLE, 1)
-            giveItemWithFeedback(SurvivalItemType.TELEPORT_CRYSTAL, 1)
-            if (random.nextFloat() < 0.7f) giveItemWithFeedback(SurvivalItemType.ANCIENT_KEY, 1)
-            showNotice("Босс повержен!", "${enemy.kind.titleRu} побеждён! +65 монет и редкие трофеи", Color(0xFFFFD54F))
+            coins += 75
+            addXp(110)
+            giveItemWithFeedback(SurvivalItemType.RAINBOW_APPLE, 1, dropX, dropY)
+            giveItemWithFeedback(SurvivalItemType.TELEPORT_CRYSTAL, 1, dropX, dropY)
+            giveItemWithFeedback(exclusiveMat, 2, dropX, dropY)
+            when (enemy.kind) {
+                EnemyKind.BOSS_STONE_GOLEM -> {
+                    giveItemWithFeedback(SurvivalItemType.MINER_HAMMER, 1, dropX, dropY)
+                    onSpecialSkinUnlocked?.invoke("golem_forge")
+                }
+                EnemyKind.BOSS_MUSHROOM_WARDEN -> {
+                    giveItemWithFeedback(SurvivalItemType.SPORE_STAFF, 1, dropX, dropY)
+                    onSpecialSkinUnlocked?.invoke("shroom_mycelium")
+                }
+                EnemyKind.BOSS_CRYSTAL_DRAGON -> {
+                    giveItemWithFeedback(SurvivalItemType.CRYSTAL_CORE, 1, dropX, dropY)
+                    onSpecialSkinUnlocked?.invoke("crystal_wyrm")
+                }
+                EnemyKind.BOSS_ANCIENT_KEEPER -> {
+                    giveItemWithFeedback(SurvivalItemType.WARRIOR_EMBLEM, 1, dropX, dropY)
+                    onSpecialSkinUnlocked?.invoke("runic_sentinel")
+                }
+                EnemyKind.BOSS_INFERNO_TITAN -> {
+                    giveItemWithFeedback(SurvivalItemType.INFERNO_BLADE, 1, dropX, dropY)
+                    onSpecialSkinUnlocked?.invoke("inferno_wyvern")
+                }
+                else -> Unit
+            }
+            if (random.nextFloat() < 0.75f) giveItemWithFeedback(SurvivalItemType.ANCIENT_KEY, 1, dropX, dropY)
+            showNotice("Босс повержен!", "${enemy.kind.titleRu} побеждён! Эксклюзивные трофеи и новый скин!", Color(0xFFFFD54F))
+        } else if (enemy.isMiniBoss) {
+            coins += 32
+            addXp(48)
+            giveItemWithFeedback(exclusiveMat, 1, dropX, dropY)
+            giveItemWithFeedback(SurvivalItemType.HEALING_POTION, 1, dropX, dropY)
+            showNotice("Мини-босс побеждён!", "${enemy.kind.titleRu}: +${exclusiveMat.titleRu}", enemy.kind.accentColor)
         } else {
             val dropCoins = 8 + random.nextInt(10)
             coins += dropCoins
             addXp(24)
-            when (random.nextInt(4)) {
-                0 -> giveItemWithFeedback(SurvivalItemType.CRYSTAL, 1)
-                1 -> giveItemWithFeedback(SurvivalItemType.HEALING_POTION, 1)
-                2 -> giveItemWithFeedback(SurvivalItemType.IRON_ORE, 2)
-                else -> giveItemWithFeedback(SurvivalItemType.MAGIC_ESSENCE, 1)
+            when (random.nextInt(5)) {
+                0 -> giveItemWithFeedback(exclusiveMat, 1, dropX, dropY)
+                1 -> giveItemWithFeedback(SurvivalItemType.CRYSTAL, 1, dropX, dropY)
+                2 -> giveItemWithFeedback(SurvivalItemType.HEALING_POTION, 1, dropX, dropY)
+                3 -> giveItemWithFeedback(SurvivalItemType.IRON_ORE, 2, dropX, dropY)
+                else -> giveItemWithFeedback(SurvivalItemType.MAGIC_ESSENCE, 1, dropX, dropY)
             }
         }
+        if (head != null) cachedMapSnapshotTiles = world.buildInteractiveMapSnapshot(head.x.roundToInt(), head.y.roundToInt(), isUnderground, dungeon)
         if (multiplayerRole == MultiplayerRole.HOST) {
             broadcastEnemiesSync(dungeon)
             persistNow()
@@ -1017,6 +1276,9 @@ class SurvivalViewModel(
         if (hp <= 0f) {
             isUnderground = false
             activeDungeon = null
+            bossTelegraphs.clear()
+            activeClueNote = null
+            activeChestNodeId = null
             resetSnakePosition(0f, 0f)
             hp = maxHpValue() * 0.5f
             hunger = hunger.coerceAtLeast(35f)
@@ -1026,16 +1288,66 @@ class SurvivalViewModel(
         }
     }
 
-    // ==================== TREE ENCLOSURE HARVEST ====================
+    // ==================== TREE ENCLOSURE & CLOSED-LOOP HARVEST ====================
 
     private fun tickEnclosureHarvest(dt: Float, equipBonuses: ComputedEquipmentBonuses) {
         val head = snakePoints.first()
         val gx = head.x.roundToInt()
         val gy = head.y.roundToInt()
         val nearbyNodes = world.getNodesInArea(gx - 12, gx + 12, gy - 12, gy + 12, isUnderground, activeDungeon)
+
+        // Closed-loop polygon detection: harvest all enclosed nodes, drops & strike trapped dungeon enemies!
+        if (loopCooldownSec <= 0f) {
+            val dId = activeDungeon?.id
+            val layerDrops = worldDrops.filter { it.isUnderground == isUnderground && (!isUnderground || it.dungeonId == dId) }
+            val dunEnemies = activeDungeon?.enemies?.toList() ?: emptyList()
+            val loopEval = SurvivalMovementEngine.evaluateClosedLoopEffects(snakePoints, nearbyNodes, layerDrops, dunEnemies)
+            if (loopEval != null) {
+                loopCooldownSec = 0.85f
+                loopEffects.add(
+                    LoopEffectEvent(
+                        id = System.nanoTime(),
+                        points = loopEval.polygonPoints,
+                        accentHex = (if (loopEval.enclosedEnemyIds.isNotEmpty()) Color(0xFFFF6D42) else Color(0xFF56E39F)).toArgb().toLong() and 0xFFFFFFFFL
+                    )
+                )
+                soundEngine.playLoopCollect()
+                for (n in nearbyNodes) {
+                    if (n.id in loopEval.enclosedNodeIds) {
+                        if (n.type.requiresLoop) completeNodeHarvest(n) else collectTouchNode(n)
+                    }
+                }
+                for (dropId in loopEval.enclosedDropIds) {
+                    val idx = worldDrops.indexOfFirst { it.id == dropId }
+                    if (idx >= 0) {
+                        val dr = worldDrops[idx]
+                        val added = SurvivalInventoryHelper.addItem(inventory, currentInventoryCapacity(), dr.item, dr.count)
+                        if (added >= dr.count) worldDrops.removeAt(idx) else if (added > 0) worldDrops[idx] = dr.copy(count = dr.count - added)
+                    }
+                }
+                val dun = activeDungeon
+                if (isUnderground && dun != null && loopEval.enclosedEnemyIds.isNotEmpty()) {
+                    val defeated = ArrayList<DungeonEnemy>()
+                    for (idx in dun.enemies.indices) {
+                        val en = dun.enemies[idx]
+                        if (en.id in loopEval.enclosedEnemyIds && en.hitCooldownSec <= 0f) {
+                            val hit = SurvivalCombatHelper.calculateEnemyHit(head.x, head.y, en.x, en.y, en.kind, equipBonuses, random)
+                            val remHp = en.hp - hit.finalDamage * 1.15f
+                            spawnBurst(en.x, en.y, en.kind.accentColor, 10)
+                            if (remHp <= 0f) {
+                                defeated.add(en)
+                            } else {
+                                dun.enemies[idx] = en.copy(hp = remHp, hitCooldownSec = 0.5f, hurtFlashSec = 0.25f, pulseAlpha = 1f, lastDamageText = "${hit.finalDamage.roundToInt()}!")
+                            }
+                        }
+                    }
+                    defeated.forEach { onEnemyDefeated(it, dun) }
+                }
+            }
+        }
+
         val result = SurvivalMovementEngine.evaluateEnclosure(snakePoints, nearbyNodes)
 
-        // Sync live wrap preview indicators (and clear stale preview ratios when unwrapping)
         for (node in nearbyNodes) {
             if (!node.type.requiresLoop || node.looted || node.type == ResourceNodeType.STUMP) continue
             val ratio = result.wrapRatios[node.id] ?: 0f
@@ -1209,6 +1521,15 @@ class SurvivalViewModel(
             FoodEffectType.COLD_SHIELD -> buffs = buffs.copy(coldShieldRemainingSec = item.effectDurationSec * mageBonus)
             FoodEffectType.NONE -> Unit
         }
+        if (item.growthSegments > 0 || item.hungerRestore > 0f) {
+            swallowedPulses.add(
+                SwallowedFoodPulse(
+                    eatenAtTime = elapsedTime,
+                    durationSec = (0.75f + snakePoints.size * 0.038f).coerceIn(0.85f, 1.75f),
+                    foodColor = item.primaryColor
+                )
+            )
+        }
         if (item.growthSegments > 0) {
             growSnakeBy(item.growthSegments, item.titleRu)
         } else {
@@ -1357,6 +1678,24 @@ class SurvivalViewModel(
             }
         }
 
+        // 2b. Nearby Dungeon Clue Note or Interactive Puzzle Element
+        if (isUnderground && activeDungeon != null) {
+            val d = activeDungeon!!
+            val note = DungeonPuzzles.nearbyClueNote(d, head.x, head.y)
+            if (note != null) {
+                activeClueNote = note
+                soundEngine.playUiClick()
+                publishRenderState()
+                return
+            }
+            val pEl = DungeonPuzzles.nearbyInteractiveElement(d, head.x, head.y)
+            if (pEl != null) {
+                val res = DungeonPuzzles.interactWithElement(d, pEl.id)
+                handlePuzzleResult(d, res)
+                return
+            }
+        }
+
         // 3. Nearby Merchant
         val npc = findNearestMerchant(head)
         if (npc != null) {
@@ -1374,7 +1713,7 @@ class SurvivalViewModel(
         for (node in nearbyNodes) {
             if (hypot(node.gx - head.x, node.gy - head.y) > 2.1f) continue
 
-            if (node.type.chestTier != null && !node.looted) {
+            if (node.type.chestTier != null && (!node.looted || world.chestInventories.containsKey(node.id))) {
                 openChestNode(node)
                 return
             }
@@ -1414,6 +1753,32 @@ class SurvivalViewModel(
         }
     }
 
+    private fun handlePuzzleResult(dungeon: DungeonInstance, res: com.example.survival.engine.PuzzleInteractionResult) {
+        if (!res.interacted) return
+        if (res.solvedNow) {
+            soundEngine.playPuzzleSolved()
+            addXp(65)
+            coins += 40
+            val rewardMat = when (dungeon.type) {
+                com.example.survival.model.DungeonType.ABANDONED_MINE -> SurvivalItemType.MINERS_BRASS
+                com.example.survival.model.DungeonType.MUSHROOM_DUNGEON -> SurvivalItemType.ABYSS_SPORE
+                com.example.survival.model.DungeonType.CRYSTAL_LABYRINTH -> SurvivalItemType.PRISM_SHARD
+                com.example.survival.model.DungeonType.ANCIENT_RUINS -> SurvivalItemType.RUNE_TABLET
+                com.example.survival.model.DungeonType.FIRE_CATACOMBS -> SurvivalItemType.EMBER_CORE
+            }
+            val head = snakePoints.firstOrNull()
+            giveItemWithFeedback(rewardMat, 2, head?.x ?: 5f, head?.y ?: 5f)
+            onSpecialSkinUnlocked?.invoke("puzzle_master")
+            showNotice(res.messageTitle, "${res.messageSubtitle} (+${rewardMat.titleRu} x2)", Color(0xFF56E39F))
+        } else {
+            soundEngine.playPuzzleStep()
+            val color = if (res.progressReset) Color(0xFFE86F52) else Color(0xFF4FB3E8)
+            showNotice(res.messageTitle, res.messageSubtitle, color)
+        }
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
     private fun enterDungeonFromNode(node: ResourceNode) {
         val alreadyVisited = node.id in world.dungeons || node.id in world.savedDungeonSummaries
         if (node.entranceStyle?.requiresKey == true && !alreadyVisited) {
@@ -1427,11 +1792,15 @@ class SurvivalViewModel(
         val dungeon = world.getOrCreateDungeon(node)
         activeDungeon = dungeon
         isUnderground = true
+        bossTelegraphs.clear()
+        activeClueNote = null
+        activeChestNodeId = null
         resetSnakePosition(dungeon.spawnGx.toFloat(), dungeon.spawnGy.toFloat())
         world.markExploredAround(dungeon.spawnGx, dungeon.spawnGy, discoveryRadius(), true)
         advanceQuest("visit_cave", 1)
-        showNotice(dungeon.type.titleRu, "Исследуйте залы, сундуки и победите босса!", dungeon.type.accentColor)
+        showNotice(dungeon.type.titleRu, "Ищите записки-подсказки, тайники и одолейте босса!", dungeon.type.accentColor)
         soundEngine.playNewBiome()
+        refreshInteractiveMapSnapshotNow()
         if (multiplayerRole == MultiplayerRole.HOST) {
             broadcastDungeonOpened(dungeon)
             persistNow()
@@ -1451,9 +1820,13 @@ class SurvivalViewModel(
         val retY = (activeDungeon?.returnSurfaceGy ?: -6).toFloat() + 1.5f
         activeDungeon = null
         isUnderground = false
+        bossTelegraphs.clear()
+        activeClueNote = null
+        activeChestNodeId = null
         resetSnakePosition(retX, retY)
         world.markExploredAround(retX.roundToInt(), retY.roundToInt(), discoveryRadius(), false)
         showNotice("На поверхность!", "Вы вернулись в открытый мир", Color(0xFF4F9D7A))
+        refreshInteractiveMapSnapshotNow()
         if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
         publishRenderState()
     }
@@ -1471,77 +1844,180 @@ class SurvivalViewModel(
 
     private fun openChestNode(node: ResourceNode) {
         val tier = node.type.chestTier ?: ChestTier.WOODEN
-        val updated = node.copy(looted = true)
-        applyNodeMutation(updated)
-
+        val existingStored = world.chestInventories[node.id]
         val loot = ArrayList<Pair<SurvivalItemType, Int>>()
-        val coinsDrop = when (tier) {
-            ChestTier.WOODEN -> 12 + random.nextInt(10)
-            ChestTier.IRON -> 20 + random.nextInt(15)
-            ChestTier.GOLDEN -> 35 + random.nextInt(20)
-            ChestTier.MAGIC -> 30 + random.nextInt(22)
-            ChestTier.ANCIENT -> 45 + random.nextInt(30)
-        }
-        coins += coinsDrop
+        var coinsDrop = 0
+        var unlockedTitle: String? = null
 
-        when (tier) {
-            ChestTier.WOODEN -> {
-                loot.add(SurvivalItemType.WOOD to 4)
-                loot.add(SurvivalItemType.RED_APPLE to 1)
-                if (random.nextBoolean()) loot.add(SurvivalItemType.TORCH to 2)
-            }
-            ChestTier.IRON -> {
-                loot.add(SurvivalItemType.IRON_ORE to 3)
-                loot.add(SurvivalItemType.HEALING_POTION to 1)
-                loot.add(SurvivalItemType.GOLDEN_APPLE to 1)
-            }
-            ChestTier.GOLDEN -> {
-                loot.add(SurvivalItemType.IRON_INGOT to 2)
-                loot.add(SurvivalItemType.CRYSTAL to 2)
-                loot.add(SurvivalItemType.GOLDEN_APPLE to 1)
-                if (random.nextFloat() < 0.55f) loot.add(SurvivalItemType.ANCIENT_KEY to 1)
-            }
-            ChestTier.MAGIC -> {
-                loot.add(SurvivalItemType.MAGIC_ESSENCE to 2)
-                loot.add(SurvivalItemType.MAGIC_APPLE to 1)
-                loot.add(SurvivalItemType.LANTERN to 1)
-                if (random.nextFloat() < 0.5f) loot.add(SurvivalItemType.TELEPORT_CRYSTAL to 1)
-            }
-            ChestTier.ANCIENT -> {
-                loot.add(SurvivalItemType.CRYSTAL to 3)
-                loot.add(SurvivalItemType.RAINBOW_APPLE to 1)
-                loot.add(SurvivalItemType.FURNITURE_TABLE to 1)
-                if (SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.PROTECTIVE_AMULET) == 0) {
-                    loot.add(SurvivalItemType.PROTECTIVE_AMULET to 1)
-                } else {
-                    loot.add(SurvivalItemType.ANCIENT_KEY to 1)
+        if (existingStored == null) {
+            coinsDrop = ((when (tier) {
+                ChestTier.WOODEN -> 12 + random.nextInt(10)
+                ChestTier.IRON -> 20 + random.nextInt(15)
+                ChestTier.GOLDEN -> 35 + random.nextInt(20)
+                ChestTier.MAGIC -> 30 + random.nextInt(22)
+                ChestTier.ANCIENT -> 45 + random.nextInt(30)
+            }) * worldDifficulty.lootMult).roundToInt()
+            coins += coinsDrop
+
+            when (tier) {
+                ChestTier.WOODEN -> {
+                    loot.add(SurvivalItemType.WOOD to 4)
+                    loot.add(SurvivalItemType.RED_APPLE to 1)
+                    if (random.nextBoolean()) loot.add(SurvivalItemType.TORCH to 2)
+                }
+                ChestTier.IRON -> {
+                    loot.add(SurvivalItemType.IRON_ORE to 3)
+                    loot.add(SurvivalItemType.HEALING_POTION to 1)
+                    loot.add(SurvivalItemType.GOLDEN_APPLE to 1)
+                    if (random.nextFloat() < 0.30f) loot.add(SurvivalItemType.MINER_CHARM to 1)
+                }
+                ChestTier.GOLDEN -> {
+                    loot.add(SurvivalItemType.IRON_INGOT to 2)
+                    loot.add(SurvivalItemType.CRYSTAL to 2)
+                    loot.add(SurvivalItemType.GOLDEN_APPLE to 1)
+                    if (random.nextFloat() < 0.45f) loot.add(SurvivalItemType.REGEN_RING to 1)
+                    if (random.nextFloat() < 0.55f) loot.add(SurvivalItemType.ANCIENT_KEY to 1)
+                }
+                ChestTier.MAGIC -> {
+                    loot.add(SurvivalItemType.MAGIC_ESSENCE to 2)
+                    loot.add(SurvivalItemType.MAGIC_APPLE to 1)
+                    loot.add(SurvivalItemType.LANTERN to 1)
+                    if (random.nextFloat() < 0.40f) loot.add(SurvivalItemType.SWIFTNESS_BOOTS to 1)
+                    if (random.nextFloat() < 0.50f) loot.add(SurvivalItemType.TELEPORT_CRYSTAL to 1)
+                }
+                ChestTier.ANCIENT -> {
+                    loot.add(SurvivalItemType.CRYSTAL to 3)
+                    loot.add(SurvivalItemType.RAINBOW_APPLE to 1)
+                    loot.add(SurvivalItemType.FURNITURE_TABLE to 1)
+                    if (SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.PROTECTIVE_AMULET) == 0) {
+                        loot.add(SurvivalItemType.PROTECTIVE_AMULET to 1)
+                    } else {
+                        loot.add(SurvivalItemType.ANKH_SHIELD to 1)
+                    }
                 }
             }
+
+            // Extra dungeon-themed resource inside dungeon chests
+            if (isUnderground && activeDungeon != null) {
+                val dunMat = when (activeDungeon!!.type) {
+                    com.example.survival.model.DungeonType.ABANDONED_MINE -> SurvivalItemType.MINERS_BRASS
+                    com.example.survival.model.DungeonType.MUSHROOM_DUNGEON -> SurvivalItemType.ABYSS_SPORE
+                    com.example.survival.model.DungeonType.CRYSTAL_LABYRINTH -> SurvivalItemType.PRISM_SHARD
+                    com.example.survival.model.DungeonType.ANCIENT_RUINS -> SurvivalItemType.RUNE_TABLET
+                    com.example.survival.model.DungeonType.FIRE_CATACOMBS -> SurvivalItemType.EMBER_CORE
+                }
+                loot.add(dunMat to 1)
+            }
+
+            val lockedRecipe = SurvivalRecipes.all.firstOrNull { it.unlockLevel > level && it.id !in unlockedRecipes }
+            if ((tier == ChestTier.MAGIC || tier == ChestTier.ANCIENT || tier == ChestTier.GOLDEN) && lockedRecipe != null && random.nextFloat() < 0.65f) {
+                unlockedRecipes.add(lockedRecipe.id)
+                unlockedTitle = lockedRecipe.output.titleRu
+            }
+
+            spawnBurst(node.gx.toFloat(), node.gy.toFloat(), tier.accentColor, 16)
+            soundEngine.playDiscovery()
+            addXp(30)
+            advanceQuest("find_ruins", 1)
+        } else {
+            existingStored.filter { !it.isEmpty && it.item != null }.forEach { sl ->
+                loot.add(sl.item!! to sl.count)
+            }
         }
 
-        loot.forEach { (item, count) ->
-            SurvivalInventoryHelper.addItem(inventory, currentInventoryCapacity(), item, count)
+        // Transfer everything that fits; keep ALL leftovers persistently inside world.chestInventories[node.id]
+        val cap = currentInventoryCapacity()
+        val leftover = ArrayList<InventorySlot>()
+        val taken = ArrayList<Pair<SurvivalItemType, Int>>()
+        for ((item, count) in loot) {
+            val added = SurvivalInventoryHelper.addItem(inventory, cap, item, count)
+            if (added > 0) taken.add(item to added)
+            val rem = count - added
+            if (rem > 0) leftover.add(InventorySlot(item, rem))
         }
 
-        var unlockedTitle: String? = null
-        val lockedRecipe = SurvivalRecipes.all.firstOrNull { it.unlockLevel > level && it.id !in unlockedRecipes }
-        if ((tier == ChestTier.MAGIC || tier == ChestTier.ANCIENT || tier == ChestTier.GOLDEN) && lockedRecipe != null && random.nextFloat() < 0.65f) {
-            unlockedRecipes.add(lockedRecipe.id)
-            unlockedTitle = lockedRecipe.output.titleRu
+        if (leftover.isNotEmpty()) {
+            world.chestInventories[node.id] = leftover
+            activeChestNodeId = node.id
+            applyNodeMutation(node.copy(looted = false))
+            showNotice("Рюкзак заполнен", "Остаток (${leftover.sumOf { it.count }} предм.) сохранён в сундуке!", Color(0xFFFFD54F))
+        } else {
+            world.chestInventories.remove(node.id)
+            activeChestNodeId = null
+            applyNodeMutation(node.copy(looted = true))
+            chestReveal = ChestLootReveal(
+                id = System.nanoTime(),
+                tier = tier,
+                coinsGained = coinsDrop,
+                itemsGained = taken.ifEmpty { loot },
+                unlockedRecipeTitle = unlockedTitle
+            )
         }
 
-        chestReveal = ChestLootReveal(
-            id = System.nanoTime(),
-            tier = tier,
-            coinsGained = coinsDrop,
-            itemsGained = loot,
-            unlockedRecipeTitle = unlockedTitle
-        )
-        spawnBurst(node.gx.toFloat(), node.gy.toFloat(), tier.accentColor, 16)
-        soundEngine.playDiscovery()
-        addXp(30)
-        advanceQuest("find_ruins", 1)
         if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
+    fun takeFromActiveChest(chestIndex: Int) {
+        val cId = activeChestNodeId ?: return
+        val list = world.chestInventories[cId] ?: return
+        if (chestIndex !in list.indices) return
+        val sl = list[chestIndex]
+        val item = sl.item ?: return
+        val added = SurvivalInventoryHelper.addItem(inventory, currentInventoryCapacity(), item, sl.count)
+        if (added <= 0) {
+            showNotice("Инвентарь полон", "Освободите слот или заберите позже — сундук сохранит вещи", Color(0xFFE86F52))
+            return
+        }
+        val rem = sl.count - added
+        if (rem > 0) list[chestIndex] = sl.copy(count = rem) else list.removeAt(chestIndex)
+        if (list.isEmpty()) {
+            world.chestInventories.remove(cId)
+            val gx = activeDungeon?.nodes?.get(cId)?.gx ?: world.getNodesInArea(gridHeadPos().x - 4, gridHeadPos().x + 4, gridHeadPos().y - 4, gridHeadPos().y + 4, isUnderground, activeDungeon).firstOrNull { it.id == cId }?.gx
+            val gy = activeDungeon?.nodes?.get(cId)?.gy ?: world.getNodesInArea(gridHeadPos().x - 4, gridHeadPos().x + 4, gridHeadPos().y - 4, gridHeadPos().y + 4, isUnderground, activeDungeon).firstOrNull { it.id == cId }?.gy
+            if (gx != null && gy != null) {
+                world.getNodeAt(gx, gy, isUnderground, activeDungeon)?.let { applyNodeMutation(it.copy(looted = true)) }
+            }
+            activeChestNodeId = null
+        }
+        soundEngine.playUiClick()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
+    fun takeAllFromActiveChest() {
+        val cId = activeChestNodeId ?: return
+        val list = world.chestInventories[cId] ?: return
+        val cap = currentInventoryCapacity()
+        val iter = list.listIterator()
+        var tookAny = false
+        while (iter.hasNext()) {
+            val sl = iter.next()
+            val item = sl.item ?: continue
+            val added = SurvivalInventoryHelper.addItem(inventory, cap, item, sl.count)
+            if (added > 0) {
+                tookAny = true
+                val rem = sl.count - added
+                if (rem > 0) iter.set(sl.copy(count = rem)) else iter.remove()
+            }
+        }
+        if (list.isEmpty()) {
+            world.chestInventories.remove(cId)
+            val head = gridHeadPos()
+            world.getNodesInArea(head.x - 4, head.x + 4, head.y - 4, head.y + 4, isUnderground, activeDungeon)
+                .firstOrNull { it.id == cId }
+                ?.let { applyNodeMutation(it.copy(looted = true)) }
+            activeChestNodeId = null
+            showNotice("Сундук полностью собран!", "Все предметы в рюкзаке", Color(0xFF56E39F))
+        } else if (!tookAny) {
+            showNotice("Рюкзак полон", "Предметы остались в сундуке и никуда не пропадут", Color(0xFFE8A838))
+        }
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
+    fun closeActiveChest() {
+        activeChestNodeId = null
         publishRenderState()
     }
 
@@ -1610,10 +2086,14 @@ class SurvivalViewModel(
     private fun triggerTeleportCamp() {
         isUnderground = false
         activeDungeon = null
+        bossTelegraphs.clear()
+        activeClueNote = null
+        activeChestNodeId = null
         resetSnakePosition(0f, 0f)
         openPanel = SurvivalPanel.NONE
         showNotice("Телепортация!", "Вы вернулись в безопасный лагерь на поверхности", Color(0xFFB36BFF))
         soundEngine.playNewBiome()
+        refreshInteractiveMapSnapshotNow()
         if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
         publishRenderState()
     }
@@ -1678,7 +2158,13 @@ class SurvivalViewModel(
 
     fun dropSlot(slotIndex: Int) {
         if (slotIndex in inventory.indices && !inventory[slotIndex].isEmpty) {
+            val sl = inventory[slotIndex]
+            val item = sl.item ?: return
+            val dropPos = previewBuildGridPos()
+            spawnGroundDrop(item, sl.count, dropPos.x.toFloat(), dropPos.y.toFloat())
             inventory[slotIndex] = InventorySlot()
+            showNotice("Выброшено на землю", "${item.titleRu} x${sl.count}", item.primaryColor)
+            if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
             publishRenderState()
         }
     }
@@ -1798,7 +2284,7 @@ class SurvivalViewModel(
     fun placeBuilding() {
         val item = buildModeItem ?: return
         val target = previewBuildGridPos()
-        if (!canPlaceAt(target)) return
+        if (!canPlaceAt(target, item)) return
         if (!SurvivalInventoryHelper.removeItem(inventory, item, 1)) {
             buildModeItem = null
             publishRenderState()
@@ -1807,7 +2293,7 @@ class SurvivalViewModel(
         val dId = activeDungeon?.id
         val key = if (isUnderground && dId != null) "$dId:${target.x}:${target.y}" else world.keyAt(isUnderground, target.x, target.y)
         val struct = PlacedStructure(key, target.x, target.y, isUnderground, item, buildRotation)
-        world.structures[key] = struct
+        world.putStructure(struct)
         if (multiplayerRole == MultiplayerRole.HOST) {
             broadcastStructDelta(struct, removedKey = null)
         } else if (multiplayerRole == MultiplayerRole.CLIENT) {
@@ -1823,6 +2309,10 @@ class SurvivalViewModel(
         addXp(builderXp)
         advanceQuest("build_walls", 1)
 
+        if ((world.structures.size + world.floorStructures.size) >= 8) {
+            onSpecialSkinUnlocked?.invoke("architect_gold")
+        }
+
         if (SurvivalInventoryHelper.countItem(inventory, item) <= 0) {
             buildModeItem = null
         }
@@ -1834,7 +2324,22 @@ class SurvivalViewModel(
         val target = previewBuildGridPos()
         val dId = activeDungeon?.id
         val key = if (isUnderground && dId != null) "$dId:${target.x}:${target.y}" else world.keyAt(isUnderground, target.x, target.y)
-        val existing = world.structures.remove(key) ?: return
+        val existing = world.structures.remove(key)?.also {
+            world.doorOpenStates.remove(key)
+        } ?: world.floorStructures.remove(key) ?: return
+
+        // If dismantling a storage chest shrinks baseStorage capacity, safely eject overflow onto ground
+        val newStorageCap = storageCapacity()
+        if (baseStorage.size > newStorageCap) {
+            for (i in newStorageCap until baseStorage.size) {
+                val sl = baseStorage[i]
+                if (!sl.isEmpty && sl.item != null) {
+                    spawnGroundDrop(sl.item, sl.count, target.x.toFloat(), target.y.toFloat())
+                }
+            }
+            SurvivalInventoryHelper.normalizeSlots(baseStorage, newStorageCap)
+        }
+
         if (multiplayerRole == MultiplayerRole.HOST) {
             broadcastStructDelta(null, removedKey = key)
         } else if (multiplayerRole == MultiplayerRole.CLIENT) {
@@ -1843,7 +2348,7 @@ class SurvivalViewModel(
                 put("key", key)
             })
         }
-        giveItemWithFeedback(existing.type, 1)
+        giveItemWithFeedback(existing.type, 1, target.x.toFloat(), target.y.toFloat())
         soundEngine.playUiClick()
         if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
         publishRenderState()
@@ -2347,7 +2852,7 @@ class SurvivalViewModel(
             put("weather", weather.name)
 
             val structArr = JSONArray()
-            world.structures.values.forEach { structArr.put(MultiplayerCodec.encodeStructure(it)) }
+            world.exportAllPlacedStructures().forEach { structArr.put(MultiplayerCodec.encodeStructure(it)) }
             put("structures", structArr)
 
             val nodeArr = JSONArray()
@@ -2757,7 +3262,7 @@ class SurvivalViewModel(
 
             "PLACE_STRUCT" -> {
                 val st = msg.optJSONObject("struct")?.let { MultiplayerCodec.decodeStructure(it) } ?: return
-                world.structures[st.id] = st
+                world.putStructure(st)
                 broadcastStructDelta(st, removedKey = null, excludeClientId = clientId)
                 persistNow()
                 publishRenderState()
@@ -2765,7 +3270,11 @@ class SurvivalViewModel(
 
             "DISMANTLE_STRUCT" -> {
                 val key = msg.optString("key")
-                if (key.isNotEmpty() && world.structures.remove(key) != null) {
+                val removed = if (key.isNotEmpty()) {
+                    world.structures.remove(key) ?: world.floorStructures.remove(key)
+                } else null
+                if (removed != null) {
+                    world.doorOpenStates.remove(key)
                     broadcastStructDelta(null, removedKey = key, excludeClientId = clientId)
                     persistNow()
                     publishRenderState()
@@ -2886,7 +3395,7 @@ class SurvivalViewModel(
         msg.optJSONArray("structures")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val st = MultiplayerCodec.decodeStructure(arr.getJSONObject(i)) ?: continue
-                world.structures[st.id] = st
+                world.putStructure(st)
             }
         }
         msg.optJSONArray("nodes")?.let { arr ->
@@ -2955,10 +3464,12 @@ class SurvivalViewModel(
                 val removedKey = msg.optString("removedKey", "")
                 if (removedKey.isNotEmpty()) {
                     world.structures.remove(removedKey)
+                    world.floorStructures.remove(removedKey)
+                    world.doorOpenStates.remove(removedKey)
                 }
                 msg.optJSONObject("struct")?.let { o ->
                     val st = MultiplayerCodec.decodeStructure(o) ?: return@let
-                    world.structures[st.id] = st
+                    world.putStructure(st)
                 }
             }
 
@@ -3438,15 +3949,46 @@ class SurvivalViewModel(
         )
     }
 
-    private fun canPlaceAt(pos: GridPos): Boolean {
+    private fun canPlaceAt(pos: GridPos, item: SurvivalItemType? = buildModeItem): Boolean {
+        if (item == null) return false
+        if (item.isFloorTile) {
+            if (world.getFloorAt(pos.x, pos.y, isUnderground, activeDungeon?.id) != null) return false
+            return !world.isMovementBlocked(pos.x, pos.y, isUnderground, activeDungeon)
+        }
         if (snakePoints.any { hypot(it.x - pos.x, it.y - pos.y) < 0.7f }) return false
         if (world.getStructureAt(pos.x, pos.y, isUnderground, activeDungeon?.id) != null) return false
         return !world.isMovementBlocked(pos.x, pos.y, isUnderground, activeDungeon)
     }
 
-    private fun giveItemWithFeedback(item: SurvivalItemType, count: Int) {
+    private fun spawnGroundDrop(item: SurvivalItemType, count: Int, wx: Float, wy: Float) {
+        if (count <= 0) return
+        worldDrops.add(
+            WorldDropItem(
+                id = "dr_${System.nanoTime()}_${worldDrops.size}",
+                x = wx,
+                y = wy,
+                isUnderground = isUnderground,
+                dungeonId = if (isUnderground) activeDungeon?.id else null,
+                item = item,
+                count = count,
+                spawnTime = elapsedTime
+            )
+        )
+        if (worldDrops.size > 64) worldDrops.removeAt(0)
+    }
+
+    private fun giveItemWithFeedback(
+        item: SurvivalItemType,
+        count: Int,
+        dropX: Float = snakePoints.firstOrNull()?.x ?: 0f,
+        dropY: Float = snakePoints.firstOrNull()?.y ?: 0f
+    ) {
         val added = SurvivalInventoryHelper.addItem(inventory, currentInventoryCapacity(), item, count)
-        if (added > 0 && openPanel == SurvivalPanel.NONE && chestReveal == null) {
+        val overflow = count - added
+        if (overflow > 0) {
+            spawnGroundDrop(item, overflow, dropX, dropY)
+            showNotice("Рюкзак полон!", "${item.titleRu} x$overflow упало на землю", Color(0xFFE8A838))
+        } else if (added > 0 && openPanel == SurvivalPanel.NONE && chestReveal == null) {
             showNotice("+${added} ${item.titleRu}", item.category.titleRu, item.primaryColor)
         }
     }
@@ -3757,6 +4299,9 @@ class SurvivalViewModel(
             currentEquipBonuses().hasColdShield ||
             SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.PROTECTIVE_AMULET) > 0
 
+    private fun hasHeatProtection(): Boolean =
+        currentEquipBonuses().hasHeatShield || hasColdProtection()
+
     private fun isNearStructureType(head: GridPos, type: SurvivalItemType): Boolean {
         for (dy in -2..2) {
             for (dx in -2..2) {
@@ -3773,8 +4318,13 @@ class SurvivalViewModel(
 
     private fun computeContextActionLabel(head: SnakePoint): String? {
         if (isUnderground && activeDungeon != null) {
-            val nearEnemy = activeDungeon!!.enemies.firstOrNull { hypot(it.x - head.x, it.y - head.y) <= 2.55f }
+            val d = activeDungeon!!
+            val nearEnemy = d.enemies.firstOrNull { hypot(it.x - head.x, it.y - head.y) <= 2.55f }
             if (nearEnemy != null) return "Ударить (${nearEnemy.kind.titleRu})"
+            val note = DungeonPuzzles.nearbyClueNote(d, head.x, head.y)
+            if (note != null) return "Прочитать: ${note.titleRu}"
+            val pEl = DungeonPuzzles.nearbyInteractiveElement(d, head.x, head.y)
+            if (pEl != null) return if (pEl.label.isNotEmpty()) pEl.label else "Механизм"
         }
         if (!isUnderground) {
             val nearCr = world.creatures.firstOrNull {
@@ -3793,7 +4343,9 @@ class SurvivalViewModel(
             .sortedBy { hypot(it.gx - head.x, it.gy - head.y) }
         for (n in nearNodes) {
             if (hypot(n.gx - head.x, n.gy - head.y) > 2.1f) continue
-            if (n.type.chestTier != null && !n.looted) return "Открыть ${n.type.chestTier.titleRu.lowercase()}"
+            if (n.type.chestTier != null && (!n.looted || world.chestInventories.containsKey(n.id))) {
+                return if (world.chestInventories.containsKey(n.id)) "Забрать из сундука" else "Открыть ${n.type.chestTier.titleRu.lowercase()}"
+            }
             if (n.type == ResourceNodeType.UNDERGROUND_ENTRANCE) {
                 val styleTitle = n.entranceStyle?.titleRu ?: "Подземелье"
                 return if (n.entranceStyle?.requiresKey == true && n.id !in world.dungeons && n.id !in world.savedDungeonSummaries) {
@@ -3819,12 +4371,28 @@ class SurvivalViewModel(
         val previewPos = previewBuildGridPos()
         val visibleNodes = world.getNodesInArea(gHead.x - 13, gHead.x + 13, gHead.y - 15, gHead.y + 15, isUnderground, activeDungeon)
         val dId = activeDungeon?.id
-        val visibleStructs = world.structures.values.filter {
+
+        // Combine floor tiles first and upper structures after so Canvas renders cleanly in order
+        val visibleFloors = world.floorStructures.values.filter {
             it.isUnderground == isUnderground &&
                 (!isUnderground || dId == null || it.id.startsWith("$dId:")) &&
                 abs(it.gx - gHead.x) <= 14 &&
                 abs(it.gy - gHead.y) <= 16
         }
+        val visibleUpperStructs = world.structures.values.filter {
+            it.isUnderground == isUnderground &&
+                (!isUnderground || dId == null || it.id.startsWith("$dId:")) &&
+                abs(it.gx - gHead.x) <= 14 &&
+                abs(it.gy - gHead.y) <= 16
+        }
+        val visibleStructs = visibleFloors + visibleUpperStructs
+
+        val dismantleCandidateKey = if (isUnderground && dId != null) {
+            "$dId:${previewPos.x}:${previewPos.y}"
+        } else {
+            world.keyAt(isUnderground, previewPos.x, previewPos.y)
+        }
+        val nearbyDismantleId = (world.structures[dismantleCandidateKey] ?: world.floorStructures[dismantleCandidateKey])?.id
 
         val equipBonuses = currentEquipBonuses()
         val compass = if (equipBonuses.hasCompass) {
@@ -3836,8 +4404,25 @@ class SurvivalViewModel(
             else activeDungeon?.enemies?.firstOrNull()?.let { (it.x - head.x) to (it.y - head.y) }
         } else null
 
-        val enemies = activeDungeon?.enemies?.toList() ?: emptyList()
-        val activeBoss = enemies.firstOrNull { it.kind.isBoss && hypot(it.x - head.x, it.y - head.y) <= 12f }
+        val dun = activeDungeon
+        val enemies = if (isUnderground && dun != null) dun.enemies.toList() else emptyList()
+        // STRICT Location-Gated Boss HP Bar: ONLY shown inside the dungeon boss arena / nearby & alive!
+        val activeBoss = if (isUnderground && dun != null) {
+            enemies.firstOrNull {
+                it.kind.isBoss && it.hp > 0f &&
+                    (dun.isInsideBossArena(gHead.x, gHead.y) || hypot(it.x - head.x, it.y - head.y) <= 10.5f)
+            }
+        } else {
+            null
+        }
+
+        val visibleDrops = worldDrops.filter {
+            it.isUnderground == isUnderground &&
+                (!isUnderground || dId == null || it.dungeonId == dId) &&
+                abs(it.x - head.x) <= 14f &&
+                abs(it.y - head.y) <= 16f
+        }
+
         val roomLabel = when (multiplayerRole) {
             MultiplayerRole.HOST -> if (isOnlineSession) {
                 "Сервер $mpRoomId (${1 + remotePlayersMap.size}/${LanProtocol.MAX_PLAYERS})"
@@ -3863,6 +4448,7 @@ class SurvivalViewModel(
             snakeLength = snakePoints.size,
             maxSnakeLength = maxSnakeLengthValue(),
             growthAnimTimer = growthAnimTimer,
+            swallowedPulses = swallowedPulses.toList(),
             isReversing = isReversing,
             isMoving = touchSpeedRamp > 0.04f,
             touchTargetWorld = lastTouchWorldPoint,
@@ -3870,10 +4456,10 @@ class SurvivalViewModel(
             cameraY = cameraY,
             elapsedTime = elapsedTime,
             isUnderground = isUnderground,
-            currentDungeonType = activeDungeon?.type,
-            dungeonWidth = activeDungeon?.width ?: 0,
-            dungeonHeight = activeDungeon?.height ?: 0,
-            dungeonTiles = activeDungeon?.tiles?.toList() ?: emptyList(),
+            currentDungeonType = dun?.type,
+            dungeonWidth = dun?.width ?: 0,
+            dungeonHeight = dun?.height ?: 0,
+            dungeonTiles = if (isUnderground && dun != null) dun.tiles.toList() else emptyList(),
             currentBiome = currentBiomeAtHead(),
             dayPhase = if (isUnderground) DayPhase.NIGHT else currentDayPhase(),
             weather = weather,
@@ -3908,7 +4494,7 @@ class SurvivalViewModel(
             buildModeItem = buildModeItem,
             buildRotation = buildRotation,
             buildPreviewPos = previewPos,
-            buildPreviewValid = buildModeItem != null && canPlaceAt(previewPos),
+            buildPreviewValid = buildModeItem != null && canPlaceAt(previewPos, buildModeItem),
             openPanel = openPanel,
             nearWorkbench = isNearStructureType(gHead, SurvivalItemType.WORKBENCH),
             nearCampfire = isNearStructureType(gHead, SurvivalItemType.CAMPFIRE),
@@ -3929,7 +4515,21 @@ class SurvivalViewModel(
             activeTrade = activeTrade,
             activeSlotName = activeSlotName,
             activeWorldSeed = world.seed,
-            onlineRoomCode = if (isOnlineSession) mpRoomId.ifBlank { null } else null
+            onlineRoomCode = if (isOnlineSession) mpRoomId.ifBlank { null } else null,
+            characterName = characterName,
+            difficulty = worldDifficulty,
+            worldDrops = visibleDrops,
+            loopEffects = loopEffects.toList(),
+            bossTelegraphs = if (isUnderground) bossTelegraphs.toList() else emptyList(),
+            dungeonClues = if (isUnderground && dun != null) dun.clueNotes else emptyList(),
+            puzzleElements = if (isUnderground && dun != null) dun.puzzleElements.toList() else emptyList(),
+            puzzleSolved = if (isUnderground && dun != null) dun.puzzleSolved else false,
+            activeClueNote = activeClueNote,
+            doorOpenStates = world.doorOpenStates.toMap(),
+            activeChestNodeId = activeChestNodeId,
+            activeChestSlots = activeChestNodeId?.let { world.chestInventories[it]?.toList() } ?: emptyList(),
+            nearbyDismantleId = nearbyDismantleId,
+            mapSnapshotTiles = cachedMapSnapshotTiles
         )
     }
 
@@ -3946,7 +4546,11 @@ class SurvivalViewModel(
                         val tile = dun.tiles[gy * dun.width + gx]
                         val col = when (tile) {
                             DungeonTileKind.WALL, DungeonTileKind.SECRET_WALL -> dun.type.wallColor.toArgb()
-                            DungeonTileKind.FLOOR, DungeonTileKind.HEATED_FLOOR, DungeonTileKind.RUNE_FLOOR -> dun.type.floorLight.toArgb()
+                            DungeonTileKind.PUZZLE_GATE -> 0xFFB8743A.toInt()
+                            DungeonTileKind.HEATED_FLOOR -> 0xFFE8562A.toInt()
+                            DungeonTileKind.RAIL_FLOOR -> 0xFF7B6952.toInt()
+                            DungeonTileKind.TEMP_BRIDGE -> 0xFF6B8A7A.toInt()
+                            DungeonTileKind.FLOOR, DungeonTileKind.RUNE_FLOOR -> dun.type.floorLight.toArgb()
                             DungeonTileKind.VOID -> Color.Black.toArgb()
                         }
                         pts.add(SurvivalMinimapPoint(dx, dy, col, 0))
@@ -3980,7 +4584,7 @@ class SurvivalViewModel(
                 }
             }
         }
-        world.structures.values.forEach { st ->
+        world.exportAllPlacedStructures().forEach { st ->
             if (st.isUnderground == isUnderground) {
                 val dx = st.gx - head.x
                 val dy = st.gy - head.y
@@ -4020,7 +4624,8 @@ class SurvivalViewModel(
                 openedNodeIds = sum.openedNodeIds,
                 defeatedEnemyIds = defeated,
                 openedSecrets = sum.openedSecrets,
-                bossDefeated = sum.bossDefeated
+                bossDefeated = sum.bossDefeated,
+                puzzleSolved = sum.puzzleSolved
             )
         }
         val save = SurvivalSaveData(
@@ -4046,7 +4651,7 @@ class SurvivalViewModel(
             craftHoldingSlot = craftHoldingSlot,
             mpName = prof.playerName,
             mpColorArgb = prof.selectedColorArgb,
-            structures = world.structures.values.toList(),
+            structures = world.exportAllPlacedStructures(),
             modifiedNodes = world.nodeOverrides.values.toList(),
             dynamicNodes = world.dynamicNodes.values.toList(),
             tamedCreatures = world.creatures.map { it.data }.filter { it.tamed },
@@ -4054,7 +4659,11 @@ class SurvivalViewModel(
             unlockedRecipes = unlockedRecipes.toSet(),
             questProgress = questProgress.toMap(),
             completedQuests = completedQuests.toSet(),
-            dungeons = summaries
+            dungeons = summaries,
+            characterName = characterName,
+            difficulty = worldDifficulty,
+            worldDrops = worldDrops.toList(),
+            chestInventories = world.chestInventories.mapValues { it.value.toList() }
         )
         viewModelScope.launch {
             val savedId = survivalRepo.saveToSlot(activeSlotId, activeSlotName, save)
