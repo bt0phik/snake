@@ -20,7 +20,6 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -49,7 +48,6 @@ fun PauseOverlay(
     audioSettings: AudioSettings,
     onToggleMusic: (Boolean) -> Unit,
     onToggleSfx: (Boolean) -> Unit,
-    onToggleDpad: (Boolean) -> Unit,
     onResumeClick: () -> Unit,
     onRestartClick: () -> Unit,
     onMenuClick: () -> Unit,
@@ -88,7 +86,7 @@ fun PauseOverlay(
 
                 Spacer(modifier = Modifier.height(2.dp))
 
-                // Quick audio & D-pad toggles
+                // Quick audio toggles
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -106,12 +104,6 @@ fun PauseOverlay(
                             label = "Звуковые эффекты",
                             checked = audioSettings.sfxEnabled,
                             onCheckedChange = onToggleSfx
-                        )
-                        QuickSwitchRow(
-                            icon = Icons.Rounded.TouchApp,
-                            label = "Кнопки управления",
-                            checked = audioSettings.showTouchDpad,
-                            onCheckedChange = onToggleDpad
                         )
                     }
                 }
@@ -246,7 +238,7 @@ fun GameOverOverlay(
                         ) {
                             SummaryMetric("ЯБЛОК", summary.applesCollected.toString())
                             SummaryMetric("БИОМОВ", summary.biomesVisitedCount.toString())
-                            SummaryMetric("СЕКРЕТОВ", summary.secretsFoundInRun.toString())
+                            SummaryMetric("НАХОДОК", summary.secretsFoundInRun.toString())
                         }
                     }
                 }

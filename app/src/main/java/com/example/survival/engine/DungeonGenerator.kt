@@ -12,10 +12,12 @@ import com.example.survival.model.ResourceNodeType
 import com.example.survival.model.SurvivalItemType
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.random.Random
 
 object DungeonGenerator {
+
+    private const val BULKHEAD_Y_TOP = 23
+    private const val BULKHEAD_Y_BOT = 24
 
     private data class Room(val x: Int, val y: Int, val w: Int, val h: Int) {
         val cx: Int get() = x + w / 2
@@ -40,80 +42,92 @@ object DungeonGenerator {
         bossDefeated: Boolean = false,
         puzzleSolved: Boolean = false
     ): DungeonInstance {
-        val width = 49
-        val height = 49
+        val width = 57
+        val height = 57
         val rng = Random(seed)
         val variantIndex = (abs(seed) % 3L).toInt()
         val tiles = Array(width * height) { DungeonTileKind.WALL }
-        val rooms = ArrayList<Room>(9)
 
-        // Room 0: Structured Spawn Vestibule on upper-left quadrant
-        val spawnRoom = Room(3, 3, 9, 9)
-        rooms.add(spawnRoom)
+        // ============================================================
+        // NORTH EXPLORATION & PUZZLE WING (y in 3..21, strictly above bulkhead)
+        // ============================================================
+        val northRooms = ArrayList<Room>(6)
+
+        // Entrance Vestibule (West-North)
+        val spawnRoom = Room(4, 4, 10, 9)
+        northRooms.add(spawnRoom)
         carveRoom(tiles, width, spawnRoom, type, rng)
 
-        // Room 1: Fixed spacious Puzzle Chamber (11x9) so mirrors/rails/runes/valves always align cleanly
-        val puzzleRoom = Room(16, 4, 11, 9)
-        rooms.add(puzzleRoom)
+        // Central Spacious Puzzle Chamber (15x11 -> cx = 29, aligned with PUZZLE_GATE at x=28..30)
+        val puzzleRoom = Room(22, 4, 15, 11)
+        northRooms.add(puzzleRoom)
         carveRoom(tiles, width, puzzleRoom, type, rng)
 
-        // Vault Room right below or right of Puzzle Chamber sealed by PUZZLE_GATE
-        val vaultRoom = Room(17, 15, 7, 6)
-        carveRoom(tiles, width, vaultRoom, type, rng)
-
-        // Room 2: Mini-Boss Guard Hall
-        val miniBossRoom = Room(31, 6, 11, 9)
-        rooms.add(miniBossRoom)
+        // Mini-Boss Guard Hall (East-North)
+        val miniBossRoom = Room(41, 5, 12, 11)
+        northRooms.add(miniBossRoom)
         carveRoom(tiles, width, miniBossRoom, type, rng)
 
-        // Extra procedural exploration rooms
-        val targetExtraRooms = 3 + (variantIndex % 2)
-        for (attempt in 0 until 90) {
-            if (rooms.size >= 4 + targetExtraRooms) break
-            val rw = 8 + rng.nextInt(4)
-            val rh = 7 + rng.nextInt(4)
-            val rx = 3 + rng.nextInt(width - rw - 6)
-            val ry = 22 + rng.nextInt(max(2, height - rh - 24))
-            val candidate = Room(rx, ry, rw, rh)
-            val overlapsVault = candidate.intersects(vaultRoom, pad = 1)
-            if (!overlapsVault && rooms.none { it.intersects(candidate, pad = 2) }) {
-                rooms.add(candidate)
-                carveRoom(tiles, width, candidate, type, rng)
+        // West-Mid Guard Room (still strictly North of bulkhead y <= 21)
+        val westGuardRoom = Room(5, 14, 13, 8)
+        northRooms.add(westGuardRoom)
+        carveRoom(tiles, width, westGuardRoom, type, rng)
+
+        // Connect North Wing rooms strictly within y <= 21
+        carveCorridorClamped(tiles, width, height, spawnRoom.cx, spawnRoom.cy, puzzleRoom.cx, puzzleRoom.cy, minY = 3, maxY = 21)
+        carveCorridorClamped(tiles, width, height, puzzleRoom.cx, puzzleRoom.cy, miniBossRoom.cx, miniBossRoom.cy, minY = 3, maxY = 21)
+        carveCorridorClamped(tiles, width, height, spawnRoom.cx, spawnRoom.cy, westGuardRoom.cx, westGuardRoom.cy, minY = 3, maxY = 21)
+        carveCorridorClamped(tiles, width, height, westGuardRoom.cx, westGuardRoom.cy, puzzleRoom.cx, puzzleRoom.cy - 2, minY = 3, maxY = 21)
+
+        // Short landing corridor from puzzleRoom bottom (y=15) down to Bulkhead Gate (y=22)
+        val gateCx = 29
+        for (gy in (puzzleRoom.y + puzzleRoom.h) until BULKHEAD_Y_TOP) {
+            for (dx in -1..1) {
+                tiles[gy * width + (gateCx + dx)] = DungeonTileKind.FLOOR
             }
         }
 
-        // Boss Arena Chamber in far bottom-right (spacious 13x11)
-        val bossRoom = Room(32, 33, 13, 12)
-        if (rooms.none { it.intersects(bossRoom, pad = 1) }) {
-            rooms.add(bossRoom)
-        }
+        // ============================================================
+        // SOUTH SEALED WING (y in 26..53, reachable ONLY through PUZZLE_GATE)
+        // ============================================================
+        val southRooms = ArrayList<Room>(5)
+
+        // Vault Room immediately behind the PUZZLE_GATE (x=22..36, y=26..33)
+        val vaultRoom = Room(22, 26, 15, 8)
+        southRooms.add(vaultRoom)
+        carveRoom(tiles, width, vaultRoom, type, rng)
+
+        // West South Gallery (guarded approach to Secret Wall alcove)
+        val southWestRoom = Room(6, 28, 12, 9)
+        southRooms.add(southWestRoom)
+        carveRoom(tiles, width, southWestRoom, type, rng)
+
+        // East South Sanctum Hall
+        val southEastRoom = Room(40, 28, 12, 10)
+        southRooms.add(southEastRoom)
+        carveRoom(tiles, width, southEastRoom, type, rng)
+
+        // Grand Boss Arena in South-Center (17x14)
+        val bossRoom = Room(20, 40, 17, 14)
+        southRooms.add(bossRoom)
         carveRoom(tiles, width, bossRoom, type, rng)
 
-        // Connect main exploration rooms with 3-tile wide corridors
-        val sortedRooms = rooms.sortedBy { abs(it.cx - spawnRoom.cx) + abs(it.cy - spawnRoom.cy) }
-        for (i in 0 until sortedRooms.lastIndex) {
-            carveCorridor(
-                tiles, width, height,
-                sortedRooms[i].cx, sortedRooms[i].cy,
-                sortedRooms[i + 1].cx, sortedRooms[i + 1].cy
-            )
-        }
-        // Connect miniBossRoom -> bossRoom & spawn -> extra branches
-        carveCorridor(tiles, width, height, spawnRoom.cx, spawnRoom.cy, puzzleRoom.cx, puzzleRoom.cy)
-        carveCorridor(tiles, width, height, puzzleRoom.cx, puzzleRoom.cy, miniBossRoom.cx, miniBossRoom.cy)
-        carveCorridor(tiles, width, height, miniBossRoom.cx, miniBossRoom.cy, bossRoom.cx, bossRoom.cy)
-        if (sortedRooms.size > 4) {
-            carveCorridor(tiles, width, height, spawnRoom.cx, spawnRoom.cy, sortedRooms[3].cx, sortedRooms[3].cy)
-        }
+        // Connect South Wing rooms strictly below bulkhead (y >= 26)
+        carveCorridorClamped(tiles, width, height, vaultRoom.cx, vaultRoom.cy, southWestRoom.cx, southWestRoom.cy, minY = 26, maxY = height - 3)
+        carveCorridorClamped(tiles, width, height, vaultRoom.cx, vaultRoom.cy, southEastRoom.cx, southEastRoom.cy, minY = 26, maxY = height - 3)
+        carveCorridorClamped(tiles, width, height, vaultRoom.cx, vaultRoom.cy, bossRoom.cx, bossRoom.cy, minY = 26, maxY = height - 3)
+        carveCorridorClamped(tiles, width, height, southEastRoom.cx, southEastRoom.cy, bossRoom.cx, bossRoom.cy, minY = 26, maxY = height - 3)
 
-        // Connect Puzzle Room -> Vault Room via PUZZLE_GATE corridor
-        val gateX = vaultRoom.cx
-        for (gy in (puzzleRoom.y + puzzleRoom.h)..vaultRoom.y) {
-            for (dx in -1..1) {
-                val idx = gy * width + (gateX + dx)
+        // Carve Hidden Secret Room below southWestRoom sealed by SECRET_WALL
+        val secretRoom = Room(8, 41, 8, 7)
+        carveRoom(tiles, width, secretRoom, type, rng)
+        val secretPassageX = southWestRoom.cx
+        for (sy in (southWestRoom.y + southWestRoom.h) until secretRoom.y) {
+            for (dx in 0..1) {
+                val idx = sy * width + (secretPassageX + dx)
                 if (idx in tiles.indices) {
-                    tiles[idx] = if (gy == puzzleRoom.y + puzzleRoom.h) {
-                        if (puzzleSolved) DungeonTileKind.TEMP_BRIDGE else DungeonTileKind.PUZZLE_GATE
+                    tiles[idx] = if (sy == southWestRoom.y + southWestRoom.h) {
+                        if (idx in openedSecrets || puzzleSolved) DungeonTileKind.FLOOR else DungeonTileKind.SECRET_WALL
                     } else {
                         DungeonTileKind.FLOOR
                     }
@@ -121,18 +135,16 @@ object DungeonGenerator {
             }
         }
 
-        // Carve hidden Secret Alcove attached to MiniBoss or mid-room via SECRET_WALL
-        val secretBase = sortedRooms[min(3, sortedRooms.lastIndex)]
-        val sx = secretBase.cx.coerceIn(5, width - 6)
-        val sy = if (secretBase.y > 26) secretBase.y - 5 else (secretBase.y + secretBase.h + 2).coerceAtMost(height - 6)
-        val secretRoom = Room(sx - 2, sy - 1, 5, 4)
-        carveRoom(tiles, width, secretRoom, type, rng)
-        val doorY = if (sy < secretBase.y) secretBase.y - 1 else secretBase.y + secretBase.h
-        val doorIdx = doorY * width + sx
-        if (doorIdx in tiles.indices) {
-            tiles[doorIdx] = if (doorIdx in openedSecrets || puzzleSolved) DungeonTileKind.FLOOR else DungeonTileKind.SECRET_WALL
-            if (doorIdx + 1 in tiles.indices) {
-                tiles[doorIdx + 1] = if (doorIdx + 1 in openedSecrets || puzzleSolved) DungeonTileKind.FLOOR else DungeonTileKind.SECRET_WALL
+        // Enforce unbroken FULL-WIDTH solid WALL bulkhead on y = BULKHEAD_Y_TOP..BULKHEAD_Y_BOT,
+        // with ONLY the 3-tile wide PUZZLE_GATE at x in 28..30.
+        for (by in BULKHEAD_Y_TOP..BULKHEAD_Y_BOT) {
+            for (bx in 0 until width) {
+                val idx = by * width + bx
+                tiles[idx] = if (bx in (gateCx - 1)..(gateCx + 1)) {
+                    if (puzzleSolved) DungeonTileKind.TEMP_BRIDGE else DungeonTileKind.PUZZLE_GATE
+                } else {
+                    DungeonTileKind.WALL
+                }
             }
         }
 
@@ -151,7 +163,6 @@ object DungeonGenerator {
             type = ResourceNodeType.UNDERGROUND_EXIT
         )
 
-        // Welcome clue note right next to exit
         clueNotes.add(
             DungeonClueNote(
                 id = "clue_${id}_intro",
@@ -174,7 +185,7 @@ object DungeonGenerator {
             clueNotes = clueNotes
         )
 
-        // Vault Room High-Value Treasure Chest (unlocked by solving puzzle!)
+        // Vault Room High-Value Treasure Chest (only reachable after opening PUZZLE_GATE)
         val vaultChestId = "dn_${id}_vault_chest"
         val vaultChestTier = when (type) {
             DungeonType.ABANDONED_MINE -> ResourceNodeType.CHEST_GOLDEN
@@ -191,31 +202,33 @@ object DungeonGenerator {
             type = vaultChestTier,
             looted = vaultChestId in openedNodeIds
         )
-        // Exclusive resource node in the vault
         val vaultMatId = "dn_${id}_vault_res"
-        val vaultMat = exclusiveMaterialFor(type)
         nodes[vaultMatId] = ResourceNode(
             id = vaultMatId,
-            gx = vaultRoom.cx - 2,
+            gx = vaultRoom.cx - 3,
             gy = vaultRoom.cy,
             isUnderground = true,
             type = ResourceNodeType.RARE_HERB,
-            subtypeItem = vaultMat,
+            subtypeItem = exclusiveMaterialFor(type),
             looted = vaultMatId in openedNodeIds
         )
 
-        // Secret Room Chest
+        // Secret Room Chest (hidden behind SECRET_WALL)
         val secretChestId = "dn_${id}_secret_chest"
         nodes[secretChestId] = ResourceNode(
             id = secretChestId,
             gx = secretRoom.cx,
             gy = secretRoom.cy,
             isUnderground = true,
-            type = if (type == DungeonType.ANCIENT_RUINS || type == DungeonType.FIRE_CATACOMBS) ResourceNodeType.CHEST_ANCIENT else ResourceNodeType.CHEST_MAGIC,
+            type = if (type == DungeonType.ANCIENT_RUINS || type == DungeonType.FIRE_CATACOMBS) {
+                ResourceNodeType.CHEST_ANCIENT
+            } else {
+                ResourceNodeType.CHEST_MAGIC
+            },
             looted = secretChestId in openedNodeIds
         )
 
-        // Mini-Boss encounter in miniBossRoom
+        // Mini-Boss encounter + single IRON chest in miniBossRoom
         val mbId = "miniboss_${id}"
         if (mbId !in defeatedEnemyIds) {
             enemies.add(
@@ -234,13 +247,13 @@ object DungeonGenerator {
         nodes[mbChestId] = ResourceNode(
             id = mbChestId,
             gx = miniBossRoom.x + miniBossRoom.w - 2,
-            gy = miniBossRoom.y + 1,
+            gy = miniBossRoom.y + 2,
             isUnderground = true,
             type = ResourceNodeType.CHEST_IRON,
             looted = mbChestId in openedNodeIds
         )
 
-        // Main Boss Arena & Boss Encounter
+        // Main Boss Arena & Boss Encounter + Final Boss Chest
         if (!bossDefeated) {
             val bossId = "boss_${id}"
             if (bossId !in defeatedEnemyIds) {
@@ -260,21 +273,20 @@ object DungeonGenerator {
         val bossChestId = "dn_${id}_boss_chest"
         nodes[bossChestId] = ResourceNode(
             id = bossChestId,
-            gx = bossRoom.x + bossRoom.w - 2,
+            gx = bossRoom.cx,
             gy = bossRoom.y + bossRoom.h - 2,
             isUnderground = true,
             type = if (type == DungeonType.ABANDONED_MINE) ResourceNodeType.CHEST_GOLDEN else ResourceNodeType.CHEST_ANCIENT,
             looted = bossChestId in openedNodeIds
         )
 
-        // Extra Rooms: Resource veins, chests, regular enemies & environmental clues
-        for ((rIdx, room) in rooms.withIndex()) {
-            if (room == spawnRoom || room == puzzleRoom || room == miniBossRoom || room == bossRoom) continue
-
-            val nodeCount = 2 + (variantIndex % 2) + rng.nextInt(2)
+        // Populate guard rooms & side wings with resource veins & regular enemies (no extra chest spam!)
+        val explorationRooms = listOf(westGuardRoom, southWestRoom, southEastRoom)
+        for ((rIdx, room) in explorationRooms.withIndex()) {
+            val nodeCount = 2 + (variantIndex % 2)
             for (k in 0 until nodeCount) {
-                val nx = room.x + 1 + rng.nextInt(max(1, room.w - 2))
-                val ny = room.y + 1 + rng.nextInt(max(1, room.h - 2))
+                val nx = room.x + 2 + rng.nextInt(max(1, room.w - 4))
+                val ny = room.y + 2 + rng.nextInt(max(1, room.h - 4))
                 val nid = "dn_${id}_n_${rIdx}_$k"
                 if (nodes.values.any { it.gx == nx && it.gy == ny }) continue
                 val (nType, nItem) = pickDungeonNodeType(type, rng)
@@ -289,23 +301,7 @@ object DungeonGenerator {
                 )
             }
 
-            if (rng.nextFloat() < 0.78f) {
-                val cx = room.x + room.w - 2
-                val cy = room.y + room.h - 2
-                if (nodes.values.none { it.gx == cx && it.gy == cy }) {
-                    val cid = "dn_${id}_chest_$rIdx"
-                    nodes[cid] = ResourceNode(
-                        id = cid,
-                        gx = cx,
-                        gy = cy,
-                        isUnderground = true,
-                        type = pickRoomChestTier(type, rng),
-                        looted = cid in openedNodeIds
-                    )
-                }
-            }
-
-            val eCount = 1 + if (rng.nextFloat() < 0.55f) 1 else 0
+            val eCount = if (rIdx == 2) 2 else 1 + if (rng.nextFloat() < 0.6f) 1 else 0
             for (e in 0 until eCount) {
                 val eid = "en_${id}_${rIdx}_$e"
                 if (eid in defeatedEnemyIds) continue
@@ -368,8 +364,7 @@ object DungeonGenerator {
         val activeState = if (puzzleSolved) 1 else 0
         when (type) {
             DungeonType.ABANDONED_MINE -> {
-                // Lay decorative + functional rail track row
-                for (rx in (room.x + 1)..(room.x + room.w - 2)) {
+                for (rx in (room.x + 2)..(room.x + room.w - 3)) {
                     tiles[room.cy * width + rx] = DungeonTileKind.RAIL_FLOOR
                 }
                 puzzleElements.add(DungeonPuzzleElement("p_${id}_lev1", room.x + 2, room.cy - 2, "lever", "Рычаг A", state = activeState, maxStates = 2))
@@ -381,75 +376,69 @@ object DungeonGenerator {
                         gx = room.x + 2,
                         gy = room.cy + 2,
                         titleRu = "Записка бригадира шахты",
-                        textRu = "Чтобы поднять решётку склада: переведите оба рычага (A и B) и стрелку рельс в положение ВКЛ."
+                        textRu = "Южные врата закрыты до пуска линии: переведите оба рычага (A и B) и стрелку рельс в положение ВКЛ."
                     )
                 )
             }
             DungeonType.MUSHROOM_DUNGEON -> {
-                puzzleElements.add(DungeonPuzzleElement("p_${id}_sh1", room.x + 2, room.cy - 1, "mushroom_node", "Росток (I)", state = activeState, maxStates = 2, orderIndex = 0))
+                puzzleElements.add(DungeonPuzzleElement("p_${id}_sh1", room.x + 3, room.cy - 2, "mushroom_node", "Росток (I)", state = activeState, maxStates = 2, orderIndex = 0))
                 puzzleElements.add(DungeonPuzzleElement("p_${id}_sh2", room.cx, room.cy + 1, "mushroom_node", "Шляпка (II)", state = activeState, maxStates = 2, orderIndex = 1))
-                puzzleElements.add(DungeonPuzzleElement("p_${id}_sh3", room.x + room.w - 3, room.cy - 1, "mushroom_node", "Корона (III)", state = activeState, maxStates = 2, orderIndex = 2))
+                puzzleElements.add(DungeonPuzzleElement("p_${id}_sh3", room.x + room.w - 4, room.cy - 2, "mushroom_node", "Корона (III)", state = activeState, maxStates = 2, orderIndex = 2))
                 clueNotes.add(
                     DungeonClueNote(
                         id = "clue_${id}_puz",
                         gx = room.x + 2,
                         gy = room.cy + 2,
                         titleRu = "Дневник травника",
-                        textRu = "Светящиеся споры откликаются на песню роста: сначала Росток (I), затем Шляпка (II), в конце Корона (III)."
+                        textRu = "Живые врата пропустят дальше лишь после песни роста: сначала Росток (I), затем Шляпка (II), в конце Корона (III)."
                     )
                 )
             }
             DungeonType.CRYSTAL_LABYRINTH -> {
-                // Beam layout: Emitter at (room.x+1, room.cy-2) shoots RIGHT -> Mirror 1 at (room.cx, room.cy-2) turns DOWN ('/') or ('\') -> Mirror 2 at (room.cx, room.cy+2) turns RIGHT -> Receiver at (room.x+room.w-2, room.cy+2)
-                // Let's double check our beam reflection math in DungeonPuzzles:
-                // Initially dx=+1, dy=0 (shooting RIGHT).
-                // Mirror state 2 ('\\'): (dx,dy) -> (dy,dx) = (0, 1) -> goes DOWN!
-                // At Mirror 2 moving DOWN (0, 1): state 2 ('\\'): (dx,dy) -> (dy,dx) = (1, 0) -> goes RIGHT into Receiver!
-                puzzleElements.add(DungeonPuzzleElement("p_${id}_emit", room.x + 1, room.cy - 2, "emitter", "Кристальный исток", state = 1, maxStates = 1))
+                puzzleElements.add(DungeonPuzzleElement("p_${id}_emit", room.x + 2, room.cy - 2, "emitter", "Кристальный исток", state = 1, maxStates = 1))
                 puzzleElements.add(DungeonPuzzleElement("p_${id}_mir1", room.cx, room.cy - 2, "mirror", "Призма №1", state = if (puzzleSolved) 2 else 0, maxStates = 4))
                 puzzleElements.add(DungeonPuzzleElement("p_${id}_mir2", room.cx, room.cy + 2, "mirror", "Призма №2", state = if (puzzleSolved) 2 else 1, maxStates = 4))
-                puzzleElements.add(DungeonPuzzleElement("p_${id}_rec", room.x + room.w - 2, room.cy + 2, "receiver", "Энергоприёмник", state = activeState, maxStates = 2))
+                puzzleElements.add(DungeonPuzzleElement("p_${id}_rec", room.x + room.w - 3, room.cy + 2, "receiver", "Энергоприёмник", state = activeState, maxStates = 2))
                 clueNotes.add(
                     DungeonClueNote(
                         id = "clue_${id}_puz",
                         gx = room.x + 2,
                         gy = room.cy + 2,
                         titleRu = "Схема преломления света",
-                        textRu = "Поворачивайте Призмы №1 и №2 (угол \\), чтобы синий луч прошёл вниз и направо в энергоприёмник. Осторожно: угол Возврата сбивает настройку!"
+                        textRu = "Поверните Призмы №1 и №2 (угол \\), чтобы синий луч прошёл вниз и направо в приёмник и снял барьер южного крыла."
                     )
                 )
             }
             DungeonType.ANCIENT_RUINS -> {
-                puzzleElements.add(DungeonPuzzleElement("p_${id}_r1", room.x + 2, room.cy - 2, "rune_plate", "Солнце (I)", state = activeState, maxStates = 2, orderIndex = 0))
+                puzzleElements.add(DungeonPuzzleElement("p_${id}_r1", room.x + 3, room.cy - 2, "rune_plate", "Солнце (I)", state = activeState, maxStates = 2, orderIndex = 0))
                 puzzleElements.add(DungeonPuzzleElement("p_${id}_r2", room.cx + 2, room.cy, "rune_plate", "Луна (II)", state = activeState, maxStates = 2, orderIndex = 1))
-                puzzleElements.add(DungeonPuzzleElement("p_${id}_r3", room.x + 3, room.cy + 2, "rune_plate", "Звезда (III)", state = activeState, maxStates = 2, orderIndex = 2))
+                puzzleElements.add(DungeonPuzzleElement("p_${id}_r3", room.x + 4, room.cy + 2, "rune_plate", "Звезда (III)", state = activeState, maxStates = 2, orderIndex = 2))
                 clueNotes.add(
                     DungeonClueNote(
                         id = "clue_${id}_puz",
-                        gx = room.cx - 2,
+                        gx = room.cx - 3,
                         gy = room.cy + 2,
                         titleRu = "Каменная стела жреца",
-                        textRu = "«Лишь верный цикл небес откроет сокровищницу и тайную стену: пробуди Солнце (I), затем Луну (II), а после Звезду (III).»"
+                        textRu = "«Небесная печать откроет южный зал и тайник: пробуди Солнце (I), затем Луну (II), а после Звезду (III).»"
                     )
                 )
             }
             DungeonType.FIRE_CATACOMBS -> {
-                // Add lava trench across bottom approach of puzzle room that cools into TEMP_BRIDGE on solve
-                for (lx in (room.x + 1)..(room.x + room.w - 2)) {
+                for (lx in (room.x + 2)..(room.x + room.w - 3)) {
                     val idx = (room.y + room.h - 2) * width + lx
-                    if (abs(lx - room.cx) > 1 && idx in tiles.indices) {
+                    if (abs(lx - room.cx) > 2 && idx in tiles.indices) {
                         tiles[idx] = if (puzzleSolved) DungeonTileKind.TEMP_BRIDGE else DungeonTileKind.HEATED_FLOOR
                     }
                 }
-                puzzleElements.add(DungeonPuzzleElement("p_${id}_v1", room.x + 2, room.cy - 2, "valve", "Заслонка Запада", state = activeState, maxStates = 2))
-                puzzleElements.add(DungeonPuzzleElement("p_${id}_v2", room.x + room.w - 3, room.cy - 2, "valve", "Заслонка Востока", state = activeState, maxStates = 2))
+                puzzleElements.add(DungeonPuzzleElement("p_${id}_v1", room.x + 3, room.cy - 2, "valve", "Заслонка Запада", state = activeState, maxStates = 2))
+                puzzleElements.add(DungeonPuzzleElement("p_${id}_v2", room.x + room.w - 4, room.cy - 2, "valve", "Заслонка Востока", state = activeState, maxStates = 2))
                 clueNotes.add(
                     DungeonClueNote(
                         id = "clue_${id}_puz",
-                        gx = room.cx,
+                        gx = room.cx - 3,
                         gy = room.cy,
                         titleRu = "Таблица кузнеца катакомб",
-                        textRu = "Перекройте обе заслонки Запада и Востока, чтобы остудить лавовые потоки и поднять базальтовый мост в сокровищницу."
+                        textRu = "Перекройте обе заслонки Запада и Востока, чтобы остудить лаву и поднять ворота в южное крыло."
                     )
                 )
             }
@@ -457,11 +446,11 @@ object DungeonGenerator {
     }
 
     private fun introClueText(type: DungeonType): String = when (type) {
-        DungeonType.ABANDONED_MINE -> "Здесь слышен скрип старых вагонеток. В глубине ждут Бригадир шахты и Каменный голем. Решите головоломку с рычагами ради редкой латуни!"
-        DungeonType.MUSHROOM_DUNGEON -> "Воздух полон биолюминесцентных спор. Пробудите грибы в нужном порядке и одолейте Грибного стража."
-        DungeonType.CRYSTAL_LABYRINTH -> "Зеркальные призмы направляют чистые лучи света. Берегитесь лучевых стражей и Кристального дракона!"
-        DungeonType.ANCIENT_RUINS -> "На плитах выбиты знаки Солнца, Луны и Звезды. Активация рун раскроет не только хранилище, но и тайные стены."
-        DungeonType.FIRE_CATACOMBS -> "Обжигающий жар! Перекрывайте лавовые заслонки и захватите Амулет обсидиана перед битвой с Титаном Инферно."
+        DungeonType.ABANDONED_MINE -> "Южное крыло намертво заперто. Решите головоломку в центре северного зала, чтобы опустить решётку!"
+        DungeonType.MUSHROOM_DUNGEON -> "Заросшие врата преграждают путь к сокровищнице и боссу. Пробудите споры в нужном порядке."
+        DungeonType.CRYSTAL_LABYRINTH -> "Энергетический барьер держит южное крыло. Сведите световой луч через призмы в приёмник."
+        DungeonType.ANCIENT_RUINS -> "Печать жрецов перекрывает глубину руин. Найдите правильный цикл рун Солнца, Луны и Звезды."
+        DungeonType.FIRE_CATACOMBS -> "Лавовый заслон не пропустит к Титану Инферно, пока оба клапана не будут перекрыты."
     }
 
     private fun exclusiveMaterialFor(type: DungeonType): SurvivalItemType = when (type) {
@@ -515,34 +504,45 @@ object DungeonGenerator {
         }
     }
 
-    private fun carveCorridor(
+    private fun carveCorridorClamped(
         tiles: Array<DungeonTileKind>,
         width: Int,
         height: Int,
         x1: Int,
         y1: Int,
         x2: Int,
-        y2: Int
+        y2: Int,
+        minY: Int,
+        maxY: Int
     ) {
         var cx = x1
-        var cy = y1
+        var cy = y1.coerceIn(minY, maxY)
+        val ty = y2.coerceIn(minY, maxY)
         while (cx != x2) {
-            carveBrush3x3(tiles, width, height, cx, cy)
+            carveBrush3x3Clamped(tiles, width, height, cx, cy, minY, maxY)
             cx += if (x2 > cx) 1 else -1
         }
-        while (cy != y2) {
-            carveBrush3x3(tiles, width, height, cx, cy)
-            cy += if (y2 > cy) 1 else -1
+        while (cy != ty) {
+            carveBrush3x3Clamped(tiles, width, height, cx, cy, minY, maxY)
+            cy += if (ty > cy) 1 else -1
         }
-        carveBrush3x3(tiles, width, height, x2, y2)
+        carveBrush3x3Clamped(tiles, width, height, x2, ty, minY, maxY)
     }
 
-    private fun carveBrush3x3(tiles: Array<DungeonTileKind>, width: Int, height: Int, cx: Int, cy: Int) {
+    private fun carveBrush3x3Clamped(
+        tiles: Array<DungeonTileKind>,
+        width: Int,
+        height: Int,
+        cx: Int,
+        cy: Int,
+        minY: Int,
+        maxY: Int
+    ) {
         for (dy in -1..1) {
             for (dx in -1..1) {
                 val nx = cx + dx
                 val ny = cy + dy
-                if (nx in 1 until width - 1 && ny in 1 until height - 1) {
+                if (nx in 1 until width - 1 && ny in minY..maxY && ny in 1 until height - 1) {
                     val idx = ny * width + nx
                     if (tiles[idx] == DungeonTileKind.WALL) {
                         tiles[idx] = DungeonTileKind.FLOOR
@@ -581,37 +581,6 @@ object DungeonGenerator {
                 else -> ResourceNodeType.RARE_HERB to SurvivalItemType.EMBER_CORE
             }
         }
-
-    private fun pickRoomChestTier(type: DungeonType, rng: Random): ResourceNodeType {
-        val roll = rng.nextFloat()
-        return when (type) {
-            DungeonType.ABANDONED_MINE -> when {
-                roll < 0.42f -> ResourceNodeType.CHEST_WOODEN
-                roll < 0.82f -> ResourceNodeType.CHEST_IRON
-                else -> ResourceNodeType.CHEST_GOLDEN
-            }
-            DungeonType.MUSHROOM_DUNGEON -> when {
-                roll < 0.35f -> ResourceNodeType.CHEST_WOODEN
-                roll < 0.85f -> ResourceNodeType.CHEST_MAGIC
-                else -> ResourceNodeType.CHEST_GOLDEN
-            }
-            DungeonType.CRYSTAL_LABYRINTH -> when {
-                roll < 0.38f -> ResourceNodeType.CHEST_IRON
-                roll < 0.82f -> ResourceNodeType.CHEST_MAGIC
-                else -> ResourceNodeType.CHEST_ANCIENT
-            }
-            DungeonType.ANCIENT_RUINS -> when {
-                roll < 0.34f -> ResourceNodeType.CHEST_GOLDEN
-                roll < 0.68f -> ResourceNodeType.CHEST_IRON
-                else -> ResourceNodeType.CHEST_ANCIENT
-            }
-            DungeonType.FIRE_CATACOMBS -> when {
-                roll < 0.40f -> ResourceNodeType.CHEST_IRON
-                roll < 0.82f -> ResourceNodeType.CHEST_GOLDEN
-                else -> ResourceNodeType.CHEST_MAGIC
-            }
-        }
-    }
 
     private fun pickEnemyKind(type: DungeonType, rng: Random): EnemyKind = when (type) {
         DungeonType.ABANDONED_MINE -> if (rng.nextBoolean()) EnemyKind.STONE_BEETLE else EnemyKind.UNDERGROUND_SLIME

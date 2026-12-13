@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import com.example.model.BiomeType
 import com.example.model.FloatingParticle
 import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
@@ -35,6 +36,7 @@ import com.example.ui.components.drawSmoothSurvivalSnake
 import com.example.survival.engine.SurfaceStructureInfo
 import com.example.survival.engine.SurvivalInventoryHelper
 import com.example.survival.model.ArmorMaterialTier
+import com.example.survival.model.CabinFurnitureKind
 import com.example.survival.model.CreatureKind
 import com.example.survival.model.DayPhase
 import com.example.survival.model.DungeonEnemy
@@ -71,11 +73,11 @@ fun SurvivalCanvas(
     modifier: Modifier = Modifier,
     skinStyle: SnakeRenderStyle = SnakeRenderStyle.SEGMENTED,
     getSurfaceStructureInfoAt: (Int, Int) -> SurfaceStructureInfo? = { _, _ -> null },
+    getSurfaceBiomeAt: (Int, Int) -> BiomeType = { _, _ -> BiomeType.GREEN_PLAINS },
     controlMode: String = "swipe"
 ) {
     val latestState by rememberUpdatedState(renderState)
     val latestOnTouch by rememberUpdatedState(onTouchMoveInput)
-    val latestControlMode by rememberUpdatedState(controlMode)
 
     val labelPaint = remember {
         AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
@@ -95,92 +97,23 @@ fun SurvivalCanvas(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    var dragOrigin = down.position
-                    var lastScreenPos = down.position
-                    var lastAngle: Float? = null
-                    var lastDirVec: Offset? = null
-                    val minSwipePx = 12f
-                    val reanchorMaxPx = 105f
 
-                    fun dispatchSwipe(pos: Offset, isInitial: Boolean) {
+                    fun steerTowardScreenPos(pos: Offset) {
                         val st = latestState
                         val cell = min(size.width.toFloat(), size.height.toFloat()) / 13.0f
                         if (cell <= 1f) return
                         val head = st.snakePoints.firstOrNull() ?: SnakePoint(0f, 0f)
-
-                        if (latestControlMode == "dpad") {
-                            // Tap/drag relative to screen center in dpad mode as backup
-                            val wx = st.cameraX + (pos.x - size.width * 0.5f) / cell
-                            val wy = st.cameraY + (pos.y - size.height * 0.5f) / cell
-                            val dx = wx - head.x
-                            val dy = wy - head.y
-                            val dist = hypot(dx, dy)
-                            if (dist > 0.35f) {
-                                latestOnTouch(dx / dist, dy / dist, true, true, wx, wy)
-                            }
-                            return
+                        val wx = st.cameraX + (pos.x - size.width * 0.5f) / cell
+                        val wy = st.cameraY + (pos.y - size.height * 0.5f) / cell
+                        val dx = wx - head.x
+                        val dy = wy - head.y
+                        val dist = hypot(dx, dy)
+                        if (dist > 0.22f) {
+                            latestOnTouch(dx / dist, dy / dist, true, true, wx, wy)
                         }
-
-                        // True swipe-anywhere virtual thumbstick anchored at finger down:
-                        val sdx = pos.x - dragOrigin.x
-                        val sdy = pos.y - dragOrigin.y
-                        val sDist = hypot(sdx, sdy)
-
-                        if (sDist < minSwipePx) {
-                            // On initial single tap away from head, steer toward tapped world direction once
-                            if (isInitial) {
-                                val wx = st.cameraX + (pos.x - size.width * 0.5f) / cell
-                                val wy = st.cameraY + (pos.y - size.height * 0.5f) / cell
-                                val hdx = wx - head.x
-                                val hdy = wy - head.y
-                                val hDist = hypot(hdx, hdy)
-                                if (hDist > 0.85f) {
-                                    val ux = hdx / hDist
-                                    val uy = hdy / hDist
-                                    lastDirVec = Offset(ux, uy)
-                                    lastAngle = atan2(uy, ux)
-                                    latestOnTouch(ux, uy, false, true, wx, wy)
-                                }
-                            }
-                            return
-                        }
-
-                        val ux = sdx / sDist
-                        val uy = sdy / sDist
-                        val angle = atan2(uy, ux)
-
-                        // Sharp reversal / continuous turn: pull dragOrigin behind finger so instant U-turns never lag
-                        val moveX = pos.x - lastScreenPos.x
-                        val moveY = pos.y - lastScreenPos.y
-                        val moveLen = hypot(moveX, moveY)
-                        if (moveLen > 8f && lastDirVec != null) {
-                            val dot = (moveX / moveLen) * lastDirVec!!.x + (moveY / moveLen) * lastDirVec!!.y
-                            if (dot < -0.45f) {
-                                // Finger sharply reversed direction -> re-anchor immediately near finger!
-                                dragOrigin = Offset(pos.x - moveX * 0.85f, pos.y - moveY * 0.85f)
-                            }
-                        }
-                        if (sDist > reanchorMaxPx) {
-                            dragOrigin = Offset(pos.x - ux * reanchorMaxPx, pos.y - uy * reanchorMaxPx)
-                        }
-
-                        val movedPx = hypot(pos.x - lastScreenPos.x, pos.y - lastScreenPos.y)
-                        val prevA = lastAngle
-                        if (!isInitial && prevA != null && movedPx < 4f) {
-                            var diff = abs(angle - prevA)
-                            if (diff > PI.toFloat()) diff = (2f * PI.toFloat()) - diff
-                            if (diff < 0.04f) return
-                        }
-
-                        lastAngle = angle
-                        lastDirVec = Offset(ux, uy)
-                        lastScreenPos = pos
-                        val wx = head.x + ux * 3.2f
-                        val wy = head.y + uy * 3.2f
-                        latestOnTouch(ux, uy, true, true, wx, wy)
                     }
 
-                    dispatchSwipe(down.position, isInitial = true)
+                    steerTowardScreenPos(down.position)
                     while (true) {
                         val event = awaitPointerEvent()
                         val active = event.changes.firstOrNull { it.id == down.id }
@@ -188,7 +121,7 @@ fun SurvivalCanvas(
                             break
                         }
                         active.consume()
-                        dispatchSwipe(active.position, isInitial = false)
+                        steerTowardScreenPos(active.position)
                     }
                     latestOnTouch(0f, 0f, false, false, null, null)
                 }
@@ -225,28 +158,23 @@ fun SurvivalCanvas(
                 val screenY = halfH + (gy - camY) * cellSize - cellSize * 0.5f
                 for (gx in minGx..maxGx) {
                     val screenX = halfW + (gx - camX) * cellSize - cellSize * 0.5f
+                    val tileBiome = getSurfaceBiomeAt(gx, gy)
                     drawRect(
                         color = Color(getSurfaceTileArgb(gx, gy)),
                         topLeft = Offset(screenX, screenY),
                         size = Size(cellSize + 0.8f, cellSize + 0.8f)
                     )
+                    if (tileBiome == BiomeType.TOXIC_SWAMPS) {
+                        drawSwampWaterAndFlora(gx, gy, screenX, screenY, cellSize, renderState.elapsedTime)
+                    }
                 }
             }
         }
 
-        // 1.5. 5x5 Surface Landmarks around special chests/structures
+        // 1.5. Enclosed Surface Cabins (Floors, Furniture, Solid Walls, Threshold)
         if (!renderState.isUnderground) {
-            val drawnAnchors = HashSet<String>(8)
-            for (gy in minGy..maxGy step 2) {
-                for (gx in minGx..maxGx step 2) {
-                    val info = getSurfaceStructureInfoAt(gx, gy) ?: continue
-                    val key = "${info.anchorGx}_${info.anchorGy}"
-                    if (drawnAnchors.add(key)) {
-                        val ax = halfW + (info.anchorGx - camX) * cellSize
-                        val ay = halfH + (info.anchorGy - camY) * cellSize
-                        drawSurfaceStructureLandmark(info, ax, ay, cellSize)
-                    }
-                }
+            for (cabin in renderState.visibleCabins) {
+                drawEnclosedCabinInterior(cabin, halfW, halfH, camX, camY, cellSize, renderState.elapsedTime)
             }
         }
 
@@ -281,21 +209,35 @@ fun SurvivalCanvas(
             )
         }
 
-        // 3. Resource Nodes, Architectural Entrances, Chests & Harvest Rings
+        // 3. Resource Nodes, Architectural Entrances, Evolution Shrines, Chests & Harvest Rings
         val oreRadarActive = renderState.equipmentBonuses.hasOreRadar
         for (node in renderState.visibleNodes) {
             if (node.looted && node.type != ResourceNodeType.STUMP) continue
             val nx = halfW + (node.gx - camX) * cellSize
             val ny = halfH + (node.gy - camY) * cellSize
-            if (node.type == ResourceNodeType.UNDERGROUND_ENTRANCE) {
-                drawArchitecturalDungeonEntrance(node, nx, ny, cellSize, renderState.elapsedTime)
-            } else {
-                drawResourceNode(node, nx, ny, cellSize, renderState.elapsedTime, renderState.dayPhase)
+            when (node.type) {
+                ResourceNodeType.UNDERGROUND_ENTRANCE -> {
+                    drawArchitecturalDungeonEntrance(node, nx, ny, cellSize, renderState.elapsedTime)
+                }
+                ResourceNodeType.EVOLUTION_SHRINE -> {
+                    drawEvolutionShrineNode(
+                        node = node,
+                        cx = nx,
+                        cy = ny,
+                        cell = cellSize,
+                        time = renderState.elapsedTime,
+                        isCompleted = node.id in renderState.completedTrialShrineIds
+                    )
+                }
+                else -> {
+                    val biome = if (renderState.isUnderground) BiomeType.DARK_WASTES else getSurfaceBiomeAt(node.gx, node.gy)
+                    drawResourceNode(node, biome, nx, ny, cellSize, renderState.elapsedTime, renderState.dayPhase)
+                }
             }
-            if (oreRadarActive && (node.type == ResourceNodeType.IRON_VEIN || node.type == ResourceNodeType.CRYSTAL_CLUSTER || node.type == ResourceNodeType.OBSIDIAN_NODE || node.type.chestTier != null)) {
+            if (oreRadarActive && (node.type == ResourceNodeType.IRON_VEIN || node.type == ResourceNodeType.CRYSTAL_CLUSTER || node.type == ResourceNodeType.OBSIDIAN_NODE || node.type.chestTier != null || node.type == ResourceNodeType.EVOLUTION_SHRINE)) {
                 val radarPulse = 0.55f + 0.45f * sin(renderState.elapsedTime * 5f + node.gx)
                 drawCircle(
-                    color = Color(0xFF4BE6DC).copy(alpha = 0.72f * radarPulse),
+                    color = (if (node.type == ResourceNodeType.EVOLUTION_SHRINE) Color(0xFFD5A6FF) else Color(0xFF4BE6DC)).copy(alpha = 0.72f * radarPulse),
                     radius = cellSize * 0.48f,
                     center = Offset(nx, ny),
                     style = Stroke(width = cellSize * 0.06f)
@@ -410,7 +352,15 @@ fun SurvivalCanvas(
             )
         }
 
-        // 10. Day/Night, Underground Lighting & Damage Vignette
+        // 9.5 Cutaway Roofs for Surface Cabins (solid when outside, fades cleanly upon entry)
+        if (!renderState.isUnderground) {
+            val headPt = renderState.snakePoints.firstOrNull()
+            for (cabin in renderState.visibleCabins) {
+                drawEnclosedCabinRoof(cabin, headPt, halfW, halfH, camX, camY, cellSize)
+            }
+        }
+
+        // 10. Day/Night, Underground Lighting, Weather Effects & Damage Vignette
         drawLightingAndWeatherOverlay(renderState, halfW, halfH, cellSize)
         if (renderState.hurtFlashAlpha > 0.01f) {
             drawRect(Color(0xFFFF384C).copy(alpha = renderState.hurtFlashAlpha * 0.35f))
@@ -477,13 +427,14 @@ private fun DrawScope.drawDungeonTile(
 
 private fun DrawScope.drawResourceNode(
     node: ResourceNode,
+    biome: BiomeType,
     cx: Float,
     cy: Float,
     cell: Float,
     time: Float,
     dayPhase: DayPhase
 ) {
-    val nightGlowBoost = if (dayPhase == DayPhase.NIGHT) 1.35f else 1f
+    val nightGlowBoost = if (dayPhase == DayPhase.NIGHT || dayPhase == DayPhase.EVENING) 1.35f else 1f
     if (node.type.blocksMovement) {
         drawCircle(
             color = Color.Black.copy(alpha = 0.16f),
@@ -493,35 +444,11 @@ private fun DrawScope.drawResourceNode(
     }
 
     when (node.type) {
-        ResourceNodeType.YOUNG_TREE -> {
-            drawRoundRect(node.type.accentColor, Offset(cx - cell * 0.06f, cy + cell * 0.02f), Size(cell * 0.12f, cell * 0.22f), CornerRadius(cell * 0.04f))
-            drawCircle(node.type.primaryColor, cell * 0.24f, Offset(cx, cy - cell * 0.12f))
-            drawCircle(Color(0xFF9BF0A8), cell * 0.09f, Offset(cx - cell * 0.06f, cy - cell * 0.18f))
-        }
-
-        ResourceNodeType.TREE, ResourceNodeType.MAGIC_TREE -> {
-            val isMagic = node.type == ResourceNodeType.MAGIC_TREE
-            if (isMagic) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFC38CFF).copy(alpha = 0.34f * nightGlowBoost), Color.Transparent),
-                        center = Offset(cx, cy),
-                        radius = cell * 0.62f
-                    ),
-                    radius = cell * 0.62f,
-                    center = Offset(cx, cy)
-                )
-            }
-            drawRoundRect(node.type.accentColor, Offset(cx - cell * 0.07f, cy + cell * 0.04f), Size(cell * 0.14f, cell * 0.24f), CornerRadius(cell * 0.04f))
-            drawRoundRect(node.type.primaryColor, Offset(cx - cell * 0.28f, cy - cell * 0.30f), Size(cell * 0.56f, cell * 0.48f), CornerRadius(cell * 0.22f))
-            drawCircle(if (isMagic) Color(0xFFEBD4FF) else Color(0xFF7BC48E), cell * 0.12f, Offset(cx - cell * 0.08f, cy - cell * 0.14f))
-        }
-
-        ResourceNodeType.LARGE_TREE -> {
-            drawRoundRect(node.type.accentColor, Offset(cx - cell * 0.11f, cy + cell * 0.04f), Size(cell * 0.22f, cell * 0.32f), CornerRadius(cell * 0.06f))
-            drawCircle(node.type.primaryColor, cell * 0.42f, Offset(cx, cy - cell * 0.14f))
-            drawCircle(Color(0xFF56B373), cell * 0.22f, Offset(cx - cell * 0.12f, cy - cell * 0.22f))
-            drawCircle(Color(0xFF439E62), cell * 0.18f, Offset(cx + cell * 0.14f, cy - cell * 0.10f))
+        ResourceNodeType.YOUNG_TREE,
+        ResourceNodeType.TREE,
+        ResourceNodeType.LARGE_TREE,
+        ResourceNodeType.MAGIC_TREE -> {
+            drawBiomeStylizedTree(node, biome, cx, cy, cell, time, nightGlowBoost)
         }
 
         ResourceNodeType.CACTUS_TREE -> {
@@ -711,6 +638,7 @@ private fun DrawScope.drawResourceNode(
                 drawCircle(Color(0xFFE84F74), cell * 0.07f, Offset(cx + cell * 0.07f, cy - cell * 0.04f))
             }
         }
+        ResourceNodeType.EVOLUTION_SHRINE -> Unit
     }
 
     // Visual Wrap Preview Ring (amber) as snake coils around a tree/rock
@@ -1173,23 +1101,119 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
     halfH: Float,
     cell: Float
 ) {
-    when (state.weather) {
-        WeatherType.FOG -> drawRect(Color(0xFFD6E2EA).copy(alpha = 0.18f))
-        WeatherType.SANDSTORM -> drawRect(Color(0xFFE5B45C).copy(alpha = 0.20f))
-        WeatherType.STORM -> drawRect(Color(0xFF1F2B3E).copy(alpha = 0.18f))
-        else -> Unit
+    val wInt = state.weatherIntensity.coerceIn(0.25f, 1f)
+    if (!state.isUnderground) {
+        when (state.weather) {
+            WeatherType.OVERCAST -> {
+                drawRect(Color(0xFF3E4A59).copy(alpha = 0.10f * wInt))
+            }
+            WeatherType.FOG -> {
+                drawRect(Color(0xFFD6E2EA).copy(alpha = 0.22f * wInt))
+                for (band in 0 until 4) {
+                    val bx = ((state.elapsedTime * (22f + band * 8f) + band * 180f) % (size.width + 260f)) - 130f
+                    val by = size.height * (0.18f + band * 0.22f)
+                    drawRoundRect(
+                        Color.White.copy(alpha = 0.10f * wInt),
+                        Offset(bx - 120f, by - 45f),
+                        Size(240f, 90f),
+                        CornerRadius(45f)
+                    )
+                }
+            }
+            WeatherType.SANDSTORM -> {
+                drawRect(Color(0xFFE5B45C).copy(alpha = 0.22f * wInt))
+                val streakCount = (18 * wInt).toInt().coerceAtLeast(8)
+                for (i in 0 until streakCount) {
+                    val sx = ((state.elapsedTime * 520f + i * 97f) % (size.width + 120f)) - 60f
+                    val sy = ((i * 83f + state.elapsedTime * 90f) % size.height)
+                    drawLine(
+                        Color(0xFFFFDE9E).copy(alpha = 0.28f),
+                        Offset(sx, sy),
+                        Offset(sx + 58f, sy + 14f),
+                        strokeWidth = 2.4f,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+            WeatherType.RAIN, WeatherType.HEAVY_RAIN, WeatherType.THUNDERSTORM, WeatherType.STORM, WeatherType.MAGIC_RAIN -> {
+                val isHeavy = state.weather == WeatherType.HEAVY_RAIN || state.weather == WeatherType.THUNDERSTORM || state.weather == WeatherType.STORM
+                val isMagic = state.weather == WeatherType.MAGIC_RAIN
+                drawRect(
+                    (if (isMagic) Color(0xFF281C4D) else Color(0xFF172436)).copy(
+                        alpha = (if (isHeavy) 0.18f else 0.08f) * wInt
+                    )
+                )
+                val dropCount = (if (isHeavy) 46 else 24)
+                val speedY = if (isHeavy) 920f else 640f
+                val slantX = if (isHeavy) -180f else -95f
+                val dropCol = if (isMagic) Color(0xFFD5A6FF) else Color(0xFFAAD8FF)
+                for (i in 0 until dropCount) {
+                    val seedX = ((i * 173 + 29) % 1000) / 1000f * (size.width + 200f)
+                    val seedY = ((i * 293 + 57) % 1000) / 1000f * size.height
+                    val t = (state.elapsedTime * (1.1f + (i % 5) * 0.12f) + seedY / size.height) % 1f
+                    val x = (seedX + t * slantX + size.width) % size.width
+                    val y = t * size.height
+                    drawLine(
+                        dropCol.copy(alpha = 0.42f * wInt),
+                        Offset(x, y),
+                        Offset(x + slantX * 0.07f, y + (if (isHeavy) 26f else 17f)),
+                        strokeWidth = if (isHeavy) 2.3f else 1.7f,
+                        cap = StrokeCap.Round
+                    )
+                    if (i % 4 == 0 && t > 0.88f) {
+                        val ripple = (t - 0.88f) / 0.12f
+                        drawCircle(
+                            dropCol.copy(alpha = 0.30f * (1f - ripple)),
+                            radius = 3f + ripple * 11f,
+                            center = Offset(x, y),
+                            style = Stroke(width = 1.3f)
+                        )
+                    }
+                }
+            }
+            WeatherType.LIGHT_SNOW, WeatherType.SNOW, WeatherType.BLIZZARD -> {
+                val isBlizzard = state.weather == WeatherType.BLIZZARD
+                drawRect(Color(0xFFDCEFFF).copy(alpha = (if (isBlizzard) 0.18f else 0.08f) * wInt))
+                val flakeCount = if (isBlizzard) 48 else 26
+                for (i in 0 until flakeCount) {
+                    val t = (state.elapsedTime * (if (isBlizzard) 0.55f else 0.24f) + i * 0.091f) % 1f
+                    val baseX = ((i * 151 + 19) % 1000) / 1000f * size.width
+                    val drift = if (isBlizzard) -t * 280f else sin(state.elapsedTime * 1.8f + i) * 22f
+                    val x = (baseX + drift + size.width) % size.width
+                    val y = t * size.height
+                    drawCircle(Color.White.copy(alpha = 0.65f * wInt), radius = if (isBlizzard) 3.4f else 2.6f, center = Offset(x, y))
+                }
+            }
+            WeatherType.LIGHT_WIND, WeatherType.STRONG_WIND -> {
+                val isStrong = state.weather == WeatherType.STRONG_WIND
+                val gusts = if (isStrong) 14 else 7
+                for (i in 0 until gusts) {
+                    val t = (state.elapsedTime * (if (isStrong) 1.2f else 0.55f) + i * 0.17f) % 1f
+                    val x = t * (size.width + 180f) - 90f
+                    val y = ((i * 137 + 41) % 1000) / 1000f * size.height
+                    drawLine(
+                        Color.White.copy(alpha = if (isStrong) 0.22f else 0.12f),
+                        Offset(x - 45f, y),
+                        Offset(x + 45f, y + (if (isStrong) 10f else 4f)),
+                        strokeWidth = if (isStrong) 2.5f else 1.6f,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+            else -> Unit
+        }
     }
 
-    val darknessAlpha = if (state.isUnderground) 0.68f else state.dayPhase.darknessAlpha
-    val overlayColor = if (state.isUnderground) Color(0xFF0A0D16) else state.dayPhase.tintColor
+    val darknessAlpha = if (state.isUnderground) 0.70f else state.skyDarknessAlpha
+    val overlayColor = if (state.isUnderground) Color(0xFF0A0D16) else state.skyTintColor
 
     if (darknessAlpha > 0.01f) {
-        val playerLightMult = if (state.equipmentBonuses.hasLightSource) 7.4f else 5.4f
+        val playerLightMult = if (state.equipmentBonuses.hasLightSource) 7.4f else 5.3f
 
         drawIntoCanvas { canvas ->
             val bounds = androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height)
             canvas.saveLayer(bounds, Paint())
-            drawRect(color = overlayColor.copy(alpha = darknessAlpha))
+            drawRect(color = overlayColor.copy(alpha = darknessAlpha.coerceIn(0f, 0.86f)))
 
             val head = state.snakePoints.firstOrNull()
             if (head != null) {
@@ -1225,22 +1249,40 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
                 }
             }
 
-            if (state.isUnderground) {
-                for (node in state.visibleNodes) {
-                    if (node.type == ResourceNodeType.CRYSTAL_CLUSTER ||
+            if (!state.isUnderground) {
+                for (cabin in state.visibleCabins) {
+                    for ((pos, kind) in cabin.furniture) {
+                        if (kind == CabinFurnitureKind.LANTERN_STAND) {
+                            val lx = halfW + (pos.x - state.cameraX) * cell
+                            val ly = halfH + (pos.y - state.cameraY) * cell
+                            val r = cell * 3.8f
+                            drawCircle(
+                                brush = Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent), Offset(lx, ly), r),
+                                radius = r,
+                                center = Offset(lx, ly),
+                                blendMode = BlendMode.DstOut
+                            )
+                        }
+                    }
+                }
+            }
+
+            for (node in state.visibleNodes) {
+                val isLitNode = node.type == ResourceNodeType.EVOLUTION_SHRINE ||
+                    (state.isUnderground && (node.type == ResourceNodeType.CRYSTAL_CLUSTER ||
                         node.type == ResourceNodeType.GLOW_MUSHROOM_PICK ||
                         node.type == ResourceNodeType.UNDERGROUND_EXIT ||
-                        node.type.chestTier != null
-                    ) {
-                        val lx = halfW + (node.gx - state.cameraX) * cell
-                        val ly = halfH + (node.gy - state.cameraY) * cell
-                        drawCircle(
-                            brush = Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent), Offset(lx, ly), cell * 2.9f),
-                            radius = cell * 2.9f,
-                            center = Offset(lx, ly),
-                            blendMode = BlendMode.DstOut
-                        )
-                    }
+                        node.type.chestTier != null))
+                if (isLitNode) {
+                    val lx = halfW + (node.gx - state.cameraX) * cell
+                    val ly = halfH + (node.gy - state.cameraY) * cell
+                    val r = cell * (if (node.type == ResourceNodeType.EVOLUTION_SHRINE) 4.4f else 2.9f)
+                    drawCircle(
+                        brush = Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.82f), Color.Transparent), Offset(lx, ly), r),
+                        radius = r,
+                        center = Offset(lx, ly),
+                        blendMode = BlendMode.DstOut
+                    )
                 }
             }
 
@@ -1248,7 +1290,19 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
         }
     }
 
-    if (!state.isUnderground && state.dayPhase == DayPhase.NIGHT) {
+    if (!state.isUnderground && state.lightningFlashAlpha > 0.01f) {
+        drawRect(Color.White.copy(alpha = state.lightningFlashAlpha * 0.42f))
+        val boltX = ((abs(state.lightningSeed * 73) % 70) + 15) / 100f * size.width
+        val bolt = Path().apply {
+            moveTo(boltX, 0f)
+            lineTo(boltX - 24f, size.height * 0.16f)
+            lineTo(boltX + 16f, size.height * 0.28f)
+            lineTo(boltX - 28f, size.height * 0.48f)
+        }
+        drawPath(bolt, Color(0xFFEAF6FF).copy(alpha = (state.lightningFlashAlpha * 1.4f).coerceAtMost(0.95f)), style = Stroke(width = 4.2f, cap = StrokeCap.Round))
+    }
+
+    if (!state.isUnderground && state.dayPhase == DayPhase.NIGHT && state.skyDarknessAlpha > 0.45f) {
         for (i in 0 until 14) {
             val sx = ((i * 97 + 41) % 100) / 100f * size.width
             val sy = ((i * 53 + 17) % 24) / 100f * size.height

@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backpack
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Build
@@ -39,7 +40,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Handyman
-import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Restaurant
@@ -49,8 +49,6 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
@@ -79,7 +77,6 @@ import com.example.survival.model.EquipmentSlot
 import com.example.survival.model.MultiplayerRole
 import com.example.survival.model.SurvivalPanel
 import com.example.survival.model.SurvivalRenderState
-import com.example.survival.model.WeatherType
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -88,7 +85,6 @@ import kotlin.math.sin
 @Composable
 fun SurvivalHud(
     state: SurvivalRenderState,
-    onToggleHideHud: () -> Unit,
     onPauseClick: () -> Unit,
     onContextAction: () -> Unit,
     onQuickUseItem: () -> Unit,
@@ -101,38 +97,9 @@ fun SurvivalHud(
     onExitBuild: () -> Unit,
     onRequestTradeWithPlayer: (String) -> Unit,
     onDismissClueNote: () -> Unit = {},
+    onDismissTrialPrompt: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    if (state.hideHud) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(16.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                tonalElevation = 4.dp,
-                modifier = Modifier.align(Alignment.TopEnd)
-            ) {
-                IconButton(
-                    onClick = onToggleHideHud,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("survival_show_hud_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Visibility,
-                        contentDescription = "Показать интерфейс",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-        }
-        return
-    }
-
     Box(modifier = modifier.fillMaxSize()) {
         // TOP STATUS BAR & MINIMAP
         Column(
@@ -233,14 +200,14 @@ fun SurvivalHud(
                         }
                     }
 
-                    // Location / Time / Weather strip
+                    // Clean Location Chip (no day/evening or truncated weather clutter)
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
                         tonalElevation = 3.dp
                     ) {
                         val areaTitle = if (state.isUnderground) {
-                            state.currentDungeonType?.titleRu ?: "Подземелье"
+                            "${state.currentDungeonType?.titleRu ?: "Подземелье"} • Глубины"
                         } else {
                             state.currentBiome.titleRu
                         }
@@ -267,20 +234,6 @@ fun SurvivalHud(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = if (state.isUnderground) " • Глубины" else " • ${state.dayPhase.titleRu}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (!state.isUnderground && state.weather != WeatherType.CLEAR) {
-                                Text(
-                                    text = " • ${state.weather.titleRu}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
                     }
 
@@ -378,34 +331,18 @@ fun SurvivalHud(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                            tonalElevation = 4.dp
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        tonalElevation = 4.dp
+                    ) {
+                        IconButton(
+                            onClick = onPauseClick,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("survival_pause_button")
                         ) {
-                            IconButton(
-                                onClick = onToggleHideHud,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("survival_hide_hud_button")
-                            ) {
-                                Icon(Icons.Rounded.VisibilityOff, contentDescription = "Скрыть интерфейс", modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                            tonalElevation = 4.dp
-                        ) {
-                            IconButton(
-                                onClick = onPauseClick,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("survival_pause_button")
-                            ) {
-                                Icon(Icons.Rounded.Pause, contentDescription = "Пауза")
-                            }
+                            Icon(Icons.Rounded.Pause, contentDescription = "Пауза")
                         }
                     }
 
@@ -524,6 +461,61 @@ fun SurvivalHud(
                             text = clue.textRu,
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFF6EAD4)
+                        )
+                    }
+                }
+            }
+
+            // Active Evolution Trial Tracker
+            state.activeTrialPrompt?.let { trial ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF17202B).copy(alpha = 0.92f),
+                    tonalElevation = 5.dp,
+                    modifier = Modifier
+                        .widthIn(max = 360.dp)
+                        .fillMaxWidth()
+                        .border(1.dp, trial.branch.color.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = trial.branch.color, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "${trial.shrineTitleRu} • ${trial.currentProgress}/${trial.requiredProgress}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = onDismissTrialPrompt,
+                                modifier = Modifier.size(28.dp).testTag("trial_tracker_close")
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Скрыть испытание", tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        Text(
+                            text = "${trial.trialDescriptionRu} -> ${trial.candidateAbility.titleRu}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFD6E2F0)
+                        )
+                        LinearProgressIndicator(
+                            progress = { (trial.currentProgress.toFloat() / trial.requiredProgress.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                            color = trial.branch.color,
+                            trackColor = Color.White.copy(alpha = 0.16f),
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier.fillMaxWidth().height(5.dp)
                         )
                     }
                 }
@@ -704,7 +696,7 @@ fun SurvivalHud(
                     )
                     HudTabButton(
                         icon = Icons.Rounded.Star,
-                        label = if (state.skillPoints > 0) "Навыки (${state.skillPoints})" else "Навыки",
+                        label = "Эволюция",
                         selected = state.openPanel == SurvivalPanel.SKILLS_QUESTS,
                         onClick = { onOpenPanel(SurvivalPanel.SKILLS_QUESTS) },
                         testTag = "survival_skills_button"
@@ -807,12 +799,26 @@ private fun SurvivalMinimapCard(
             for (pt in state.minimapPoints) {
                 val px = cx + pt.dx * scale
                 val py = cy + pt.dy * scale
-                val dotSize = if (pt.kind == 1 || pt.kind == 2 || pt.kind == 4) scale * 2.9f else scale * 2.1f
-                drawRect(
-                    color = Color(pt.colorArgb),
-                    topLeft = Offset(px - dotSize * 0.5f, py - dotSize * 0.5f),
-                    size = Size(dotSize, dotSize)
-                )
+                when (pt.kind) {
+                    5 -> {
+                        val r = maxOf(3.dp.toPx(), scale * 1.4f)
+                        drawCircle(Color.Black.copy(alpha = 0.6f), r + 1.4f, Offset(px, py))
+                        drawCircle(Color(pt.colorArgb), r, Offset(px, py))
+                    }
+                    6 -> {
+                        val r = maxOf(3.2.dp.toPx(), scale * 1.5f)
+                        drawCircle(Color(0xFF141820), r + 1.5f, Offset(px, py))
+                        drawCircle(Color(pt.colorArgb), r, Offset(px, py))
+                    }
+                    else -> {
+                        val dotSize = if (pt.kind == 1 || pt.kind == 2 || pt.kind == 4) scale * 2.9f else scale * 2.15f
+                        drawRect(
+                            color = Color(pt.colorArgb),
+                            topLeft = Offset(px - dotSize * 0.5f, py - dotSize * 0.5f),
+                            size = Size(dotSize, dotSize)
+                        )
+                    }
+                }
             }
 
             state.compassBearing?.let { (bx, by) ->

@@ -340,13 +340,20 @@ class ExampleUnitTest {
         }
 
         instances.forEach { dun ->
-            assertEquals(49, dun.width)
-            assertEquals(49, dun.height)
+            assertEquals(57, dun.width)
+            assertEquals(57, dun.height)
             assertTrue(dun.nodes.values.any { it.type == ResourceNodeType.UNDERGROUND_EXIT })
-            assertTrue(dun.nodes.values.any { it.type.chestTier != null })
+            assertTrue(dun.nodes.values.count { it.type.chestTier != null } >= 4)
             assertTrue(dun.enemies.isNotEmpty())
             assertTrue(dun.enemies.any { it.kind.isBoss })
             assertTrue(dun.tiles.any { it == DungeonTileKind.SECRET_WALL })
+            assertTrue(dun.tiles.any { it == DungeonTileKind.PUZZLE_GATE })
+            for (x in 0 until dun.width) {
+                val topBulkhead = dun.tiles[23 * dun.width + x]
+                val botBulkhead = dun.tiles[24 * dun.width + x]
+                assertTrue(topBulkhead == DungeonTileKind.WALL || topBulkhead == DungeonTileKind.PUZZLE_GATE)
+                assertTrue(botBulkhead == DungeonTileKind.WALL || botBulkhead == DungeonTileKind.PUZZLE_GATE)
+            }
             val spawnTile = dun.tiles[dun.spawnGy * dun.width + dun.spawnGx]
             assertNotEquals(DungeonTileKind.WALL, spawnTile)
         }
@@ -595,4 +602,101 @@ class ExampleUnitTest {
         assertEquals(SurvivalItemType.CRYSTAL_CORE, drop.item)
         assertEquals(3, drop.count)
     }
+
+    @Test
+    fun survivalWorld_macroSectorDungeonsCabinsAndShrinesRespectSpacing() {
+        val manager = SurvivalWorldManager()
+        manager.reset(424242L)
+
+        val nodes = manager.getNodesInArea(-220, 220, -220, 220, false, null)
+        val entrances = nodes.filter { it.type == ResourceNodeType.UNDERGROUND_ENTRANCE }
+        val shrines = nodes.filter { it.type == ResourceNodeType.EVOLUTION_SHRINE }
+        val cabins = manager.getVisibleCabinsInArea(-180, 180, -180, 180)
+
+        assertTrue("Expected macro-sector dungeons across wide world", entrances.size >= 5)
+        assertTrue("Expected evolution shrines across wide world", shrines.size >= 4)
+        assertTrue("Expected enclosed surface cabins", cabins.isNotEmpty())
+
+        val sectorEntrances = entrances.filterNot {
+            (it.gx == 8 && it.gy == -6) || (it.gx == -12 && it.gy == 10)
+        }
+        for (i in sectorEntrances.indices) {
+            for (j in i + 1 until sectorEntrances.size) {
+                val a = sectorEntrances[i]
+                val b = sectorEntrances[j]
+                val dist = hypot((a.gx - b.gx).toFloat(), (a.gy - b.gy).toFloat())
+                assertTrue("Sector dungeons too close: $dist", dist >= 47.9f)
+            }
+        }
+
+        for (shrine in shrines) {
+            assertTrue(shrine.evolutionBranch != null)
+            for (ent in entrances) {
+                val dist = hypot((shrine.gx - ent.gx).toFloat(), (shrine.gy - ent.gy).toFloat())
+                assertTrue("Shrine overlaps dungeon entrance ($dist)", dist >= 11.9f)
+            }
+        }
+
+        for (cabin in cabins) {
+            assertTrue(cabin.doorwayPos in cabin.floorPositions)
+            assertFalse(cabin.doorwayPos in cabin.wallPositions)
+            assertTrue(cabin.chestPos in cabin.floorPositions)
+            assertEquals(7, cabin.width)
+            assertEquals(6, cabin.height)
+        }
+    }
+
+    @Test
+    fun survivalInventory_splitAndContainerTransfer_preserveTotalItems() {
+        val backpack = MutableList(20) { InventorySlot() }
+        val chest = MutableList(12) { InventorySlot() }
+        SurvivalInventoryHelper.addItem(chest, 12, SurvivalItemType.STONE, 9)
+
+        val splitOk = SurvivalInventoryHelper.splitSlot(chest, 12, 0, amountToSplit = 4)
+        assertTrue(splitOk)
+        assertEquals(5, chest[0].count)
+        assertEquals(4, chest[1].count)
+
+        val moved = SurvivalInventoryHelper.transferBetweenContainers(
+            src = chest,
+            srcIdx = 0,
+            dst = backpack,
+            dstCapacity = 20,
+            requestedCount = 3
+        )
+        assertEquals(3, moved)
+        assertEquals(2, chest[0].count)
+        assertEquals(3, SurvivalInventoryHelper.countItem(backpack, SurvivalItemType.STONE))
+        assertEquals(6, SurvivalInventoryHelper.countItem(chest, SurvivalItemType.STONE))
+    }
+
+    @Test
+    fun classicWorld_rareFindsAreScarceAndNeverInStarterChunk() {
+        val gen = WorldGenerator(seed = FIXED_WORLD_SEED)
+        var secretCount = 0
+        for (cy in -5..5) {
+            for (cx in -5..5) {
+                val chunk = gen.generateChunk(cx, cy)
+                if (abs(cx) + abs(cy) < 2) {
+                    assertNull(chunk.secret)
+                }
+                if (chunk.secret != null) secretCount++
+            }
+        }
+        assertTrue("Rare finds should be scarce (<10% of chunks), got $secretCount/121", secretCount < 12)
+    }
+
+    @Test
+    fun evolutionCatalog_coversAllBranchesWithUniqueTieredAbilities() {
+        assertEquals(4, com.example.survival.model.EvolutionBranch.entries.size)
+        val evoNodes = com.example.survival.model.EvolutionTreeCatalog.all
+        assertEquals(evoNodes.size, evoNodes.map { it.id }.toSet().size)
+        com.example.survival.model.EvolutionBranch.entries.forEach { branch ->
+            val branchNodes = com.example.survival.model.EvolutionTreeCatalog.byBranch(branch)
+            assertEquals(3, branchNodes.size)
+            assertEquals(listOf(1, 2, 3), branchNodes.map { it.tier })
+            assertTrue(branchNodes.all { it.maxLevel >= 1 && it.unlockSourceRu.isNotBlank() })
+        }
+    }
 }
+

@@ -331,7 +331,7 @@ fun MainMenuScreen(
                 )
                 MenuActionCard(
                     title = "Мир",
-                    subtitle = "15 биомов и секреты",
+                    subtitle = "15 биомов и находки",
                     icon = Icons.Rounded.Explore,
                     accent = MaterialTheme.colorScheme.primary,
                     onClick = onCodexClick,

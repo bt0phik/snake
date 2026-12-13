@@ -61,7 +61,7 @@ fun CodexScreen(
     BackHandler(onBack = onBackClick)
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Биомы", "Яблоки", "Секреты", "Задания")
+    val tabs = listOf("Биомы", "Яблоки", "Находки", "Задания")
 
     Column(
         modifier = modifier
@@ -147,9 +147,9 @@ fun CodexScreen(
                 2 -> items(SecretType.entries) { secret ->
                     val discovered = secret.id in progress.discoveredSecrets
                     CodexEntryCard(
-                        title = if (discovered) secret.titleRu else "Неизвестный объект",
-                        badge = if (discovered) "+${secret.bonusPoints} очков" else "Скрыто в мире",
-                        description = if (discovered) secret.descriptionRu else "Ищите светящиеся точки на мини-карте и исследуйте далёкие чанки.",
+                        title = if (discovered) secret.titleRu else "Неизвестная находка",
+                        badge = if (discovered) "+${secret.bonusPoints} очков" else "Редко встречается в мире",
+                        description = if (discovered) secret.descriptionRu else "Исследуйте далёкие биомы бесконечного мира, чтобы отыскать этот редкий артефакт.",
                         swatchPrimary = secret.color,
                         swatchSecondary = secret.glowColor,
                         unlocked = discovered

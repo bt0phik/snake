@@ -142,6 +142,43 @@ object SurvivalInventoryHelper {
         slots[toIdx] = a
     }
 
+    fun splitSlot(
+        slots: MutableList<InventorySlot>,
+        capacity: Int,
+        slotIdx: Int,
+        amountToSplit: Int? = null
+    ): Boolean {
+        normalizeSlots(slots, capacity)
+        if (slotIdx !in slots.indices) return false
+        val sl = slots[slotIdx]
+        val item = sl.item ?: return false
+        if (sl.count <= 1) return false
+        val emptyIdx = (0 until minOf(capacity, slots.size)).firstOrNull { slots[it].isEmpty } ?: return false
+        val move = (amountToSplit ?: (sl.count / 2)).coerceIn(1, sl.count - 1)
+        slots[slotIdx] = InventorySlot(item, sl.count - move)
+        slots[emptyIdx] = InventorySlot(item, move)
+        return true
+    }
+
+    fun transferBetweenContainers(
+        src: MutableList<InventorySlot>,
+        srcIdx: Int,
+        dst: MutableList<InventorySlot>,
+        dstCapacity: Int,
+        requestedCount: Int? = null
+    ): Int {
+        if (srcIdx !in src.indices) return 0
+        val sl = src[srcIdx]
+        val item = sl.item ?: return 0
+        if (sl.count <= 0) return 0
+        val want = (requestedCount ?: sl.count).coerceIn(1, sl.count)
+        val moved = addItem(dst, dstCapacity, item, want)
+        if (moved <= 0) return 0
+        val left = sl.count - moved
+        src[srcIdx] = if (left > 0) InventorySlot(item, left) else InventorySlot()
+        return moved
+    }
+
     fun sortSlots(slots: MutableList<InventorySlot>, capacity: Int) {
         val totals = LinkedHashMap<SurvivalItemType, Int>()
         for (sl in slots) {

@@ -210,39 +210,11 @@ fun SettingsScreen(
                         Column {
                             Text("Управление змейкой", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                             Text(
-                                "Свободный свайп по экрану или классическая крестовина",
+                                "Классика: свайп по экрану или WASD/стрелки. Выживание: касание в нужную сторону или клавиатура.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = settings.controlMode == "swipe",
-                            onClick = { onUpdateSettings { it.copy(controlMode = "swipe") } },
-                            label = { Text("Свайп везде") },
-                            modifier = Modifier.testTag("control_mode_swipe")
-                        )
-                        FilterChip(
-                            selected = settings.controlMode == "dpad",
-                            onClick = { onUpdateSettings { it.copy(controlMode = "dpad", showTouchDpad = true) } },
-                            label = { Text("Касание / Кнопки") },
-                            modifier = Modifier.testTag("control_mode_dpad")
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Кнопки поворота в Классике", style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = settings.showTouchDpad,
-                            onCheckedChange = { enabled ->
-                                onUpdateSettings { it.copy(showTouchDpad = enabled) }
-                            },
-                            modifier = Modifier.testTag("dpad_switch")
-                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),

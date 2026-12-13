@@ -7,7 +7,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -28,10 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,16 +44,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.GameRenderState
-import com.example.model.Direction
 import com.example.model.SpeedEffectType
 import kotlin.math.ceil
 
 @Composable
 fun HudOverlay(
     renderState: GameRenderState,
-    showTouchDpad: Boolean,
     onPauseClick: () -> Unit,
-    onDirectionClick: (Direction) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -216,26 +207,6 @@ fun HudOverlay(
                 }
             }
         }
-
-        // Bottom Area: Minimap (Bottom-Left) + Optional Minimalist D-Pad (Bottom-Right)
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Minimap(
-                snapshot = renderState.minimap,
-                modifier = Modifier.testTag("world_minimap")
-            )
-
-            if (showTouchDpad) {
-                MinimalTouchDpad(onDirectionClick = onDirectionClick)
-            }
-        }
     }
 }
 
@@ -283,72 +254,5 @@ private fun EffectChip(
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
-    }
-}
-
-@Composable
-private fun MinimalTouchDpad(
-    onDirectionClick: (Direction) -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        DpadArrowButton(
-            icon = Icons.Rounded.KeyboardArrowUp,
-            contentDesc = stringResource(R.string.cd_dpad_up),
-            testTag = "dpad_up",
-            onClick = { onDirectionClick(Direction.UP) }
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            DpadArrowButton(
-                icon = Icons.Rounded.KeyboardArrowLeft,
-                contentDesc = stringResource(R.string.cd_dpad_left),
-                testTag = "dpad_left",
-                onClick = { onDirectionClick(Direction.LEFT) }
-            )
-            DpadArrowButton(
-                icon = Icons.Rounded.KeyboardArrowDown,
-                contentDesc = stringResource(R.string.cd_dpad_down),
-                testTag = "dpad_down",
-                onClick = { onDirectionClick(Direction.DOWN) }
-            )
-            DpadArrowButton(
-                icon = Icons.Rounded.KeyboardArrowRight,
-                contentDesc = stringResource(R.string.cd_dpad_right),
-                testTag = "dpad_right",
-                onClick = { onDirectionClick(Direction.RIGHT) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun DpadArrowButton(
-    icon: ImageVector,
-    contentDesc: String,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                shape = RoundedCornerShape(14.dp)
-            )
-            .clickable(onClick = onClick)
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDesc,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(26.dp)
-        )
     }
 }

@@ -304,6 +304,24 @@ class SnakeGameViewModel(
         }
     }
 
+    fun unlockBiome(biomeId: String) {
+        val clean = biomeId.trim()
+        if (clean.isEmpty() || BiomeType.entries.none { it.id == clean }) return
+        var added = false
+        _playerProgress.update { cur ->
+            if (clean in cur.unlockedBiomes) {
+                cur
+            } else {
+                added = true
+                cur.copy(unlockedBiomes = cur.unlockedBiomes + clean)
+            }
+        }
+        if (added) {
+            evaluateProgressAndQuests()
+            persistUnlocksLocally()
+        }
+    }
+
     fun updateAudioSettings(transform: (AudioSettings) -> AudioSettings) {
         val updated = transform(_audioSettings.value)
         _audioSettings.value = updated
@@ -561,7 +579,7 @@ class SnakeGameViewModel(
         score += secret.type.bonusPoints
         soundEngine.playDiscovery()
         showBanner(
-            title = "Секрет: ${secret.type.titleRu}",
+            title = "Редкая находка: ${secret.type.titleRu}",
             subtitle = "+${secret.type.bonusPoints} бонусных очков",
             accent = secret.type.color
         )
@@ -680,8 +698,9 @@ class SnakeGameViewModel(
             it.copy(
                 status = GameStatus.CRASHING,
                 snakeSegments = snakeSegments.toList(),
-                prevSnakeSegments = prevSegments.toList(),
-                moveProgress = 0.92f,
+                prevSnakeSegments = snakeSegments.toList(),
+                direction = currentDir,
+                moveProgress = 1f,
                 score = score,
                 length = snakeSegments.size,
                 particles = particles.toList(),

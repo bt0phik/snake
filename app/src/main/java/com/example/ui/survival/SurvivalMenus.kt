@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checkroom
 import androidx.compose.material.icons.rounded.Close
@@ -39,7 +40,9 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
@@ -88,6 +91,8 @@ import com.example.survival.model.ChestLootReveal
 import com.example.survival.model.CraftRecipe
 import com.example.survival.model.EquipmentGroup
 import com.example.survival.model.EquipmentSlot
+import com.example.survival.model.EvolutionBranch
+import com.example.survival.model.EvolutionTreeCatalog
 import com.example.survival.model.FoodEffectType
 import com.example.survival.model.IncomingTradeInvite
 import com.example.survival.model.InventorySlot
@@ -231,6 +236,8 @@ fun SurvivalPauseDialog(
 fun SurvivalMapDialog(
     state: SurvivalRenderState,
     onRefreshMap: () -> Unit = {},
+    onAddMapPin: (Int, Int, String) -> Unit = { _, _, _ -> },
+    onRemoveMapPin: (String) -> Unit = {},
     onClose: () -> Unit
 ) {
     Dialog(
@@ -240,6 +247,8 @@ fun SurvivalMapDialog(
         InteractiveMapOverlay(
             state = state,
             onRefreshMap = onRefreshMap,
+            onAddMapPin = onAddMapPin,
+            onRemoveMapPin = onRemoveMapPin,
             onClose = onClose
         )
     }
@@ -248,7 +257,7 @@ fun SurvivalMapDialog(
 @Composable
 fun SurvivalInventoryDialog(
     state: SurvivalRenderState,
-    initialCategory: ItemCategory?,
+    @Suppress("UNUSED_PARAMETER") initialCategory: ItemCategory?,
     startOnEquipmentTab: Boolean = false,
     onClose: () -> Unit,
     onUseSlot: (Int) -> Unit,
@@ -256,11 +265,11 @@ fun SurvivalInventoryDialog(
     onUnequipSlot: (EquipmentSlot) -> Unit,
     onDropSlot: (Int) -> Unit,
     onSwapSlots: (Int, Int) -> Unit,
+    onSplitSlot: (Int) -> Unit = {},
     onSort: () -> Unit,
     onTransferToStorage: (Int) -> Unit,
     onWithdrawFromStorage: (Int) -> Unit
 ) {
-    var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
     var selectedSlotIdx by remember { mutableStateOf<Int?>(null) }
     var selectedEquipSlot by remember { mutableStateOf<EquipmentSlot?>(null) }
     var swapSourceIdx by remember { mutableStateOf<Int?>(null) }
@@ -268,11 +277,6 @@ fun SurvivalInventoryDialog(
     var activeTab by remember(startOnEquipmentTab) { mutableIntStateOf(if (startOnEquipmentTab) 1 else 0) }
 
     val indexedSlots = state.inventory.mapIndexed { idx, slot -> idx to slot }
-    val filteredSlots = if (selectedCategory == null) {
-        indexedSlots
-    } else {
-        indexedSlots.filter { it.second.item?.category == selectedCategory || it.second.isEmpty }
-    }
     val occupiedCount = state.inventory.count { !it.isEmpty }
 
     Dialog(
@@ -342,14 +346,16 @@ fun SurvivalInventoryDialog(
 
                 when (activeTab) {
                     1 -> {
-                        // DEDICATED EQUIPMENT TAB
+                        // DEDICATED EQUIPMENT TAB WITH SLOT-SPECIFIC PICKER
                         EquipmentTabContent(
                             state = state,
                             selectedSlot = selectedEquipSlot,
                             onSelectSlot = { selectedEquipSlot = if (selectedEquipSlot == it) null else it },
+                            onEquipSlot = { invIdx, eqSlot ->
+                                onEquipSlot(invIdx, eqSlot)
+                            },
                             onUnequipSlot = { slot ->
                                 onUnequipSlot(slot)
-                                selectedEquipSlot = null
                             },
                             modifier = Modifier.weight(1f)
                         )
@@ -383,33 +389,13 @@ fun SurvivalInventoryDialog(
                     }
 
                     else -> {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FilterChip(
-                                selected = selectedCategory == null,
-                                onClick = { selectedCategory = null; selectedSlotIdx = null },
-                                label = { Text("Все") }
-                            )
-                            ItemCategory.entries.forEach { cat ->
-                                FilterChip(
-                                    selected = selectedCategory == cat,
-                                    onClick = { selectedCategory = cat; selectedSlotIdx = null },
-                                    label = { Text(cat.titleRu) }
-                                )
-                            }
-                        }
-
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 68.dp),
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(filteredSlots, key = { it.first }) { (idx, slot) ->
+                            items(indexedSlots, key = { it.first }) { (idx, slot) ->
                                 InventorySlotTile(
                                     slot = slot,
                                     selected = selectedSlotIdx == idx,
@@ -542,6 +528,15 @@ fun SurvivalInventoryDialog(
                                                 Icon(Icons.Rounded.Inventory2, contentDescription = "В склад", modifier = Modifier.size(16.dp))
                                             }
                                         }
+                                        val activeSlotObj = state.inventory.getOrNull(activeIdx)
+                                        if (activeSlotObj != null && activeSlotObj.count > 1) {
+                                            IconButton(
+                                                onClick = { onSplitSlot(activeIdx) },
+                                                modifier = Modifier.size(44.dp).testTag("inventory_split_button")
+                                            ) {
+                                                Icon(Icons.Rounded.CallSplit, contentDescription = "Разделить стопку")
+                                            }
+                                        }
                                         IconButton(
                                             onClick = { swapSourceIdx = if (swapSourceIdx == activeIdx) null else activeIdx },
                                             modifier = Modifier.size(44.dp)
@@ -577,6 +572,7 @@ private fun EquipmentTabContent(
     state: SurvivalRenderState,
     selectedSlot: EquipmentSlot?,
     onSelectSlot: (EquipmentSlot) -> Unit,
+    onEquipSlot: (Int, EquipmentSlot) -> Unit,
     onUnequipSlot: (EquipmentSlot) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -628,6 +624,10 @@ private fun EquipmentTabContent(
                     groupSlots.forEach { slot ->
                         val equipped = state.equipment[slot]
                         val isSel = selectedSlot == slot
+                        val compatibleCount = state.inventory.count {
+                            val st = it.item?.equipStats
+                            st != null && st.acceptsSlot(slot)
+                        }
                         Surface(
                             onClick = { onSelectSlot(slot) },
                             shape = RoundedCornerShape(14.dp),
@@ -640,6 +640,7 @@ private fun EquipmentTabContent(
                                     color = when {
                                         isSel -> MaterialTheme.colorScheme.primary
                                         equipped != null -> equipped.primaryColor.copy(alpha = 0.7f)
+                                        compatibleCount > 0 -> Color(0xFF4F9D7A).copy(alpha = 0.65f)
                                         else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
                                     },
                                     shape = RoundedCornerShape(14.dp)
@@ -665,7 +666,7 @@ private fun EquipmentTabContent(
                                     Icon(
                                         Icons.Rounded.Shield,
                                         contentDescription = slot.titleRu,
-                                        tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                        tint = if (compatibleCount > 0) Color(0xFF4F9D7A) else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(Modifier.height(4.dp))
@@ -677,6 +678,13 @@ private fun EquipmentTabContent(
                                         textAlign = TextAlign.Center,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    if (compatibleCount > 0) {
+                                        Text(
+                                            text = "Доступно: $compatibleCount",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF4F9D7A)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -685,40 +693,100 @@ private fun EquipmentTabContent(
             }
         }
 
-        // Selected Equipment Slot Inspector + Unequip Button
+        // Selected Equipment Slot Inspector + Compatible Inventory Picker
         selectedSlot?.let { slot ->
             val equipped = state.equipment[slot]
+            val compatibleInBag = state.inventory.mapIndexedNotNull { idx, invSlot ->
+                val it = invSlot.item
+                if (it != null && invSlot.count > 0 && it.equipStats?.acceptsSlot(slot) == true) {
+                    idx to invSlot
+                } else null
+            }
+
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.80f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
             ) {
-                if (equipped != null) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ItemSwatchIcon(equipped, sizeDp = 30)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${slot.titleRu}: ${equipped.titleRu}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                            Text(equipped.descriptionRu, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Button(
-                            onClick = { onUnequipSlot(slot) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.height(44.dp).testTag("unequip_slot_button")
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (equipped != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Снять")
+                            ItemSwatchIcon(equipped, sizeDp = 30)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${slot.titleRu}: ${equipped.titleRu}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                Text(equipped.descriptionRu, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Button(
+                                onClick = { onUnequipSlot(slot) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(44.dp).testTag("unequip_slot_button")
+                            ) {
+                                Text("Снять")
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "Слот «${slot.titleRu}» пуст",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+
+                    Text(
+                        text = if (compatibleInBag.isEmpty()) {
+                            "В рюкзаке пока нет подходящих предметов для этого слота."
+                        } else {
+                            "Доступные предметы в рюкзаке:"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    compatibleInBag.forEach { (invIdx, invSlot) ->
+                        val item = invSlot.item ?: return@forEach
+                        val deltaText = buildEquipComparisonText(item, equipped)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ItemVectorIcon(item, sizeDp = 28.dp, showRarityFrame = true)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = if (invSlot.count > 1) "${item.titleRu} x${invSlot.count}" else item.titleRu,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = item.effectiveRarity.color
+                                        )
+                                    }
+                                    Text(
+                                        text = deltaText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Button(
+                                    onClick = { onEquipSlot(invIdx, slot) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B6E57)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp),
+                                    modifier = Modifier.height(40.dp).testTag("pick_equip_${slot.id}_$invIdx")
+                                ) {
+                                    Text(if (equipped == null) "Надеть" else "Заменить")
+                                }
+                            }
                         }
                     }
-                } else {
-                    Text(
-                        text = "${slot.titleRu}: слот пуст. Выберите предмет во вкладке «Рюкзак», чтобы надеть.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(12.dp)
-                    )
                 }
             }
         }
@@ -982,10 +1050,12 @@ fun SurvivalCraftingDialog(
 @Composable
 fun SurvivalSkillsAndQuestsDialog(
     state: SurvivalRenderState,
-    onClose: () -> Unit,
-    onUpgradeSkill: (SkillBranch) -> Unit
+    onClose: () -> Unit
 ) {
     var tab by remember { mutableIntStateOf(0) }
+    val totalUnlockedEvo = state.evolutionLevels.values.sum()
+    val maxEvoPoints = EvolutionTreeCatalog.all.sumOf { it.maxLevel }
+
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -995,9 +1065,9 @@ fun SurvivalSkillsAndQuestsDialog(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp,
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .heightIn(max = 620.dp)
-                .widthIn(max = 540.dp)
+                .fillMaxWidth(0.95f)
+                .heightIn(max = 660.dp)
+                .widthIn(max = 580.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -1006,9 +1076,9 @@ fun SurvivalSkillsAndQuestsDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Развитие и задания", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                        Text("Эволюция и задания", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
                         Text(
-                            text = "Ур. ${state.level} (${state.xp}/${state.xpForNextLevel}) • Длина ${state.snakeLength}/${state.maxSnakeLength} • Очки: ${state.skillPoints}",
+                            text = "Ур. ${state.level} (${state.xp}/${state.xpForNextLevel}) • Длина ${state.snakeLength}/${state.maxSnakeLength} • Эволюция $totalUnlockedEvo/$maxEvoPoints",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1019,41 +1089,131 @@ fun SurvivalSkillsAndQuestsDialog(
                 }
 
                 TabRow(selectedTabIndex = tab) {
-                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Навыки (${state.skillPoints})") })
+                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Дерево эволюции") })
                     Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Задания") })
                 }
 
                 if (tab == 0) {
-                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(SkillBranch.entries) { branch ->
-                            val curLvl = state.skillLevels[branch] ?: 0
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Place, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "Способности открываются только в мире: находите Бастионы, Алтари змея, Источники и Обсерватории и проходите их испытания.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(EvolutionBranch.entries) { branch ->
+                            val abilities = EvolutionTreeCatalog.byBranch(branch)
+                            val branchLevel = abilities.sumOf { state.evolutionLevels[it.id] ?: 0 }
+                            val branchMax = abilities.sumOf { it.maxLevel }
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, branch.color.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(14.dp)
-                                            .clip(CircleShape)
-                                            .background(branch.color)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("${branch.titleRu} • $curLvl/5", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                        Text(branch.summaryRu, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Button(
-                                        onClick = { onUpgradeSkill(branch) },
-                                        enabled = state.skillPoints > 0 && curLvl < 5,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.height(44.dp).testTag("skill_upgrade_${branch.id}")
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Icon(Icons.Rounded.Add, contentDescription = "Улучшить")
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(12.dp)
+                                                    .clip(CircleShape)
+                                                    .background(branch.color)
+                                            )
+                                            Text(
+                                                text = branch.titleRu,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                            )
+                                        }
+                                        Text(
+                                            text = "$branchLevel/$branchMax",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = branch.color
+                                        )
+                                    }
+                                    Text(
+                                        text = branch.locationHintRu,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+
+                                    abilities.forEach { ab ->
+                                        val curLvl = (state.evolutionLevels[ab.id] ?: 0).coerceIn(0, ab.maxLevel)
+                                        val unlocked = curLvl > 0
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (unlocked) branch.color.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .border(
+                                                    1.dp,
+                                                    if (unlocked) branch.color.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                                    RoundedCornerShape(12.dp)
+                                                )
+                                                .testTag("evo_node_${ab.id}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (unlocked) Icons.Rounded.CheckCircle else Icons.Rounded.Lock,
+                                                    contentDescription = if (unlocked) "Открыто" else "Требуется испытание",
+                                                    tint = if (unlocked) branch.color else MaterialTheme.colorScheme.outline,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = "${ab.tier}. ${ab.titleRu}",
+                                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                            color = if (unlocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                        Text(
+                                                            text = "$curLvl/${ab.maxLevel}",
+                                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                            color = if (unlocked) branch.color else MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = ab.descriptionRu,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    Text(
+                                                        text = ab.unlockSourceRu,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = branch.color.copy(alpha = 0.85f)
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1504,10 +1664,19 @@ fun ChestLootRevealDialog(
 @Composable
 fun ActiveChestDialog(
     state: SurvivalRenderState,
-    onTakeFromChest: (Int) -> Unit,
+    onTakeChestItem: (Int, Int?) -> Unit,
+    onStoreToChest: (Int, Int?) -> Unit,
+    onSwapChestSlots: (Int, Int) -> Unit,
+    onSplitChestSlot: (Int) -> Unit,
+    onSwapInventorySlots: (Int, Int) -> Unit,
+    onSplitInventorySlot: (Int) -> Unit,
     onTakeAll: () -> Unit,
     onClose: () -> Unit
 ) {
+    // Pair<pane, index> where pane is "chest" or "inv"
+    var selectedRef by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var swapSourceRef by remember { mutableStateOf<Pair<String, Int>?>(null) }
+
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1517,69 +1686,200 @@ fun ActiveChestDialog(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 8.dp,
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 520.dp)
-                .widthIn(max = 460.dp)
+                .fillMaxWidth(0.95f)
+                .heightIn(max = 720.dp)
+                .widthIn(max = 580.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text("Содержимое сундука", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Нажмите на предмет, чтобы забрать его в рюкзак",
+                            text = state.activeChestTitle,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = "Сверху — сундук • Снизу — ваш рюкзак",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть сундук")
-                    }
-                }
-
-                if (state.activeChestSlots.isEmpty()) {
-                    Text(
-                        text = "Сундук пуст.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 20.dp)
-                    )
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 72.dp),
-                        modifier = Modifier.weight(1f, fill = false).heightIn(max = 320.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(state.activeChestSlots.mapIndexed { idx, s -> idx to s }) { (idx, slot) ->
-                            InventorySlotTile(
-                                slot = slot,
-                                selected = false,
-                                isSwapTarget = false,
-                                onClick = { if (!slot.isEmpty) onTakeFromChest(idx) }
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Button(
+                            onClick = onTakeAll,
+                            enabled = state.activeChestSlots.any { !it.isEmpty },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier.height(40.dp).testTag("chest_take_all_button")
+                        ) {
+                            Text("Забрать всё")
+                        }
+                        IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Закрыть сундук")
                         }
                     }
                 }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        onClick = onClose,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Text("Закрыть")
+                // CHEST PANE (top)
+                Text(
+                    text = "Сундук (${state.activeChestSlots.count { !it.isEmpty }}/${state.activeChestSlots.size})",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color(0xFFE8A838)
+                )
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 64.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp, max = 185.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(state.activeChestSlots.mapIndexed { idx, s -> idx to s }, key = { "ch_${it.first}" }) { (idx, slot) ->
+                        val ref = "chest" to idx
+                        InventorySlotTile(
+                            slot = slot,
+                            selected = selectedRef == ref,
+                            isSwapTarget = swapSourceRef != null && swapSourceRef != ref,
+                            onClick = {
+                                val src = swapSourceRef
+                                if (src != null) {
+                                    if (src.first == "chest") {
+                                        onSwapChestSlots(src.second, idx)
+                                    } else {
+                                        onStoreToChest(src.second, null)
+                                    }
+                                    swapSourceRef = null
+                                    selectedRef = if (state.activeChestSlots.getOrNull(idx)?.isEmpty == false) ref else null
+                                } else {
+                                    selectedRef = if (slot.isEmpty) null else ref
+                                }
+                            }
+                        )
                     }
-                    Button(
-                        onClick = onTakeAll,
-                        enabled = state.activeChestSlots.any { !it.isEmpty },
+                }
+
+                // CONTEXT INSPECTOR / ACTION BAR FOR SELECTED ITEM
+                val curSel = selectedRef
+                val selSlot = when (curSel?.first) {
+                    "chest" -> state.activeChestSlots.getOrNull(curSel.second)
+                    "inv" -> state.inventory.getOrNull(curSel.second)
+                    else -> null
+                }
+                val selItem = selSlot?.item
+                if (curSel != null && selSlot != null && selItem != null && selSlot.count > 0) {
+                    val isFromChest = curSel.first == "chest"
+                    Surface(
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("chest_take_all_button")
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Забрать всё")
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ItemVectorIcon(selItem, sizeDp = 28.dp, showRarityFrame = true)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${selItem.titleRu} x${selSlot.count}",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = selItem.effectiveRarity.color
+                                    )
+                                    Text(
+                                        text = selItem.descriptionRu,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        if (isFromChest) onTakeChestItem(curSel.second, 1)
+                                        else onStoreToChest(curSel.second, 1)
+                                        selectedRef = null
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp),
+                                    modifier = Modifier.weight(1f).height(40.dp)
+                                ) {
+                                    Text(if (isFromChest) "Взять 1" else "Положить 1", maxLines = 1)
+                                }
+                                Button(
+                                    onClick = {
+                                        if (isFromChest) onTakeChestItem(curSel.second, null)
+                                        else onStoreToChest(curSel.second, null)
+                                        selectedRef = null
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B6E57)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp),
+                                    modifier = Modifier.weight(1f).height(40.dp)
+                                ) {
+                                    Text(if (isFromChest) "Забрать всё" else "Сложить", maxLines = 1)
+                                }
+                                if (selSlot.count > 1) {
+                                    IconButton(
+                                        onClick = {
+                                            if (isFromChest) onSplitChestSlot(curSel.second)
+                                            else onSplitInventorySlot(curSel.second)
+                                        },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.CallSplit, contentDescription = "Разделить")
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { swapSourceRef = if (swapSourceRef == curSel) null else curSel },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Rounded.SwapHoriz, contentDescription = "Переместить")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // BACKPACK PANE (bottom)
+                Text(
+                    text = "Рюкзак (${state.inventory.count { !it.isEmpty }}/${state.inventoryCapacity})",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 64.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 140.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(state.inventory.mapIndexed { idx, s -> idx to s }, key = { "inv_${it.first}" }) { (idx, slot) ->
+                        val ref = "inv" to idx
+                        InventorySlotTile(
+                            slot = slot,
+                            selected = selectedRef == ref,
+                            isSwapTarget = swapSourceRef != null && swapSourceRef != ref,
+                            onClick = {
+                                val src = swapSourceRef
+                                if (src != null) {
+                                    if (src.first == "inv") {
+                                        onSwapInventorySlots(src.second, idx)
+                                    } else {
+                                        onTakeChestItem(src.second, null)
+                                    }
+                                    swapSourceRef = null
+                                    selectedRef = if (state.inventory.getOrNull(idx)?.isEmpty == false) ref else null
+                                } else {
+                                    selectedRef = if (slot.isEmpty) null else ref
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -1603,12 +1903,12 @@ fun SurvivalMenuOverlayHost(
     onUnequipSlot: (EquipmentSlot) -> Unit,
     onDropSlot: (Int) -> Unit,
     onSwapSlots: (Int, Int) -> Unit,
+    onSplitInventorySlot: (Int) -> Unit = {},
     onSortInventory: () -> Unit,
     onTransferToStorage: (Int) -> Unit,
     onWithdrawFromStorage: (Int) -> Unit,
     onCraftRecipe: (CraftRecipe) -> Unit,
     onClaimHoldingSlot: () -> Unit,
-    onUpgradeSkill: (SkillBranch) -> Unit,
     onExecuteTrade: (MerchantOffer) -> Unit,
     onRespondTradeInvite: (Boolean) -> Unit,
     onAdjustTradeItem: (SurvivalItemType, Int) -> Unit,
@@ -1616,7 +1916,12 @@ fun SurvivalMenuOverlayHost(
     onConfirmTrade: () -> Unit,
     onCancelTrade: () -> Unit,
     onRefreshMap: () -> Unit = {},
-    onTakeFromChest: (Int) -> Unit = {},
+    onAddMapPin: (Int, Int, String) -> Unit = { _, _, _ -> },
+    onRemoveMapPin: (String) -> Unit = {},
+    onTakeChestItem: (Int, Int?) -> Unit = { _, _ -> },
+    onStoreToChest: (Int, Int?) -> Unit = { _, _ -> },
+    onSwapChestSlots: (Int, Int) -> Unit = { _, _ -> },
+    onSplitChestSlot: (Int) -> Unit = {},
     onTakeAllFromChest: () -> Unit = {},
     onCloseChest: () -> Unit = {}
 ) {
@@ -1635,7 +1940,12 @@ fun SurvivalMenuOverlayHost(
     } else if (state.activeChestNodeId != null) {
         ActiveChestDialog(
             state = state,
-            onTakeFromChest = onTakeFromChest,
+            onTakeChestItem = onTakeChestItem,
+            onStoreToChest = onStoreToChest,
+            onSwapChestSlots = onSwapChestSlots,
+            onSplitChestSlot = onSplitChestSlot,
+            onSwapInventorySlots = onSwapSlots,
+            onSplitInventorySlot = onSplitInventorySlot,
             onTakeAll = onTakeAllFromChest,
             onClose = onCloseChest
         )
@@ -1649,6 +1959,8 @@ fun SurvivalMenuOverlayHost(
         SurvivalMapDialog(
             state = state,
             onRefreshMap = onRefreshMap,
+            onAddMapPin = onAddMapPin,
+            onRemoveMapPin = onRemoveMapPin,
             onClose = onDismissMapDialog
         )
     } else {
@@ -1663,6 +1975,7 @@ fun SurvivalMenuOverlayHost(
                 onUnequipSlot = onUnequipSlot,
                 onDropSlot = onDropSlot,
                 onSwapSlots = onSwapSlots,
+                onSplitSlot = onSplitInventorySlot,
                 onSort = onSortInventory,
                 onTransferToStorage = onTransferToStorage,
                 onWithdrawFromStorage = onWithdrawFromStorage
@@ -1675,8 +1988,7 @@ fun SurvivalMenuOverlayHost(
             )
             SurvivalPanel.SKILLS_QUESTS -> SurvivalSkillsAndQuestsDialog(
                 state = state,
-                onClose = onClosePanel,
-                onUpgradeSkill = onUpgradeSkill
+                onClose = onClosePanel
             )
             SurvivalPanel.MERCHANT -> SurvivalMerchantDialog(
                 state = state,

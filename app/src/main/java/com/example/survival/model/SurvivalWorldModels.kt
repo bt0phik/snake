@@ -132,7 +132,8 @@ enum class ResourceNodeType(
     CHEST_ANCIENT("Древний сундук", requiresLoop = false, blocksMovement = false, ChestTier.ANCIENT.primaryColor, ChestTier.ANCIENT.accentColor, chestTier = ChestTier.ANCIENT),
     MINECART_PROP("Старая вагонетка", requiresLoop = false, blocksMovement = true, Color(0xFF565F6B), Color(0xFFE0A958)),
     METEORITE("Метеорит", requiresLoop = true, blocksMovement = true, Color(0xFF4B475C), Color(0xFFFF8C42), 0.95f, requiredSnakeLength = 12),
-    PLANTED_CROP("Росток", requiresLoop = false, blocksMovement = false, Color(0xFF63BA68), Color(0xFFA8EBA6))
+    PLANTED_CROP("Росток", requiresLoop = false, blocksMovement = false, Color(0xFF63BA68), Color(0xFFA8EBA6)),
+    EVOLUTION_SHRINE("Место силы", requiresLoop = false, blocksMovement = false, Color(0xFFA66BFF), Color(0xFFFFE082))
 }
 
 data class ResourceNode(
@@ -147,7 +148,8 @@ data class ResourceNode(
     val regrowthRemainingSec: Float = 0f,
     val looted: Boolean = false,
     val dungeonType: DungeonType? = null,
-    val entranceStyle: DungeonEntranceStyle? = null
+    val entranceStyle: DungeonEntranceStyle? = null,
+    val evolutionBranch: EvolutionBranch? = null
 )
 
 enum class WorldDifficulty(
@@ -411,21 +413,34 @@ data class MerchantNpc(
 )
 
 enum class DayPhase(val titleRu: String, val darknessAlpha: Float, val tintColor: Color) {
-    MORNING("Утро", 0.08f, Color(0xFFFFDFB0)),
+    DAWN("Рассвет", 0.16f, Color(0xFFFFBA82)),
+    MORNING("Утро", 0.03f, Color(0xFFFFE8C4)),
     DAY("День", 0.0f, Color.Transparent),
-    EVENING("Вечер", 0.24f, Color(0xFFEB7D5C)),
-    NIGHT("Ночь", 0.46f, Color(0xFF0E162B))
+    SUNSET("Закат", 0.22f, Color(0xFFEB7856)),
+    EVENING("Вечер", 0.36f, Color(0xFF362E63)),
+    NIGHT("Ночь", 0.56f, Color(0xFF0A1024))
 }
 
 enum class WeatherType(val titleRu: String) {
     CLEAR("Ясно"),
+    OVERCAST("Пасмурно"),
     LIGHT_WIND("Лёгкий ветер"),
+    STRONG_WIND("Сильный ветер"),
     RAIN("Дождь"),
-    STORM("Гроза"),
-    SNOW("Снег"),
+    HEAVY_RAIN("Сильный дождь"),
+    THUNDERSTORM("Гроза"),
+    STORM("Шторм"),
     FOG("Туман"),
     SANDSTORM("Песчаная буря"),
-    MAGIC_RAIN("Магический дождь")
+    LIGHT_SNOW("Лёгкий снегопад"),
+    BLIZZARD("Снежная буря"),
+    SNOW("Снег"),
+    MAGIC_RAIN("Магический дождь");
+
+    fun isRainy(): Boolean = this == RAIN || this == HEAVY_RAIN || this == THUNDERSTORM || this == STORM || this == MAGIC_RAIN
+    fun isSnowy(): Boolean = this == SNOW || this == LIGHT_SNOW || this == BLIZZARD
+    fun isWindy(): Boolean = this == LIGHT_WIND || this == STRONG_WIND || this == THUNDERSTORM || this == STORM || this == BLIZZARD || this == SANDSTORM
+    fun hasLightning(): Boolean = this == THUNDERSTORM || this == STORM
 }
 
 enum class SkillBranch(
@@ -434,11 +449,224 @@ enum class SkillBranch(
     val summaryRu: String,
     val color: Color
 ) {
-    EXPLORER("explorer", "Исследователь", "Больше обзор карты, +4 к макс. длине змейки за уровень и редкие находки", Color(0xFF39B8A8)),
-    GATHERER("gatherer", "Собиратель", "Быстрее добыча, больше ресурсов, +4 к макс. длине и +2 слота сумки", Color(0xFF66BA6E)),
-    BUILDER("builder", "Строитель", "Дешевле постройки, +10 к макс. здоровью и бонус опыта за стройку", Color(0xFFE09132)),
-    MAGE("mage", "Маг", "Сильнее кристаллы, выше урон по врагам и больше редкой магии", Color(0xFFA66BFF))
+    EXPLORER("explorer", "Исследовательское развитие", "Обнаружение секретов, редкие ресурсы и исследование данжей", Color(0xFF39B8A8)),
+    GATHERER("gatherer", "Развитие тела", "Атака и добыча при окружении, урон контуром и сбор ресурсов", Color(0xFF52C97E)),
+    BUILDER("builder", "Физическое развитие", "Здоровье, защита, скорость и сопротивление эффектам", Color(0xFFE85F4A)),
+    MAGE("mage", "Магическое развитие", "Биомные способности, усиления, щиты и поиск редких объектов", Color(0xFFA66BFF))
 }
+
+enum class EvolutionBranch(
+    val id: String,
+    val titleRu: String,
+    val summaryRu: String,
+    val locationTitleRu: String,
+    val locationHintRu: String,
+    val color: Color,
+    val legacySkillBranch: SkillBranch
+) {
+    PHYSICAL(
+        id = "physical",
+        titleRu = "Физическое развитие",
+        summaryRu = "Увеличивает здоровье, защиту, скорость передвижения и сопротивление негативным эффектам.",
+        locationTitleRu = "Древний бастион и каменные святилища",
+        locationHintRu = "Ищите Бастионы силы на равнинах, в пустынях и горах",
+        color = Color(0xFFE85F4A),
+        legacySkillBranch = SkillBranch.BUILDER
+    ),
+    BODY(
+        id = "body",
+        titleRu = "Развитие тела",
+        summaryRu = "Усиливает окружение врагов и ресурсов, урон при замыкании контура и сбор внутри петли.",
+        locationTitleRu = "Охотничьи алтари и лесные капища",
+        locationHintRu = "Ищите Алтари змея в лесах, рощах и болотах",
+        color = Color(0xFF52C97E),
+        legacySkillBranch = SkillBranch.GATHERER
+    ),
+    MAGIC(
+        id = "magic",
+        titleRu = "Магическое развитие",
+        summaryRu = "Открывает биомные чары, продлевает эффекты, даёт защитные ауры и поиск редких объектов.",
+        locationTitleRu = "Кристальные и зачарованные источники",
+        locationHintRu = "Ищите Магические источники в зачарованных и кристальных краях",
+        color = Color(0xFFA66BFF),
+        legacySkillBranch = SkillBranch.MAGE
+    ),
+    EXPLORATION(
+        id = "exploration",
+        titleRu = "Исследовательское развитие",
+        summaryRu = "Улучшает обнаружение секретов, поиск редких ресурсов и эффективность в подземельях.",
+        locationTitleRu = "Забытые обсерватории и механизмы",
+        locationHintRu = "Ищите Обсерватории и залы тайн на окраинах биомов",
+        color = Color(0xFF39B8A8),
+        legacySkillBranch = SkillBranch.EXPLORER
+    )
+}
+
+data class EvolutionAbilityDef(
+    val id: String,
+    val branch: EvolutionBranch,
+    val tier: Int,
+    val titleRu: String,
+    val descriptionRu: String,
+    val unlockSourceRu: String,
+    val maxLevel: Int = 3
+)
+
+object EvolutionTreeCatalog {
+    val all: List<EvolutionAbilityDef> = listOf(
+        // PHYSICAL
+        EvolutionAbilityDef(
+            id = "phys_vitality",
+            branch = EvolutionBranch.PHYSICAL,
+            tier = 1,
+            titleRu = "Закалённая чешуя",
+            descriptionRu = "+20 к макс. здоровью и +5% к физической защите за уровень",
+            unlockSourceRu = "Испытание в Бастионе силы"
+        ),
+        EvolutionAbilityDef(
+            id = "phys_swiftness",
+            branch = EvolutionBranch.PHYSICAL,
+            tier = 2,
+            titleRu = "Стремительный рывок",
+            descriptionRu = "+6% к скорости передвижения и мягче повороты за уровень",
+            unlockSourceRu = "Огненный/пустынный Бастион силы"
+        ),
+        EvolutionAbilityDef(
+            id = "phys_resilience",
+            branch = EvolutionBranch.PHYSICAL,
+            tier = 3,
+            titleRu = "Стойкость стихиям",
+            descriptionRu = "+15% сопротивления холоду/жаре/усталости и ускоренное восстановление",
+            unlockSourceRu = "Глубокое святилище стойкости"
+        ),
+        // BODY
+        EvolutionAbilityDef(
+            id = "body_coil",
+            branch = EvolutionBranch.BODY,
+            tier = 1,
+            titleRu = "Мощный виток",
+            descriptionRu = "+24% к урону при замыкании контура и +18% к скорости добычи за уровень",
+            unlockSourceRu = "Испытание на Алтаре змея"
+        ),
+        EvolutionAbilityDef(
+            id = "body_harvest",
+            branch = EvolutionBranch.BODY,
+            tier = 2,
+            titleRu = "Полный охват",
+            descriptionRu = "+1 дополнительный ресурс из замкнутой области и шире захват дропа",
+            unlockSourceRu = "Охотничий алтарь леса"
+        ),
+        EvolutionAbilityDef(
+            id = "body_crush",
+            branch = EvolutionBranch.BODY,
+            tier = 3,
+            titleRu = "Древнее кольцо",
+            descriptionRu = "+5 к макс. длине змейки и усиленный удар по врагам внутри кольца",
+            unlockSourceRu = "Святилище стального витка"
+        ),
+        // MAGIC
+        EvolutionAbilityDef(
+            id = "magic_affinity",
+            branch = EvolutionBranch.MAGIC,
+            tier = 1,
+            titleRu = "Резонанс биомов",
+            descriptionRu = "+25% к длительности усилений и +8% к маг. защите за уровень",
+            unlockSourceRu = "Магический источник стихий"
+        ),
+        EvolutionAbilityDef(
+            id = "magic_arcane",
+            branch = EvolutionBranch.MAGIC,
+            tier = 2,
+            titleRu = "Аура кристаллов",
+            descriptionRu = "+15% к магическому урону и шанс защитного барьера в бою",
+            unlockSourceRu = "Кристальный алтарь маны"
+        ),
+        EvolutionAbilityDef(
+            id = "magic_sight",
+            branch = EvolutionBranch.MAGIC,
+            tier = 3,
+            titleRu = "Взор арканы",
+            descriptionRu = "Подсвечивает редкие жилы, кристаллы и древние тайники поблизости",
+            unlockSourceRu = "Зачарованный источник прозрения"
+        ),
+        // EXPLORATION
+        EvolutionAbilityDef(
+            id = "exp_cartography",
+            branch = EvolutionBranch.EXPLORATION,
+            tier = 1,
+            titleRu = "Чуткий горизонт",
+            descriptionRu = "+2 клетки к радиусу открытия карты и миникарты за уровень",
+            unlockSourceRu = "Забытая обсерватория"
+        ),
+        EvolutionAbilityDef(
+            id = "exp_treasure",
+            branch = EvolutionBranch.EXPLORATION,
+            tier = 2,
+            titleRu = "Искатель редкостей",
+            descriptionRu = "+12% к шансу редких ресурсов, кристаллов и наград сундуков",
+            unlockSourceRu = "Механизм следопыта"
+        ),
+        EvolutionAbilityDef(
+            id = "exp_delver",
+            branch = EvolutionBranch.EXPLORATION,
+            tier = 3,
+            titleRu = "Ключник подземелий",
+            descriptionRu = "+14% к урону в данжах и +2 слота рюкзака за уровень",
+            unlockSourceRu = "Тайная обсерватория руин"
+        )
+    )
+
+    fun byBranch(branch: EvolutionBranch): List<EvolutionAbilityDef> =
+        all.filter { it.branch == branch }.sortedBy { it.tier }
+}
+
+data class EvolutionTrialPrompt(
+    val shrineId: String,
+    val branch: EvolutionBranch,
+    val shrineTitleRu: String,
+    val trialDescriptionRu: String,
+    val candidateAbility: EvolutionAbilityDef,
+    val currentLevel: Int,
+    val trialType: String, // "collect_shards", "defeat_guardian", "coil_altar"
+    val requiredProgress: Int,
+    val currentProgress: Int,
+    val completed: Boolean
+)
+
+enum class CabinFurnitureKind {
+    TABLE,
+    BARREL,
+    BEDROLL,
+    BOOKSHELF,
+    ANVIL,
+    LANTERN_STAND
+}
+
+data class SurfaceCabinLayout(
+    val id: String,
+    val anchorGx: Int,
+    val anchorGy: Int,
+    val styleType: SurfaceStructureType,
+    val width: Int,
+    val height: Int,
+    val wallPositions: Set<GridPos>,
+    val doorwayPos: GridPos,
+    val floorPositions: Set<GridPos>,
+    val chestPos: GridPos,
+    val furniture: List<Pair<GridPos, CabinFurnitureKind>>,
+    val wallColorArgb: Int,
+    val roofColorArgb: Int,
+    val floorColorArgb: Int
+)
+
+data class MapPin(
+    val id: String,
+    val gx: Int,
+    val gy: Int,
+    val isUnderground: Boolean,
+    val titleRu: String,
+    val colorArgb: Int
+)
 
 data class SurvivalQuest(
     val id: String,
@@ -616,5 +844,17 @@ data class SurvivalRenderState(
     val activeChestNodeId: String? = null,
     val activeChestSlots: List<InventorySlot> = emptyList(),
     val nearbyDismantleId: String? = null,
-    val mapSnapshotTiles: List<MapSnapshotTile> = emptyList()
+    val mapSnapshotTiles: List<MapSnapshotTile> = emptyList(),
+    val dayTimeNormalized: Float = 0.25f,
+    val skyDarknessAlpha: Float = 0f,
+    val skyTintColor: Color = Color.Transparent,
+    val weatherIntensity: Float = 0f,
+    val lightningFlashAlpha: Float = 0f,
+    val lightningSeed: Int = 0,
+    val evolutionLevels: Map<String, Int> = emptyMap(),
+    val completedTrialShrineIds: Set<String> = emptySet(),
+    val activeTrialPrompt: EvolutionTrialPrompt? = null,
+    val mapPins: List<MapPin> = emptyList(),
+    val visibleCabins: List<SurfaceCabinLayout> = emptyList(),
+    val activeChestTitle: String = "Содержимое сундука"
 )

@@ -197,13 +197,13 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
         val baseX = cx * CHUNK_SIZE
         val baseY = cy * CHUNK_SIZE
 
-        // Decide if this chunk hosts a unique biome secret / rare landmark grove (never in starter chunk 0,0)
+        // Decide if this chunk hosts a unique biome rare find (scarce, never near spawn)
         var secretPos: GridPos? = null
         var secretTypeCandidate: SecretType? = null
         var isRewardGrove = false
-        if (cx != 0 || cy != 0) {
+        if (abs(cx) + abs(cy) >= 2) {
             val secretRoll = WorldNoise.hashFloat01(cx, cy, seed + 9001L)
-            if (secretRoll < 0.24f) {
+            if (secretRoll < 0.038f) {
                 val sx = baseX + 4 + (WorldNoise.hashFloat01(cx, cy, seed + 9011L) * 7f).toInt().coerceIn(0, 7)
                 val sy = baseY + 4 + (WorldNoise.hashFloat01(cx, cy, seed + 9023L) * 7f).toInt().coerceIn(0, 7)
                 secretPos = GridPos(sx, sy)

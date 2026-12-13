@@ -282,20 +282,20 @@ object GameQuests {
         ),
         QuestDefinition(
             id = "secrets_3",
-            titleRu = "Хранитель тайн",
-            descriptionRu = "Обнаружьте 3 секрета мира",
+            titleRu = "Искатель реликвий",
+            descriptionRu = "Найдите 3 редкие находки мира",
             targetCount = 3
         ),
         QuestDefinition(
             id = "secrets_8",
             titleRu = "Летописец руин",
-            descriptionRu = "Обнаружьте 8 уникальных секретов мира",
+            descriptionRu = "Найдите 8 уникальных редких находок мира",
             targetCount = 8
         ),
         QuestDefinition(
             id = "secrets_12",
             titleRu = "Мастер всех легенд",
-            descriptionRu = "Обнаружьте 12 уникальных секретов мира",
+            descriptionRu = "Найдите 12 уникальных редких находок мира",
             targetCount = 12
         ),
         QuestDefinition(

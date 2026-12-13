@@ -142,6 +142,9 @@ fun SnakeWorldApp(
         survivalViewModel.onSpecialSkinUnlocked = { skinId ->
             viewModel.unlockSpecialSkin(skinId)
         }
+        survivalViewModel.onBiomeUnlocked = { biomeId ->
+            viewModel.unlockBiome(biomeId)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -291,9 +294,7 @@ fun SnakeWorldApp(
 
                     HudOverlay(
                         renderState = renderState,
-                        showTouchDpad = audioSettings.showTouchDpad,
-                        onPauseClick = { viewModel.pauseGame() },
-                        onDirectionClick = viewModel::queueDirection
+                        onPauseClick = { viewModel.pauseGame() }
                     )
 
                     if (renderState.status == GameStatus.PAUSED) {
@@ -306,9 +307,6 @@ fun SnakeWorldApp(
                             },
                             onToggleSfx = { enabled ->
                                 viewModel.updateAudioSettings { it.copy(sfxEnabled = enabled) }
-                            },
-                            onToggleDpad = { enabled ->
-                                viewModel.updateAudioSettings { it.copy(showTouchDpad = enabled) }
                             },
                             onResumeClick = { viewModel.resumeGame() },
                             onRestartClick = { viewModel.startNewGame() },
@@ -415,13 +413,13 @@ fun SnakeWorldApp(
                         skinStyle = activeStyle,
                         getSurfaceTileArgb = survivalViewModel::getSurfaceTileArgb,
                         getSurfaceStructureInfoAt = survivalViewModel::getSurfaceStructureInfoAt,
+                        getSurfaceBiomeAt = survivalViewModel::getSurfaceBiomeAt,
                         controlMode = audioSettings.controlMode,
                         onTouchMoveInput = survivalViewModel::onTouchMoveInput
                     )
 
                     SurvivalHud(
                         state = survivalState,
-                        onToggleHideHud = survivalViewModel::toggleHideHud,
                         onPauseClick = { survivalViewModel.setPaused(true) },
                         onContextAction = survivalViewModel::performContextAction,
                         onQuickUseItem = survivalViewModel::useQuickEquippedItem,
@@ -445,8 +443,9 @@ fun SnakeWorldApp(
                         onPlaceBuild = survivalViewModel::placeBuilding,
                         onDismantleBuild = survivalViewModel::dismantleStructureInFront,
                         onExitBuild = survivalViewModel::exitBuildMode,
+                        onRequestTradeWithPlayer = survivalViewModel::requestTradeWithPlayer,
                         onDismissClueNote = survivalViewModel::dismissClueNote,
-                        onRequestTradeWithPlayer = survivalViewModel::requestTradeWithPlayer
+                        onDismissTrialPrompt = survivalViewModel::dismissTrialPrompt
                     )
 
                     SurvivalMenuOverlayHost(
@@ -455,6 +454,8 @@ fun SnakeWorldApp(
                         showMapDialog = showMapModal,
                         onDismissMapDialog = { showMapModal = false },
                         onRefreshMap = survivalViewModel::refreshInteractiveMapSnapshotNow,
+                        onAddMapPin = survivalViewModel::addMapPin,
+                        onRemoveMapPin = survivalViewModel::removeMapPin,
                         onDismissChestReveal = survivalViewModel::dismissChestReveal,
                         onClosePanel = { survivalViewModel.openPanel(SurvivalPanel.NONE) },
                         onResumeFromPause = { survivalViewModel.setPaused(false) },
@@ -468,19 +469,22 @@ fun SnakeWorldApp(
                         onUnequipSlot = survivalViewModel::unequipEquipmentSlot,
                         onDropSlot = survivalViewModel::dropSlot,
                         onSwapSlots = survivalViewModel::swapSlots,
+                        onSplitInventorySlot = survivalViewModel::splitInventorySlot,
                         onSortInventory = survivalViewModel::sortInventory,
                         onTransferToStorage = survivalViewModel::transferToStorage,
                         onWithdrawFromStorage = survivalViewModel::withdrawFromStorage,
                         onCraftRecipe = survivalViewModel::craftRecipe,
                         onClaimHoldingSlot = survivalViewModel::claimCraftHoldingSlot,
-                        onUpgradeSkill = survivalViewModel::upgradeSkill,
                         onExecuteTrade = survivalViewModel::executeTrade,
                         onRespondTradeInvite = survivalViewModel::respondTradeInvite,
                         onAdjustTradeItem = survivalViewModel::adjustTradeOfferItem,
                         onAdjustTradeCoins = survivalViewModel::adjustTradeCoins,
                         onConfirmTrade = survivalViewModel::confirmTradeSession,
                         onCancelTrade = survivalViewModel::cancelTradeSession,
-                        onTakeFromChest = survivalViewModel::takeFromActiveChest,
+                        onTakeChestItem = survivalViewModel::takeChestItem,
+                        onStoreToChest = survivalViewModel::storeBackpackItemToChest,
+                        onSwapChestSlots = survivalViewModel::swapOrMergeChestSlots,
+                        onSplitChestSlot = survivalViewModel::splitChestSlot,
                         onTakeAllFromChest = survivalViewModel::takeAllFromActiveChest,
                         onCloseChest = survivalViewModel::closeActiveChest
                     )

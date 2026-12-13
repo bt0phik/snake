@@ -14,9 +14,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
+import com.example.model.BiomeType
 import com.example.survival.engine.CrystalBeamSegment
 import com.example.survival.engine.SurfaceStructureInfo
 import com.example.survival.model.BossAttackTelegraph
+import com.example.survival.model.CabinFurnitureKind
+import com.example.survival.model.DayPhase
 import com.example.survival.model.DungeonClueNote
 import com.example.survival.model.DungeonEnemy
 import com.example.survival.model.DungeonEntranceStyle
@@ -28,9 +31,13 @@ import com.example.survival.model.EnemyKind
 import com.example.survival.model.LoopEffectEvent
 import com.example.survival.model.PlacedStructure
 import com.example.survival.model.ResourceNode
+import com.example.survival.model.ResourceNodeType
+import com.example.survival.model.SnakePoint
+import com.example.survival.model.SurfaceCabinLayout
 import com.example.survival.model.SurfaceStructureType
 import com.example.survival.model.SurvivalItemType
 import com.example.survival.model.WorldDropItem
+import com.example.world.WorldNoise
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -677,3 +684,437 @@ fun DrawScope.drawLoopHarvestEffect(
     drawPath(path, col.copy(alpha = 0.22f * alpha))
     drawPath(path, col.copy(alpha = 0.85f * alpha), style = Stroke(width = cell * 0.12f, join = StrokeJoin.Round))
 }
+
+fun DrawScope.drawEnclosedCabinInterior(
+    cabin: SurfaceCabinLayout,
+    halfW: Float,
+    halfH: Float,
+    camX: Float,
+    camY: Float,
+    cell: Float,
+    time: Float
+) {
+    val floorCol = Color(cabin.floorColorArgb)
+    val wallCol = Color(cabin.wallColorArgb)
+    val plankLine = Color.Black.copy(alpha = 0.18f)
+
+    // 1. Cozy plank/stone interior floor + doorway threshold
+    for (p in cabin.floorPositions) {
+        val left = halfW + (p.x - camX) * cell - cell * 0.5f
+        val top = halfH + (p.y - camY) * cell - cell * 0.5f
+        drawRect(floorCol, Offset(left, top), Size(cell + 0.8f, cell + 0.8f))
+        drawLine(plankLine, Offset(left, top + cell * 0.34f), Offset(left + cell + 0.8f, top + cell * 0.34f), cell * 0.04f)
+        drawLine(plankLine, Offset(left, top + cell * 0.72f), Offset(left + cell + 0.8f, top + cell * 0.72f), cell * 0.04f)
+        if (p == cabin.doorwayPos) {
+            drawRoundRect(
+                Color(0xFFC47F44),
+                Offset(left + cell * 0.12f, top + cell * 0.16f),
+                Size(cell * 0.76f, cell * 0.68f),
+                CornerRadius(cell * 0.14f)
+            )
+            drawRoundRect(
+                Color(0xFFE8B478).copy(alpha = 0.65f),
+                Offset(left + cell * 0.22f, top + cell * 0.26f),
+                Size(cell * 0.56f, cell * 0.48f),
+                CornerRadius(cell * 0.10f)
+            )
+        }
+    }
+
+    // 2. Interior furniture
+    for ((pos, kind) in cabin.furniture) {
+        val cx = halfW + (pos.x - camX) * cell
+        val cy = halfH + (pos.y - camY) * cell
+        when (kind) {
+            CabinFurnitureKind.TABLE -> {
+                drawRoundRect(Color(0xFF8C5A34), Offset(cx - cell * 0.34f, cy - cell * 0.24f), Size(cell * 0.68f, cell * 0.48f), CornerRadius(cell * 0.10f))
+                drawCircle(Color(0xFFEBD2A4), cell * 0.10f, Offset(cx - cell * 0.10f, cy - cell * 0.02f))
+            }
+            CabinFurnitureKind.BARREL -> {
+                drawCircle(Color(0xFF7D4E2B), cell * 0.28f, Offset(cx, cy))
+                drawCircle(Color(0xFF565E6B), cell * 0.28f, Offset(cx, cy), style = Stroke(width = cell * 0.06f))
+                drawCircle(Color(0xFFA87043), cell * 0.14f, Offset(cx, cy))
+            }
+            CabinFurnitureKind.BEDROLL -> {
+                drawRoundRect(Color(0xFFD65A5A), Offset(cx - cell * 0.28f, cy - cell * 0.34f), Size(cell * 0.56f, cell * 0.68f), CornerRadius(cell * 0.12f))
+                drawRoundRect(Color(0xFFFFF4E4), Offset(cx - cell * 0.20f, cy - cell * 0.28f), Size(cell * 0.40f, cell * 0.18f), CornerRadius(cell * 0.06f))
+            }
+            CabinFurnitureKind.BOOKSHELF -> {
+                drawRoundRect(Color(0xFF6B4428), Offset(cx - cell * 0.38f, cy - cell * 0.22f), Size(cell * 0.76f, cell * 0.44f), CornerRadius(cell * 0.08f))
+                drawRoundRect(Color(0xFFE06D53), Offset(cx - cell * 0.26f, cy - cell * 0.12f), Size(cell * 0.12f, cell * 0.24f), CornerRadius(cell * 0.03f))
+                drawRoundRect(Color(0xFF53A8E0), Offset(cx - cell * 0.08f, cy - cell * 0.12f), Size(cell * 0.12f, cell * 0.24f), CornerRadius(cell * 0.03f))
+                drawRoundRect(Color(0xFF72C978), Offset(cx + cell * 0.10f, cy - cell * 0.12f), Size(cell * 0.14f, cell * 0.24f), CornerRadius(cell * 0.03f))
+            }
+            CabinFurnitureKind.ANVIL -> {
+                drawRoundRect(Color(0xFF3E444F), Offset(cx - cell * 0.30f, cy - cell * 0.18f), Size(cell * 0.60f, cell * 0.36f), CornerRadius(cell * 0.10f))
+                drawRoundRect(Color(0xFF7B8799), Offset(cx - cell * 0.22f, cy - cell * 0.10f), Size(cell * 0.44f, cell * 0.16f), CornerRadius(cell * 0.05f))
+            }
+            CabinFurnitureKind.LANTERN_STAND -> {
+                val flicker = 0.85f + 0.15f * sin(time * 6.5f + pos.x)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(Color(0xFFFFD86B).copy(alpha = 0.42f * flicker), Color.Transparent),
+                        Offset(cx, cy),
+                        cell * 0.90f
+                    ),
+                    radius = cell * 0.90f,
+                    center = Offset(cx, cy)
+                )
+                drawCircle(Color(0xFF474D57), cell * 0.14f, Offset(cx, cy))
+                drawCircle(Color(0xFFFFEB8A), cell * 0.09f * flicker, Offset(cx, cy))
+            }
+        }
+    }
+
+    // 3. Solid collision walls around perimeter
+    val wallBevel = lerpRendererColor(wallCol, Color.White, 0.22f)
+    val wallShadow = lerpRendererColor(wallCol, Color.Black, 0.32f)
+    for (p in cabin.wallPositions) {
+        val left = halfW + (p.x - camX) * cell - cell * 0.48f
+        val top = halfH + (p.y - camY) * cell - cell * 0.48f
+        val sz = cell * 0.96f
+        drawRoundRect(Color.Black.copy(alpha = 0.24f), Offset(left + cell * 0.04f, top + cell * 0.08f), Size(sz, sz), CornerRadius(cell * 0.08f))
+        drawRoundRect(wallCol, Offset(left, top), Size(sz, sz), CornerRadius(cell * 0.08f))
+        drawRoundRect(wallBevel, Offset(left + cell * 0.08f, top + cell * 0.06f), Size(sz - cell * 0.16f, sz * 0.36f), CornerRadius(cell * 0.05f))
+        drawRoundRect(wallShadow, Offset(left, top), Size(sz, sz), CornerRadius(cell * 0.08f), style = Stroke(width = cell * 0.045f))
+    }
+}
+
+fun DrawScope.drawEnclosedCabinRoof(
+    cabin: SurfaceCabinLayout,
+    snakeHead: SnakePoint?,
+    halfW: Float,
+    halfH: Float,
+    camX: Float,
+    camY: Float,
+    cell: Float
+) {
+    val minX = cabin.anchorGx - 3
+    val maxX = cabin.anchorGx + 3
+    val minY = cabin.anchorGy - 3
+    val maxY = cabin.anchorGy + 2
+    val isInsideOrDoorway = snakeHead != null &&
+        snakeHead.x >= minX - 0.1f && snakeHead.x <= maxX + 0.1f &&
+        snakeHead.y >= minY - 0.1f && snakeHead.y <= maxY + 0.4f
+
+    val roofAlpha = if (isInsideOrDoorway) 0.12f else 0.90f
+    val roofCol = Color(cabin.roofColorArgb)
+    val roofShade = lerpRendererColor(roofCol, Color.Black, 0.24f)
+    val roofHighlight = lerpRendererColor(roofCol, Color.White, 0.18f)
+
+    val left = halfW + (minX - camX) * cell - cell * 0.56f
+    val top = halfH + (minY - camY) * cell - cell * 0.56f
+    val widthPx = cabin.width * cell + cell * 0.12f
+    val heightPx = cabin.height * cell + cell * 0.12f
+
+    // Roof overhang shadow
+    drawRoundRect(
+        color = Color.Black.copy(alpha = 0.24f * roofAlpha),
+        topLeft = Offset(left + cell * 0.12f, top + cell * 0.18f),
+        size = Size(widthPx, heightPx),
+        cornerRadius = CornerRadius(cell * 0.24f)
+    )
+    // Main roof plane
+    drawRoundRect(
+        color = roofCol.copy(alpha = roofAlpha),
+        topLeft = Offset(left, top),
+        size = Size(widthPx, heightPx),
+        cornerRadius = CornerRadius(cell * 0.24f)
+    )
+    // Upper shingled slope highlight
+    drawRoundRect(
+        color = roofHighlight.copy(alpha = 0.72f * roofAlpha),
+        topLeft = Offset(left + cell * 0.14f, top + cell * 0.14f),
+        size = Size(widthPx - cell * 0.28f, heightPx * 0.42f),
+        cornerRadius = CornerRadius(cell * 0.18f)
+    )
+    // Center ridge timber beam
+    drawRoundRect(
+        color = roofShade.copy(alpha = 0.92f * roofAlpha),
+        topLeft = Offset(left + cell * 0.10f, top + heightPx * 0.47f),
+        size = Size(widthPx - cell * 0.20f, cell * 0.22f),
+        cornerRadius = CornerRadius(cell * 0.08f)
+    )
+    drawRoundRect(
+        color = roofShade.copy(alpha = 0.85f * roofAlpha),
+        topLeft = Offset(left, top),
+        size = Size(widthPx, heightPx),
+        cornerRadius = CornerRadius(cell * 0.24f),
+        style = Stroke(width = cell * 0.06f)
+    )
+}
+
+fun DrawScope.drawEvolutionShrineNode(
+    node: ResourceNode,
+    cx: Float,
+    cy: Float,
+    cell: Float,
+    time: Float,
+    isCompleted: Boolean
+) {
+    val branchCol = node.evolutionBranch?.color ?: Color(0xFFB380FF)
+    val accentCol = if (isCompleted) Color(0xFFFFE066) else branchCol
+    val pulse = 0.68f + 0.32f * sin(time * 2.8f + node.gx)
+
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(accentCol.copy(alpha = (if (isCompleted) 0.52f else 0.42f) * pulse), Color.Transparent),
+            center = Offset(cx, cy),
+            radius = cell * 1.15f
+        ),
+        radius = cell * 1.15f,
+        center = Offset(cx, cy)
+    )
+
+    // Ancient stone dais + rune circle
+    drawCircle(Color(0xFF343B48), cell * 0.74f, Offset(cx, cy))
+    drawCircle(accentCol.copy(alpha = 0.75f * pulse), cell * 0.64f, Offset(cx, cy), style = Stroke(width = cell * 0.06f))
+    drawCircle(Color(0xFF1F2430), cell * 0.42f, Offset(cx, cy))
+
+    // Pillar stones at 4 quadrants
+    val pillarDist = cell * 0.54f
+    for (k in 0 until 4) {
+        val ang = k * (PI.toFloat() * 0.5f) + 0.4f
+        val px = cx + cos(ang) * pillarDist
+        val py = cy + sin(ang) * pillarDist
+        drawCircle(Color(0xFF6B7487), cell * 0.12f, Offset(px, py))
+        drawCircle(accentCol.copy(alpha = 0.85f), cell * 0.06f, Offset(px, py))
+    }
+
+    // Floating crystalline core at center
+    val floatY = cy - cell * 0.06f + sin(time * 3.4f) * cell * 0.06f
+    val diamond = Path().apply {
+        moveTo(cx, floatY - cell * 0.30f)
+        lineTo(cx + cell * 0.22f, floatY)
+        lineTo(cx, floatY + cell * 0.28f)
+        lineTo(cx - cell * 0.22f, floatY)
+        close()
+    }
+    drawPath(diamond, accentCol)
+    drawCircle(Color.White.copy(alpha = 0.88f), cell * 0.08f, Offset(cx - cell * 0.04f, floatY - cell * 0.08f))
+}
+
+fun DrawScope.drawSwampWaterAndFlora(
+    gx: Int,
+    gy: Int,
+    left: Float,
+    top: Float,
+    cell: Float,
+    time: Float
+) {
+    val patchNoise = WorldNoise.valueNoise(gx * 0.22f, gy * 0.22f, 7777L)
+    val r1 = WorldNoise.hashFloat01(gx, gy, 9413L)
+    val cx = left + cell * 0.5f
+    val cy = top + cell * 0.5f
+
+    // Murky water bog pools with algae sheen and bubbles
+    if (patchNoise > 0.60f) {
+        drawRoundRect(
+            color = Color(0xFF284129).copy(alpha = 0.72f),
+            topLeft = Offset(left + cell * 0.04f, top + cell * 0.04f),
+            size = Size(cell * 0.92f, cell * 0.92f),
+            cornerRadius = CornerRadius(cell * 0.24f)
+        )
+        drawRoundRect(
+            color = Color(0xFF4F7A38).copy(alpha = 0.42f),
+            topLeft = Offset(left + cell * 0.14f, top + cell * 0.16f),
+            size = Size(cell * 0.68f, cell * 0.58f),
+            cornerRadius = CornerRadius(cell * 0.22f)
+        )
+        val bubble = 0.55f + 0.45f * sin(time * 2.5f + r1 * 6f)
+        if (r1 < 0.55f) {
+            drawCircle(Color(0xFFA7EB59).copy(alpha = 0.48f * bubble), cell * 0.055f, Offset(cx - cell * 0.10f, cy))
+        }
+        // Lily-pad near puddle edge
+        if (r1 > 0.62f) {
+            drawCircle(Color(0xFF4FA34B).copy(alpha = 0.85f), cell * 0.16f, Offset(cx + cell * 0.12f, cy + cell * 0.10f))
+        }
+    } else if (r1 < 0.095f) {
+        // Cattail reeds (Рогоз)
+        val stalkCol = Color(0xFF5D803A)
+        val headCol = Color(0xFF593822)
+        drawLine(stalkCol, Offset(cx - cell * 0.12f, cy + cell * 0.26f), Offset(cx - cell * 0.14f, cy - cell * 0.22f), cell * 0.05f, StrokeCap.Round)
+        drawRoundRect(headCol, Offset(cx - cell * 0.19f, cy - cell * 0.24f), Size(cell * 0.10f, cell * 0.20f), CornerRadius(cell * 0.05f))
+        drawLine(stalkCol, Offset(cx + cell * 0.10f, cy + cell * 0.28f), Offset(cx + cell * 0.14f, cy - cell * 0.12f), cell * 0.05f, StrokeCap.Round)
+        drawRoundRect(headCol, Offset(cx + cell * 0.09f, cy - cell * 0.16f), Size(cell * 0.09f, cell * 0.18f), CornerRadius(cell * 0.04f))
+    } else if (r1 in 0.10f..0.135f) {
+        // Fallen gnarled driftwood log (Коряга)
+        drawRoundRect(Color(0xFF4F3E2D), Offset(cx - cell * 0.30f, cy - cell * 0.06f), Size(cell * 0.60f, cell * 0.16f), CornerRadius(cell * 0.08f))
+        drawCircle(Color(0xFF6BA648).copy(alpha = 0.78f), cell * 0.09f, Offset(cx - cell * 0.10f, cy - cell * 0.06f))
+    }
+}
+
+fun DrawScope.drawBiomeStylizedTree(
+    node: ResourceNode,
+    biome: BiomeType,
+    cx: Float,
+    cy: Float,
+    cell: Float,
+    time: Float,
+    nightBoost: Float
+) {
+    val isYoung = node.type == ResourceNodeType.YOUNG_TREE
+    val isLarge = node.type == ResourceNodeType.LARGE_TREE
+    val scale = when {
+        isLarge -> 1.24f
+        isYoung -> 0.78f
+        else -> 1.0f
+    }
+    val hash = abs(node.gx * 31 + node.gy * 17)
+
+    when (biome) {
+        BiomeType.TOXIC_SWAMPS -> {
+            // Mangrove tree: murky pool + arching aerial prop-roots + mossy hanging canopy
+            drawRoundRect(
+                Color(0xFF233924).copy(alpha = 0.85f),
+                Offset(cx - cell * 0.44f * scale, cy - cell * 0.04f),
+                Size(cell * 0.88f * scale, cell * 0.44f * scale),
+                CornerRadius(cell * 0.24f)
+            )
+            val rootCol = Color(0xFF4D3E2D)
+            // Arching mangrove roots plunging into bog water
+            drawLine(rootCol, Offset(cx, cy - cell * 0.02f), Offset(cx - cell * 0.32f * scale, cy + cell * 0.28f * scale), cell * 0.075f, StrokeCap.Round)
+            drawLine(rootCol, Offset(cx, cy - cell * 0.02f), Offset(cx + cell * 0.32f * scale, cy + cell * 0.28f * scale), cell * 0.075f, StrokeCap.Round)
+            drawLine(rootCol, Offset(cx, cy + cell * 0.02f), Offset(cx - cell * 0.14f * scale, cy + cell * 0.34f * scale), cell * 0.065f, StrokeCap.Round)
+            drawLine(rootCol, Offset(cx, cy + cell * 0.02f), Offset(cx + cell * 0.14f * scale, cy + cell * 0.34f * scale), cell * 0.065f, StrokeCap.Round)
+            // Central gnarled trunk
+            drawRoundRect(Color(0xFF5D4C37), Offset(cx - cell * 0.08f * scale, cy - cell * 0.18f * scale), Size(cell * 0.16f * scale, cell * 0.28f * scale), CornerRadius(cell * 0.05f))
+            // Tiered mossy canopy + hanging vines
+            drawCircle(Color(0xFF3E6932), cell * 0.34f * scale, Offset(cx, cy - cell * 0.20f * scale))
+            drawCircle(Color(0xFF5B8F41), cell * 0.22f * scale, Offset(cx - cell * 0.12f * scale, cy - cell * 0.26f * scale))
+            drawLine(Color(0xFF83B84E).copy(alpha = 0.85f), Offset(cx - cell * 0.22f * scale, cy - cell * 0.04f), Offset(cx - cell * 0.22f * scale, cy + cell * 0.18f * scale), cell * 0.05f, StrokeCap.Round)
+            drawLine(Color(0xFF83B84E).copy(alpha = 0.85f), Offset(cx + cell * 0.20f * scale, cy - cell * 0.02f), Offset(cx + cell * 0.20f * scale, cy + cell * 0.20f * scale), cell * 0.05f, StrokeCap.Round)
+        }
+        BiomeType.LAVENDER_FIELDS -> {
+            // NO round green trees! Slender Mediterranean violet cypress spire + blooming lavender base
+            drawRoundRect(Color(0xFF6B5378), Offset(cx - cell * 0.06f * scale, cy + cell * 0.08f), Size(cell * 0.12f * scale, cell * 0.22f * scale), CornerRadius(cell * 0.04f))
+            val cypress = Path().apply {
+                moveTo(cx, cy - cell * 0.46f * scale)
+                lineTo(cx + cell * 0.18f * scale, cy + cell * 0.12f * scale)
+                lineTo(cx - cell * 0.18f * scale, cy + cell * 0.12f * scale)
+                close()
+            }
+            drawPath(cypress, Color(0xFF7B5EA6))
+            drawCircle(Color(0xFFA78BDB), cell * 0.09f * scale, Offset(cx - cell * 0.04f * scale, cy - cell * 0.14f * scale))
+            drawCircle(Color(0xFFD5BFFF), cell * 0.07f * scale, Offset(cx + cell * 0.06f * scale, cy))
+        }
+        BiomeType.CHERRY_BLOSSOM -> {
+            drawRoundRect(Color(0xFF613D4E), Offset(cx - cell * 0.08f * scale, cy + cell * 0.04f), Size(cell * 0.16f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.04f))
+            drawCircle(Color(0xFFF279AD), cell * 0.30f * scale, Offset(cx - cell * 0.08f * scale, cy - cell * 0.16f * scale))
+            drawCircle(Color(0xFFFFA8CE), cell * 0.24f * scale, Offset(cx + cell * 0.14f * scale, cy - cell * 0.12f * scale))
+            drawCircle(Color.White.copy(alpha = 0.72f), cell * 0.09f * scale, Offset(cx - cell * 0.10f * scale, cy - cell * 0.24f * scale))
+        }
+        BiomeType.AUTUMN_FOREST -> {
+            val canopy = when (hash % 3) {
+                0 -> Color(0xFFC94422)
+                1 -> Color(0xFFDE7021)
+                else -> Color(0xFFE6A325)
+            }
+            drawRoundRect(Color(0xFF7A5238), Offset(cx - cell * 0.08f * scale, cy + cell * 0.04f), Size(cell * 0.16f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.04f))
+            drawCircle(canopy, cell * 0.30f * scale, Offset(cx, cy - cell * 0.16f * scale))
+            drawCircle(Color(0xFFFFCF66), cell * 0.14f * scale, Offset(cx - cell * 0.11f * scale, cy - cell * 0.22f * scale))
+        }
+        BiomeType.ICE_LANDS -> {
+            // Layered frost pine silhouette
+            drawRoundRect(Color(0xFF5D4B46), Offset(cx - cell * 0.07f * scale, cy + cell * 0.08f), Size(cell * 0.14f * scale, cell * 0.22f * scale), CornerRadius(cell * 0.04f))
+            val topCone = Path().apply {
+                moveTo(cx, cy - cell * 0.44f * scale)
+                lineTo(cx + cell * 0.22f * scale, cy - cell * 0.12f * scale)
+                lineTo(cx - cell * 0.22f * scale, cy - cell * 0.12f * scale)
+                close()
+            }
+            val botCone = Path().apply {
+                moveTo(cx, cy - cell * 0.24f * scale)
+                lineTo(cx + cell * 0.30f * scale, cy + cell * 0.12f * scale)
+                lineTo(cx - cell * 0.30f * scale, cy + cell * 0.12f * scale)
+                close()
+            }
+            drawPath(botCone, Color(0xFF4284A8))
+            drawPath(topCone, Color(0xFF79C4E8))
+            drawCircle(Color.White.copy(alpha = 0.85f), cell * 0.07f * scale, Offset(cx, cy - cell * 0.36f * scale))
+        }
+        BiomeType.DESERT -> {
+            // Desert palm tree or ribbed saguaro cactus
+            val bark = Color(0xFF9C7242)
+            drawRoundRect(bark, Offset(cx - cell * 0.07f * scale, cy - cell * 0.10f * scale), Size(cell * 0.14f * scale, cell * 0.40f * scale), CornerRadius(cell * 0.05f))
+            drawRoundRect(Color(0xFF58A65C), Offset(cx - cell * 0.34f * scale, cy - cell * 0.22f * scale), Size(cell * 0.36f * scale, cell * 0.12f * scale), CornerRadius(cell * 0.06f))
+            drawRoundRect(Color(0xFF6BBE6E), Offset(cx - cell * 0.02f, cy - cell * 0.28f * scale), Size(cell * 0.36f * scale, cell * 0.12f * scale), CornerRadius(cell * 0.06f))
+            drawCircle(Color(0xFFE0A44B), cell * 0.07f * scale, Offset(cx, cy - cell * 0.12f * scale))
+        }
+        BiomeType.FIRE_LANDS -> {
+            drawRoundRect(Color(0xFF2D2022), Offset(cx - cell * 0.09f * scale, cy + cell * 0.02f), Size(cell * 0.18f * scale, cell * 0.28f * scale), CornerRadius(cell * 0.05f))
+            drawCircle(Color(0xFF4D231E), cell * 0.30f * scale, Offset(cx, cy - cell * 0.16f * scale))
+            drawCircle(Color(0xFFFF6D3B).copy(alpha = 0.85f), cell * 0.13f * scale, Offset(cx - cell * 0.08f * scale, cy - cell * 0.18f * scale))
+        }
+        BiomeType.ENCHANTED_FOREST -> {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(Color(0xFFC38CFF).copy(alpha = 0.38f * nightBoost), Color.Transparent),
+                    Offset(cx, cy - cell * 0.10f),
+                    cell * 0.65f * scale
+                ),
+                radius = cell * 0.65f * scale,
+                center = Offset(cx, cy - cell * 0.10f)
+            )
+            drawRoundRect(Color(0xFF5E4775), Offset(cx - cell * 0.08f * scale, cy + cell * 0.04f), Size(cell * 0.16f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.04f))
+            drawCircle(Color(0xFF8E5CD9), cell * 0.31f * scale, Offset(cx, cy - cell * 0.16f * scale))
+            drawCircle(Color(0xFFEBD4FF), cell * 0.12f * scale, Offset(cx - cell * 0.08f * scale, cy - cell * 0.22f * scale))
+        }
+        BiomeType.MUSHROOM_WASTES -> {
+            drawRoundRect(Color(0xFFFCEEF6), Offset(cx - cell * 0.10f * scale, cy - cell * 0.02f), Size(cell * 0.20f * scale, cell * 0.30f * scale), CornerRadius(cell * 0.07f))
+            drawRoundRect(Color(0xFFD94A94), Offset(cx - cell * 0.34f * scale, cy - cell * 0.32f * scale), Size(cell * 0.68f * scale, cell * 0.36f * scale), CornerRadius(cell * 0.20f))
+            drawCircle(Color.White.copy(alpha = 0.85f), cell * 0.055f * scale, Offset(cx - cell * 0.14f * scale, cy - cell * 0.16f * scale))
+            drawCircle(Color.White.copy(alpha = 0.80f), cell * 0.045f * scale, Offset(cx + cell * 0.12f * scale, cy - cell * 0.12f * scale))
+        }
+        BiomeType.CRYSTAL_CAVES -> {
+            val spire = Path().apply {
+                moveTo(cx, cy - cell * 0.42f * scale)
+                lineTo(cx + cell * 0.24f * scale, cy - cell * 0.02f)
+                lineTo(cx, cy + cell * 0.28f * scale)
+                lineTo(cx - cell * 0.24f * scale, cy - cell * 0.02f)
+                close()
+            }
+            drawPath(spire, Color(0xFF42E2D8))
+            drawCircle(Color(0xFFE0FFFC), cell * 0.08f * scale, Offset(cx - cell * 0.05f * scale, cy - cell * 0.16f * scale))
+        }
+        BiomeType.DARK_WASTES -> {
+            val bark = Color(0xFF4B4F5C)
+            drawRoundRect(bark, Offset(cx - cell * 0.07f * scale, cy - cell * 0.24f * scale), Size(cell * 0.14f * scale, cell * 0.56f * scale), CornerRadius(cell * 0.04f))
+            drawLine(bark, Offset(cx, cy - cell * 0.06f), Offset(cx - cell * 0.24f * scale, cy - cell * 0.28f * scale), cell * 0.08f, StrokeCap.Round)
+            drawLine(bark, Offset(cx, cy - cell * 0.12f), Offset(cx + cell * 0.22f * scale, cy - cell * 0.30f * scale), cell * 0.07f, StrokeCap.Round)
+        }
+        BiomeType.SKY_ISLANDS -> {
+            drawRoundRect(Color(0xFFC49E66), Offset(cx - cell * 0.07f * scale, cy + cell * 0.06f), Size(cell * 0.14f * scale, cell * 0.24f * scale), CornerRadius(cell * 0.04f))
+            drawCircle(Color(0xFF7BE8DF), cell * 0.24f * scale, Offset(cx - cell * 0.08f * scale, cy - cell * 0.12f * scale))
+            drawCircle(Color(0xFFE0FFFC), cell * 0.20f * scale, Offset(cx + cell * 0.10f * scale, cy - cell * 0.18f * scale))
+        }
+        BiomeType.CORAL_REEF -> {
+            val c = if (hash % 2 == 0) Color(0xFFFF7A6B) else Color(0xFF3FD6C6)
+            drawRoundRect(c, Offset(cx - cell * 0.08f * scale, cy - cell * 0.22f * scale), Size(cell * 0.16f * scale, cell * 0.52f * scale), CornerRadius(cell * 0.08f))
+            drawRoundRect(c, Offset(cx - cell * 0.26f * scale, cy - cell * 0.28f * scale), Size(cell * 0.14f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.07f))
+            drawRoundRect(Color(0xFFFFB599), Offset(cx + cell * 0.10f * scale, cy - cell * 0.24f * scale), Size(cell * 0.14f * scale, cell * 0.28f * scale), CornerRadius(cell * 0.07f))
+        }
+        BiomeType.HONEY_HIVE -> {
+            drawRoundRect(Color(0xFF8A5D2A), Offset(cx - cell * 0.08f * scale, cy + cell * 0.04f), Size(cell * 0.16f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.04f))
+            drawCircle(Color(0xFFE39E24), cell * 0.30f * scale, Offset(cx, cy - cell * 0.16f * scale))
+            drawCircle(Color(0xFFFFE57F), cell * 0.14f * scale, Offset(cx - cell * 0.10f * scale, cy - cell * 0.22f * scale))
+        }
+        BiomeType.GREEN_PLAINS -> {
+            drawRoundRect(node.type.accentColor, Offset(cx - cell * 0.08f * scale, cy + cell * 0.04f), Size(cell * 0.16f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.05f))
+            drawCircle(node.type.primaryColor, cell * 0.31f * scale, Offset(cx, cy - cell * 0.14f * scale))
+            drawCircle(Color(0xFF7BC48E), cell * 0.16f * scale, Offset(cx - cell * 0.11f * scale, cy - cell * 0.20f * scale))
+            drawCircle(Color(0xFF439E62), cell * 0.13f * scale, Offset(cx + cell * 0.12f * scale, cy - cell * 0.10f * scale))
+        }
+    }
+}
+
+private fun lerpRendererColor(a: Color, b: Color, t: Float): Color {
+    val c = t.coerceIn(0f, 1f)
+    return Color(
+        red = a.red + (b.red - a.red) * c,
+        green = a.green + (b.green - a.green) * c,
+        blue = a.blue + (b.blue - a.blue) * c,
+        alpha = a.alpha + (b.alpha - a.alpha) * c
+    )
+}
+

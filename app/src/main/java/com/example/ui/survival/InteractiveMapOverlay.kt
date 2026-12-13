@@ -3,10 +3,14 @@ package com.example.ui.survival
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,13 +19,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -50,12 +59,17 @@ import com.example.model.BiomeType
 import com.example.survival.model.SurvivalRenderState
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InteractiveMapOverlay(
     state: SurvivalRenderState,
     onRefreshMap: () -> Unit,
+    onAddMapPin: (Int, Int, String) -> Unit = { _, _, _ -> },
+    onRemoveMapPin: (String) -> Unit = {},
     onClose: () -> Unit
 ) {
     LaunchedEffect(Unit) {
@@ -68,6 +82,7 @@ fun InteractiveMapOverlay(
     var zoom by remember { mutableFloatStateOf(1.1f) }
     var panX by remember { mutableFloatStateOf(0f) }
     var panY by remember { mutableFloatStateOf(0f) }
+    var pinMode by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onClose,
@@ -105,22 +120,58 @@ fun InteractiveMapOverlay(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier.size(48.dp).testTag("interactive_map_close")
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть карту")
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = pinMode,
+                            onClick = { pinMode = !pinMode },
+                            leadingIcon = { Icon(Icons.Rounded.AddLocationAlt, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(if (pinMode) "Нажмите на карту" else "Метка") },
+                            modifier = Modifier.testTag("map_pin_mode_chip")
+                        )
+                        IconButton(
+                            onClick = onClose,
+                            modifier = Modifier.size(48.dp).testTag("interactive_map_close")
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Закрыть карту")
+                        }
                     }
                 }
 
-                // Zoomable / Pannable Map Viewport (Fog of War preserved)
+                // Zoomable / Pannable Map Viewport (Fog of War preserved + tap to place/remove Pin)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .size(width = 500.dp, height = 340.dp)
+                        .size(width = 500.dp, height = 330.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(Color(0xFF0E141D))
-                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                        .border(
+                            width = if (pinMode) 2.dp else 1.dp,
+                            color = if (pinMode) Color(0xFFFFD54F) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(18.dp)
+                        )
+                        .pointerInput(pinMode, playerX, playerY, zoom, panX, panY) {
+                            detectTapGestures { tapOffset ->
+                                if (pinMode) {
+                                    val basePx = (minOf(size.width, size.height).toFloat() / 74f) * zoom
+                                    val cx = size.width * 0.5f
+                                    val cy = size.height * 0.5f
+                                    val centerWorldX = playerX + panX
+                                    val centerWorldY = playerY + panY
+                                    val tapGx = (centerWorldX + (tapOffset.x - cx) / basePx).roundToInt()
+                                    val tapGy = (centerWorldY + (tapOffset.y - cy) / basePx).roundToInt()
+                                    val nearPin = state.mapPins.firstOrNull {
+                                        it.isUnderground == state.isUnderground &&
+                                            hypot((it.gx - tapGx).toFloat(), (it.gy - tapGy).toFloat()) <= 3f
+                                    }
+                                    if (nearPin != null) {
+                                        onRemoveMapPin(nearPin.id)
+                                    } else {
+                                        onAddMapPin(tapGx, tapGy, "Метка ($tapGx, $tapGy)")
+                                    }
+                                    pinMode = false
+                                }
+                            }
+                        }
                         .pointerInput(Unit) {
                             detectTransformGestures { _, pan, gestureZoom, _ ->
                                 zoom = (zoom * gestureZoom).coerceIn(0.45f, 4.5f)
@@ -153,9 +204,9 @@ fun InteractiveMapOverlay(
                             )
                         }
 
-                        // Draw structures, dungeons, chests, NPCs on top
+                        // Draw structures, dungeons, chests, NPCs, shrines, pins on top
                         for (t in state.mapSnapshotTiles) {
-                            if (t.kind == 0) continue
+                            if (t.kind == 0 || t.kind == 6) continue
                             val sx = cx + (t.gx - centerWorldX) * basePx
                             val sy = cy + (t.gy - centerWorldY) * basePx
                             when (t.kind) {
@@ -176,7 +227,23 @@ fun InteractiveMapOverlay(
                                     val r = maxOf(5.5f, basePx * 1.0f)
                                     drawCircle(Color(0xFF66D98A), r, Offset(sx, sy))
                                 }
+                                5 -> {
+                                    val r = maxOf(6f, basePx * 1.15f)
+                                    drawCircle(Color.Black.copy(alpha = 0.7f), r + 2.5f, Offset(sx, sy))
+                                    drawCircle(Color(t.colorArgb), r, Offset(sx, sy))
+                                    drawCircle(Color.White.copy(alpha = 0.8f), r * 0.45f, Offset(sx, sy))
+                                }
                             }
+                        }
+
+                        // User map pins
+                        state.mapPins.filter { it.isUnderground == state.isUnderground }.forEach { pin ->
+                            val sx = cx + (pin.gx - centerWorldX) * basePx
+                            val sy = cy + (pin.gy - centerWorldY) * basePx
+                            val r = 6.5.dp.toPx()
+                            drawCircle(Color(0xFF141820), r + 2f, Offset(sx, sy))
+                            drawCircle(Color(pin.colorArgb), r, Offset(sx, sy))
+                            drawCircle(Color.White, r + 1f, Offset(sx, sy), style = Stroke(width = 1.5.dp.toPx()))
                         }
 
                         // Remote multiplayer teammates
@@ -231,17 +298,61 @@ fun InteractiveMapOverlay(
                     }
                 }
 
-                // Clear Map Legend
-                Row(
+                // Active Pins List (tap to jump or remove)
+                val visiblePins = state.mapPins.filter { it.isUnderground == state.isUnderground }
+                if (visiblePins.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        visiblePins.forEach { pin ->
+                            Surface(
+                                onClick = {
+                                    panX = pin.gx - playerX
+                                    panY = pin.gy - playerY
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(pin.colorArgb))
+                                    )
+                                    Text(pin.titleRu, style = MaterialTheme.typography.labelSmall)
+                                    IconButton(
+                                        onClick = { onRemoveMapPin(pin.id) },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Удалить метку", modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Unified Map Legend matching minimap
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     MapLegendDot(Color.White, "Вы")
                     MapLegendDot(Color(0xFFB37FFF), "Подземелье")
+                    MapLegendDot(Color(0xFFA66BFF), "Место силы")
                     MapLegendDot(Color(0xFFFFD54F), "Сундук")
                     MapLegendDot(Color(0xFFE6A24C), "База")
                     MapLegendDot(Color(0xFF66D98A), "Торговец")
+                    MapLegendDot(Color(0xFFFFD54F), "Метка")
                 }
             }
         }
@@ -261,3 +372,4 @@ private fun MapLegendDot(color: Color, label: String) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+

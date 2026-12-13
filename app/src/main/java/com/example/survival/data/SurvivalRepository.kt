@@ -10,7 +10,9 @@ import com.example.survival.engine.PersistedDungeonSummary
 import com.example.survival.model.CreatureKind
 import com.example.survival.model.DungeonType
 import com.example.survival.model.EquipmentSlot
+import com.example.survival.model.EvolutionTreeCatalog
 import com.example.survival.model.InventorySlot
+import com.example.survival.model.MapPin
 import com.example.survival.model.PlacedStructure
 import com.example.survival.model.ResourceNode
 import com.example.survival.model.ResourceNodeType
@@ -60,7 +62,14 @@ data class SurvivalSaveData(
     val characterName: String = "Путник",
     val difficulty: WorldDifficulty = WorldDifficulty.NORMAL,
     val worldDrops: List<WorldDropItem> = emptyList(),
-    val chestInventories: Map<String, List<InventorySlot>> = emptyMap()
+    val chestInventories: Map<String, List<InventorySlot>> = emptyMap(),
+    val evolutionLevels: Map<String, Int> = emptyMap(),
+    val completedTrialShrines: Set<String> = emptySet(),
+    val weatherId: String = "CLEAR",
+    val weatherIntensity: Float = 0f,
+    val exploredSurfaceKeys: List<Long> = emptyList(),
+    val exploredUndergroundKeys: List<Long> = emptyList(),
+    val mapPins: List<MapPin> = emptyList()
 )
 
 data class SurvivalSlotSummary(
@@ -354,6 +363,33 @@ class SurvivalRepository(private val dao: SurvivalDao) {
         }
         root.put("chestInvs", chestInvObj)
 
+        val evoObj = JSONObject()
+        data.evolutionLevels.forEach { (k, v) -> if (v > 0) evoObj.put(k, v) }
+        root.put("evoLevels", evoObj)
+        root.put("trialShrines", JSONArray(data.completedTrialShrines.toList()))
+        root.put("weatherId", data.weatherId)
+        root.put("weatherInt", data.weatherIntensity.toDouble())
+
+        val expSfArr = JSONArray()
+        data.exploredSurfaceKeys.take(40_000).forEach { expSfArr.put(it) }
+        root.put("expSf", expSfArr)
+        val expUgArr = JSONArray()
+        data.exploredUndergroundKeys.take(25_000).forEach { expUgArr.put(it) }
+        root.put("expUg", expUgArr)
+
+        val pinsArr = JSONArray()
+        data.mapPins.forEach { p ->
+            pinsArr.put(JSONObject().apply {
+                put("id", p.id)
+                put("gx", p.gx)
+                put("gy", p.gy)
+                put("ug", p.isUnderground)
+                put("t", p.titleRu)
+                put("c", p.colorArgb)
+            })
+        }
+        root.put("mapPins", pinsArr)
+
         return root.toString()
     }
 
@@ -591,6 +627,65 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             }
         }
 
+        val evoMap = mutableMapOf<String, Int>()
+        val evoObj = root.optJSONObject("evoLevels")
+        if (evoObj != null) {
+            val keys = evoObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = evoObj.optInt(k, 0)
+                if (v > 0) evoMap[k] = v
+            }
+        } else if (skills.isNotEmpty()) {
+            // Migrate legacy skill levels seamlessly into tier-1/2 evolution nodes
+            skills.forEach { (legacyBranch, lvl) ->
+                val matchingEvo = com.example.survival.model.EvolutionBranch.entries.firstOrNull {
+                    it.legacySkillBranch == legacyBranch
+                }
+                if (matchingEvo != null && lvl > 0) {
+                    val nodes = EvolutionTreeCatalog.byBranch(matchingEvo)
+                    if (nodes.isNotEmpty()) {
+                        evoMap[nodes[0].id] = lvl.coerceAtMost(nodes[0].maxLevel)
+                    }
+                    if (lvl > 2 && nodes.size > 1) {
+                        evoMap[nodes[1].id] = (lvl - 2).coerceAtMost(nodes[1].maxLevel)
+                    }
+                }
+            }
+        }
+
+        val trialShrines = mutableSetOf<String>()
+        root.optJSONArray("trialShrines")?.let { arr ->
+            for (i in 0 until arr.length()) trialShrines.add(arr.getString(i))
+        }
+        val wId = root.optString("weatherId", "CLEAR").ifBlank { "CLEAR" }
+        val wInt = root.optDouble("weatherInt", 0.0).toFloat().coerceIn(0f, 1f)
+
+        val expSf = ArrayList<Long>()
+        root.optJSONArray("expSf")?.let { arr ->
+            for (i in 0 until arr.length()) expSf.add(arr.getLong(i))
+        }
+        val expUg = ArrayList<Long>()
+        root.optJSONArray("expUg")?.let { arr ->
+            for (i in 0 until arr.length()) expUg.add(arr.getLong(i))
+        }
+        val pins = ArrayList<MapPin>()
+        root.optJSONArray("mapPins")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                pins.add(
+                    MapPin(
+                        id = o.optString("id", "pin_$i"),
+                        gx = o.optInt("gx", 0),
+                        gy = o.optInt("gy", 0),
+                        isUnderground = o.optBoolean("ug", false),
+                        titleRu = o.optString("t", "Метка"),
+                        colorArgb = o.optInt("c", 0xFFFFD54F.toInt())
+                    )
+                )
+            }
+        }
+
         return SurvivalSaveData(
             seed = seed,
             segments = segs.ifEmpty { (0 until 14).map { GridPos(-it, 0) } },
@@ -626,7 +721,14 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             characterName = charName,
             difficulty = diff,
             worldDrops = worldDrops,
-            chestInventories = chestInvs
+            chestInventories = chestInvs,
+            evolutionLevels = evoMap,
+            completedTrialShrines = trialShrines,
+            weatherId = wId,
+            weatherIntensity = wInt,
+            exploredSurfaceKeys = expSf,
+            exploredUndergroundKeys = expUg,
+            mapPins = pins
         )
     }
 
