@@ -76,7 +76,8 @@ data class SurvivalSaveData(
     val exploredSurfaceKeys: List<Long> = emptyList(),
     val exploredUndergroundKeys: List<Long> = emptyList(),
     val mapPins: List<MapPin> = emptyList(),
-    val furnaces: List<FurnaceState> = emptyList()
+    val furnaces: List<FurnaceState> = emptyList(),
+    val worldGenVersion: Int = 2
 )
 
 data class SurvivalSlotSummary(
@@ -263,6 +264,7 @@ class SurvivalRepository(private val dao: SurvivalDao) {
         val root = JSONObject()
         // Header metadata fields first so substr(stateJson, 1, 512) captures them reliably
         root.put("seed", data.seed)
+        root.put("genVer", data.worldGenVersion)
         root.put("charName", data.characterName)
         root.put("mpName", data.mpName)
         root.put("diff", data.difficulty.id)
@@ -395,8 +397,8 @@ class SurvivalRepository(private val dao: SurvivalDao) {
         root.put("weatherId", data.weatherId)
         root.put("weatherInt", data.weatherIntensity.toDouble())
 
-        root.put("expSf64", encodeLongsCompact(data.exploredSurfaceKeys.take(40_000)))
-        root.put("expUg64", encodeLongsCompact(data.exploredUndergroundKeys.take(25_000)))
+        root.put("expSf64", encodeLongsCompact(data.exploredSurfaceKeys))
+        root.put("expUg64", encodeLongsCompact(data.exploredUndergroundKeys))
 
         val pinsArr = JSONArray()
         data.mapPins.forEach { p ->
@@ -457,6 +459,8 @@ class SurvivalRepository(private val dao: SurvivalDao) {
                 n.subtypeItem?.let { put("sub", it.id) }
                 put("reg", n.regrowthRemainingSec.toDouble())
                 put("loot", n.looted)
+                if (n.sizeTiles > 1) put("sz", n.sizeTiles)
+                if (n.isScorched) put("sc", true)
             })
         }
         return arr
@@ -465,6 +469,7 @@ class SurvivalRepository(private val dao: SurvivalDao) {
     internal fun decodeJson(raw: String): SurvivalSaveData {
         val root = JSONObject(raw)
         val seed = root.optLong("seed", 20261215L)
+        val worldGenVersion = root.optInt("genVer", 1)
         val dir = runCatching { Direction.valueOf(root.optString("dir", "RIGHT")) }.getOrDefault(Direction.RIGHT)
         val ang = root.optDouble("ang", 0.0).toFloat()
         val isUg = root.optBoolean("ug", false)
@@ -840,7 +845,8 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             exploredSurfaceKeys = expSf,
             exploredUndergroundKeys = expUg,
             mapPins = pins,
-            furnaces = furnaces
+            furnaces = furnaces,
+            worldGenVersion = worldGenVersion
         )
     }
 
@@ -878,7 +884,9 @@ class SurvivalRepository(private val dao: SurvivalDao) {
                     type = type,
                     subtypeItem = sub,
                     regrowthRemainingSec = o.optDouble("reg", 0.0).toFloat(),
-                    looted = o.optBoolean("loot", false)
+                    looted = o.optBoolean("loot", false),
+                    sizeTiles = o.optInt("sz", 1).coerceIn(1, 5),
+                    isScorched = o.optBoolean("sc", false)
                 )
             )
         }

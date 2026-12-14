@@ -81,14 +81,14 @@ object SurvivalLootTables {
                 BiomeType.FIRE_LANDS -> SurvivalItemType.ASH_WOOD to SurvivalItemType.FIRE_CRYSTAL
                 BiomeType.MUSHROOM_WASTES -> SurvivalItemType.MUSHROOM_WOOD to SurvivalItemType.GLOW_SPORE
                 BiomeType.CRYSTAL_CAVES -> SurvivalItemType.STONE to SurvivalItemType.CRYSTAL
-                BiomeType.DARK_WASTES -> SurvivalItemType.DARK_WOOD to SurvivalItemType.OBSIDIAN
+                BiomeType.DARK_WASTES -> SurvivalItemType.DARK_WOOD to SurvivalItemType.DARK_STONE
                 BiomeType.AUTUMN_FOREST -> SurvivalItemType.AUTUMN_WOOD to SurvivalItemType.CARROT
-                BiomeType.TOXIC_SWAMPS -> SurvivalItemType.SWAMP_WOOD to SurvivalItemType.GLOW_MUSHROOM
+                BiomeType.TOXIC_SWAMPS -> SurvivalItemType.SWAMP_WOOD to SurvivalItemType.SWAMP_FRUIT
                 BiomeType.LAVENDER_FIELDS -> SurvivalItemType.LAVENDER_WOOD to SurvivalItemType.FLOWER_DYE
                 BiomeType.CHERRY_BLOSSOM -> SurvivalItemType.SAKURA_WOOD to SurvivalItemType.FLOWER_DYE
                 BiomeType.CORAL_REEF -> SurvivalItemType.CORAL_WOOD to SurvivalItemType.ENERGY_SHARD
                 BiomeType.HONEY_HIVE -> SurvivalItemType.HONEY_WOOD to SurvivalItemType.HONEYCOMB
-                BiomeType.SKY_ISLANDS -> SurvivalItemType.MAGIC_WOOD to SurvivalItemType.SOLAR_CRYSTAL
+                BiomeType.SKY_ISLANDS -> SurvivalItemType.SKY_FRUIT to SurvivalItemType.SOLAR_CRYSTAL
             }
             addItem(regionalWood, 3 + rng.nextInt(5))
             addItem(regionalRare, 1 + rng.nextInt(3))

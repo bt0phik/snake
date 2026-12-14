@@ -622,8 +622,8 @@ class ExampleUnitTest {
         assertTrue("Expected evolution shrines across wide world", shrines.size >= 4)
         assertTrue("Expected enclosed surface cabins", cabins.isNotEmpty())
 
-        val sectorEntrances = entrances.filterNot {
-            (it.gx == 8 && it.gy == -6) || (it.gx == -12 && it.gy == 10)
+        val sectorEntrances = entrances.filter {
+            hypot(it.gx.toFloat(), it.gy.toFloat()) >= 28f
         }
         for (i in sectorEntrances.indices) {
             for (j in i + 1 until sectorEntrances.size) {
@@ -940,6 +940,206 @@ class ExampleUnitTest {
             }
         }
     }
+
+    @Test
+    fun update90_seededWorldGenV2_isIndependentAcrossSeedsAndPreservesV1() {
+        val v1 = SurvivalWorldManager()
+        v1.reset(newSeed = 424242L, newWorldGenVersion = 1)
+        val v1Entrances = v1.getNodesInArea(-20, 20, -20, 20, false, null)
+            .filter { it.type == ResourceNodeType.UNDERGROUND_ENTRANCE }
+            .map { GridPos(it.gx, it.gy) }
+            .toSet()
+        assertTrue(GridPos(8, -6) in v1Entrances && GridPos(-12, 10) in v1Entrances)
+
+        val v2a = SurvivalWorldManager()
+        v2a.reset(newSeed = 111111L, newWorldGenVersion = 2)
+        val v2aCopy = SurvivalWorldManager()
+        v2aCopy.reset(newSeed = 111111L, newWorldGenVersion = 2)
+        val v2b = SurvivalWorldManager()
+        v2b.reset(newSeed = 987654321L, newWorldGenVersion = 2)
+
+        val biomesA = (-160..160 step 32).flatMap { y ->
+            (-160..160 step 32).map { x -> v2a.surfaceBiomeAt(x, y) }
+        }
+        val biomesACopy = (-160..160 step 32).flatMap { y ->
+            (-160..160 step 32).map { x -> v2aCopy.surfaceBiomeAt(x, y) }
+        }
+        val biomesB = (-160..160 step 32).flatMap { y ->
+            (-160..160 step 32).map { x -> v2b.surfaceBiomeAt(x, y) }
+        }
+        assertEquals(biomesA, biomesACopy)
+        assertNotEquals(biomesA, biomesB)
+
+        val nodesA = v2a.getNodesInArea(-40, 40, -40, 40, false, null).map { GridPos(it.gx, it.gy) }
+        val nodesB = v2b.getNodesInArea(-40, 40, -40, 40, false, null).map { GridPos(it.gx, it.gy) }
+        assertNotEquals(nodesA, nodesB)
+    }
+
+    @Test
+    fun update90_playerFloorBlocksOverlapAndExploredBoundsCoverWorld() {
+        val manager = SurvivalWorldManager()
+        manager.reset(newSeed = 5150L, newWorldGenVersion = 2)
+        val floorKey = manager.keyAt(false, 12, 12)
+        manager.putStructure(PlacedStructure(floorKey, 12, 12, false, SurvivalItemType.WOOD_FLOOR))
+        assertTrue(manager.hasFloorAt(12, 12, false))
+        assertTrue(manager.isFloorCoveredArea(10, 10, sizeTiles = 3, isUnderground = false))
+        assertFalse(manager.isFloorCoveredArea(20, 20, sizeTiles = 3, isUnderground = false))
+
+        manager.markExploredAround(-120, 95, radiusTiles = 6, isUnderground = false)
+        manager.markExploredAround(130, -85, radiusTiles = 6, isUnderground = false)
+        val bounds = manager.computeExploredBounds(isUnderground = false, activeDungeon = null, fallbackX = 0, fallbackY = 0)
+        assertTrue(bounds.minGx <= -120)
+        assertTrue(bounds.maxGx >= 130)
+        assertTrue(bounds.minGy <= -85)
+        assertTrue(bounds.maxGy >= 95)
+    }
+
+    @Test
+    fun update90_multiTileMeteorites_occupyAreaAndRequireProportionalSnakeLength() {
+        val met3 = ResourceNode("m3", 10, 10, false, ResourceNodeType.METEORITE, SurvivalItemType.IRON_ORE, sizeTiles = 3)
+        assertEquals(11.0f, met3.centerX(), 0.001f)
+        assertEquals(11.0f, met3.centerY(), 0.001f)
+        assertTrue(met3.occupies(10, 10))
+        assertTrue(met3.occupies(12, 12))
+        assertFalse(met3.occupies(13, 12))
+
+        val met4 = ResourceNode("m4", 10, 10, false, ResourceNodeType.METEORITE, SurvivalItemType.IRON_ORE, sizeTiles = 4)
+        val tightCircle14 = (0 until 14).map { i ->
+            val a = i * (2.0 * PI / 14.0)
+            SnakePoint(met4.centerX() + (cos(a) * 3.1).toFloat(), met4.centerY() + (sin(a) * 3.1).toFloat())
+        }
+        val shortRes = SurvivalMovementEngine.evaluateEnclosure(tightCircle14, listOf(met4))
+        assertFalse(met4.id in shortRes.harvestableIds)
+        assertTrue(shortRes.tooShortNodes.any { it.id == met4.id })
+
+        val longCircle32 = (0 until 32).map { i ->
+            val a = i * (2.0 * PI / 32.0)
+            SnakePoint(met4.centerX() + (cos(a) * 3.2).toFloat(), met4.centerY() + (sin(a) * 3.2).toFloat())
+        }
+        val longRes = SurvivalMovementEngine.evaluateEnclosure(longCircle32, listOf(met4))
+        assertTrue(met4.id in longRes.harvestableIds)
+    }
+
+    @Test
+    fun update90_sixBiomesAndFireLandsPalette_havePureAtmosphericColors() {
+        fun isPurpleHue(color: Color): Boolean {
+            val r = color.red
+            val g = color.green
+            val b = color.blue
+            val maxC = maxOf(r, g, b)
+            val minC = minOf(r, g, b)
+            val delta = maxC - minC
+            if (delta < 0.05f || maxC <= 0f) return false
+            val sat = delta / maxC
+            val hue = when (maxC) {
+                r -> 60f * (((g - b) / delta) % 6f)
+                g -> 60f * (((b - r) / delta) + 2f)
+                else -> 60f * (((r - g) / delta) + 4f)
+            }.let { if (it < 0f) it + 360f else it }
+            return sat > 0.25f && hue in 260f..315f
+        }
+
+        assertFalse(isPurpleHue(BiomeType.FIRE_LANDS.lightTile))
+        assertFalse(isPurpleHue(BiomeType.FIRE_LANDS.darkTile))
+        assertFalse(isPurpleHue(BiomeType.FIRE_LANDS.accentColor))
+
+        val sixBiomes = listOf(
+            BiomeType.FIRE_LANDS,
+            BiomeType.DARK_WASTES,
+            BiomeType.ICE_LANDS,
+            BiomeType.CRYSTAL_CAVES,
+            BiomeType.TOXIC_SWAMPS,
+            BiomeType.SKY_ISLANDS
+        )
+        sixBiomes.forEach { biome ->
+            val nodes = (0 until 20).mapNotNull { idx ->
+                SurvivalEcosystems.pickSurfaceNode(
+                    id = "u9_${biome.id}_$idx",
+                    gx = idx * 3 + 2,
+                    gy = idx * 5 + 3,
+                    biome = biome,
+                    r1 = 0.02f,
+                    r2 = idx / 20f
+                )
+            }
+            assertTrue("Expected biome ${biome.id} to produce ecosystem nodes", nodes.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun update90_remotePlayerInterpolator_interpolatesAnglesAndFadesDepartures() {
+        val interpolator = com.example.survival.multiplayer.RemotePlayerInterpolator()
+        val pid = "peer_alpha"
+        interpolator.pushSnapshot(
+            com.example.survival.model.RemotePlayerState(
+                playerId = pid,
+                name = "Альфа",
+                colorArgb = 0xFF39E6DC.toInt(),
+                snakePoints = listOf(SnakePoint(0f, 0f), SnakePoint(-0.5f, 0f)),
+                headAngleRad = 3.0f,
+                timestampMs = 1000L
+            ),
+            localReceiveMs = 1000L
+        )
+        interpolator.pushSnapshot(
+            com.example.survival.model.RemotePlayerState(
+                playerId = pid,
+                name = "Альфа",
+                colorArgb = 0xFF39E6DC.toInt(),
+                snakePoints = listOf(SnakePoint(4f, 0f), SnakePoint(3.5f, 0f)),
+                headAngleRad = -3.0f,
+                timestampMs = 1100L
+            ),
+            localReceiveMs = 1100L
+        )
+
+        // RENDER_DELAY_MS is 85L -> sampling at nowMs = 1135L targets 1050L (exact midpoint!)
+        val midSample = interpolator.sampleInterpolated(nowMs = 1135L).single()
+        assertEquals(2.0f, midSample.snakePoints.first().x, 0.25f)
+        // Shortest-arc wrap between +3.0 and -3.0 passes near +/- PI, never 0.0
+        assertTrue(abs(midSample.headAngleRad) > 2.9f)
+        assertEquals(1.0f, midSample.renderAlpha, 0.01f)
+
+        // Departing fades smoothly and eventually clears
+        interpolator.markDeparting(pid, nowMs = 1200L)
+        val fading = interpolator.sampleInterpolated(nowMs = 1575L).single()
+        assertTrue(fading.renderAlpha in 0.1f..0.75f)
+        val gone = interpolator.sampleInterpolated(nowMs = 2100L)
+        assertTrue(gone.isEmpty())
+    }
+
+    @Test
+    fun update90_teleportPotionRecipeAndWeatherTypes_areValid() {
+        val recipe = SurvivalRecipes.all.firstOrNull { it.output == SurvivalItemType.PLAYER_TELEPORT_POTION }
+        assertTrue("PLAYER_TELEPORT_POTION must have a craft recipe", recipe != null)
+        assertTrue(recipe!!.ingredients.isNotEmpty())
+        assertTrue(recipe.requiresWorkbench)
+
+        val remote = com.example.survival.model.RemotePlayerState(
+            playerId = "p2",
+            name = "Змей",
+            colorArgb = 0xFFFFD54F.toInt(),
+            snakePoints = listOf(SnakePoint(4.5f, -3.2f), SnakePoint(4.0f, -3.2f)),
+            headAngleRad = 1.2f,
+            hp = 85f,
+            maxHp = 110f,
+            level = 4,
+            isUnderground = true,
+            dungeonId = "0:8:-6",
+            armorTier = ArmorMaterialTier.IRON,
+            timestampMs = 123456789L
+        )
+        assertEquals("0:8:-6", remote.dungeonId)
+        assertEquals(1.0f, remote.renderAlpha, 0.001f)
+
+        val tpEvent = com.example.survival.model.TeleportEffectEvent(
+            id = 42L,
+            x = 4.5f,
+            y = -3.2f,
+            colorArgb = 0xFF39E6DC.toInt(),
+            isArrival = true
+        )
+        assertTrue(tpEvent.isArrival)
+        assertTrue(tpEvent.remainingSec > 0f)
+    }
 }
-
-

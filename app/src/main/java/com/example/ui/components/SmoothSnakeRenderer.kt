@@ -294,6 +294,28 @@ fun DrawScope.drawSmoothPreviewSnake(
     }
 }
 
+private fun smoothSnakeColorAtFraction(
+    frac: Float,
+    totalLen: Float,
+    cell: Float,
+    skin: SnakeSkin,
+    rainbowActive: Boolean,
+    elapsedTime: Float
+): Color {
+    val f = frac.coerceIn(0f, 1f)
+    return when {
+        rainbowActive -> Color.hsv((elapsedTime * 140f + f * 320f) % 360f, 0.72f, 0.96f)
+        skin.bandColors.size >= 2 -> {
+            val bandStepCount = (totalLen / (cell * 0.90f)).coerceAtLeast(4f)
+            val pos = (f * bandStepCount).toInt()
+            skin.bandColors[pos % skin.bandColors.size]
+        }
+        skin.headColor == skin.bodyStartColor && skin.bodyStartColor == skin.bodyEndColor -> skin.headColor
+        f < 0.35f -> lerpColorSmooth(skin.headColor, skin.bodyStartColor, f / 0.35f)
+        else -> lerpColorSmooth(skin.bodyStartColor, skin.bodyEndColor, (f - 0.35f) / 0.65f)
+    }
+}
+
 private fun DrawScope.drawSmoothTubePath(
     path: Path,
     headScreen: Offset,
@@ -334,68 +356,61 @@ private fun DrawScope.drawSmoothTubePath(
         )
     }
 
-    // 3. Single uninterrupted continuous tube fill (ZERO circle-cap seams!)
-    val spanDist = hypot(tailScreen.x - headScreen.x, tailScreen.y - headScreen.y)
-    if (rainbowActive) {
-        val baseHue = (elapsedTime * 140f) % 360f
-        val rainbowStops = List(7) { i ->
-            Color.hsv((baseHue + i * 52f) % 360f, 0.72f, 0.96f)
-        }
-        val gradStart = headScreen
-        val gradEnd = if (spanDist > 12f) tailScreen else headScreen + Offset(cell * 4f, cell * 2f)
-        drawPath(
-            path = path,
-            brush = Brush.linearGradient(
-                colors = rainbowStops,
-                start = gradStart,
-                end = gradEnd
-            ),
-            style = bodyStroke
-        )
-    } else if (skin.bandColors.size >= 2 && spanDist > 8f) {
-        val bandStops = buildList {
-            repeat(6) { idx ->
-                add(skin.bandColors[idx % skin.bandColors.size])
-            }
+    // 3. Arc-length sampled continuous fill (keeps colors fixed to head->tail spine even in coils)
+    val isUniformSolid = !rainbowActive &&
+        skin.bandColors.size < 2 &&
+        skin.headColor == skin.bodyStartColor &&
+        skin.bodyStartColor == skin.bodyEndColor
+
+    val measure = PathMeasure()
+    measure.setPath(path, false)
+    val totalLen = measure.length
+
+    if (isUniformSolid || totalLen <= 4f) {
+        val solidColor = if (rainbowActive) {
+            Color.hsv((elapsedTime * 140f) % 360f, 0.72f, 0.96f)
+        } else {
+            skin.headColor
         }
         drawPath(
             path = path,
-            brush = Brush.linearGradient(
-                colors = bandStops,
-                start = headScreen,
-                end = tailScreen
-            ),
-            style = bodyStroke
-        )
-    } else if (skin.headColor == skin.bodyStartColor && skin.bodyStartColor == skin.bodyEndColor) {
-        drawPath(
-            path = path,
-            color = skin.headColor,
-            style = bodyStroke
-        )
-    } else if (spanDist > 10f) {
-        drawPath(
-            path = path,
-            brush = Brush.linearGradient(
-                colors = listOf(skin.headColor, skin.bodyStartColor, skin.bodyEndColor),
-                start = headScreen,
-                end = tailScreen
-            ),
+            color = solidColor,
             style = bodyStroke
         )
     } else {
-        drawPath(
-            path = path,
-            color = skin.bodyStartColor,
-            style = bodyStroke
-        )
+        val slices = (totalLen / (cell * 0.28f)).toInt().coerceIn(18, 96)
+        val overlap = (cell * 0.06f).coerceAtLeast(1.5f)
+        val slicePath = Path()
+        for (i in 0 until slices) {
+            val f0 = i.toFloat() / slices.toFloat()
+            val f1 = (i + 1).toFloat() / slices.toFloat()
+            val s0 = (f0 * totalLen - if (i > 0) overlap else 0f).coerceAtLeast(0f)
+            val s1 = (f1 * totalLen + if (i < slices - 1) overlap else 0f).coerceAtMost(totalLen)
+            if (s1 <= s0) continue
+            slicePath.reset()
+            measure.getSegment(s0, s1, slicePath, true)
+            val fMid = (f0 + f1) * 0.5f
+            val sliceColor = smoothSnakeColorAtFraction(
+                frac = fMid,
+                totalLen = totalLen,
+                cell = cell,
+                skin = skin,
+                rainbowActive = rainbowActive,
+                elapsedTime = elapsedTime
+            )
+            drawPath(
+                path = slicePath,
+                color = sliceColor,
+                style = bodyStroke
+            )
+        }
     }
 
     // Smooth pointed tail tip blend without abrupt blunt cut
-    val tipCol = when {
-        rainbowActive -> Color.hsv(((elapsedTime * 140f + 280f) % 360f), 0.72f, 0.96f)
-        skin.bandColors.isNotEmpty() -> skin.bandColors.last()
-        else -> skin.bodyEndColor
+    val tipCol = if (totalLen > 4f) {
+        smoothSnakeColorAtFraction(1f, totalLen, cell, skin, rainbowActive, elapsedTime)
+    } else {
+        skin.bodyEndColor
     }
     drawCircle(
         color = tipCol,
@@ -403,54 +418,47 @@ private fun DrawScope.drawSmoothTubePath(
         center = tailScreen
     )
 
-    // 4. Swallowed food bulges gliding smoothly from head to tail along path spine
-    if (swallowedPulses.isNotEmpty()) {
-        val measure = PathMeasure()
-        measure.setPath(path, false)
-        val totalLen = measure.length
-        if (totalLen > 4f) {
-            for (pulse in swallowedPulses) {
-                val rawT = (elapsedTime - pulse.eatenAtTime) / pulse.durationSec
-                if (rawT !in 0f..1f) continue
-                val progress = 0.05f + rawT * 0.90f
-                val dist = totalLen * progress
-                val pos = measure.getPosition(dist)
-                val tan = measure.getTangent(dist)
-                val cx = pos.x
-                val cy = pos.y
-                val angleDeg = atan2(tan.y, tan.x) * 180f / PI.toFloat()
-                val bell = sin(rawT * PI.toFloat()).coerceIn(0.35f, 1f)
+    // 4. Localized neck swallow bulge (0.02..0.22 arc fraction, smoothly fading without white flash)
+    if (swallowedPulses.isNotEmpty() && totalLen > 4f) {
+        for (pulse in swallowedPulses) {
+            val rawT = (elapsedTime - pulse.eatenAtTime) / pulse.durationSec
+            if (rawT !in 0f..1f) continue
+            val progress = 0.02f + rawT * 0.20f
+            val dist = totalLen * progress
+            val pos = measure.getPosition(dist)
+            val tan = measure.getTangent(dist)
+            val cx = pos.x
+            val cy = pos.y
+            val angleDeg = atan2(tan.y, tan.x) * 180f / PI.toFloat()
+            val decay = (1f - rawT).coerceIn(0f, 1f)
+            val bell = sin(rawT * PI.toFloat()).coerceIn(0f, 1f) * (0.45f + 0.55f * decay)
+            if (bell <= 0.03f) continue
 
-                val bulgeColor = if (rainbowActive) {
-                    Color.hsv((elapsedTime * 140f + progress * 300f) % 360f, 0.72f, 0.96f)
-                } else {
-                    lerpColorSmooth(skin.headColor, skin.bodyEndColor, progress)
-                }
+            val bulgeColor = smoothSnakeColorAtFraction(
+                frac = progress,
+                totalLen = totalLen,
+                cell = cell,
+                skin = skin,
+                rainbowActive = rainbowActive,
+                elapsedTime = elapsedTime
+            )
 
-                val bulgeW = tubeWidth * (1.28f + 0.14f * bell)
-                val bulgeH = tubeWidth * (1.20f + 0.22f * bell)
+            val bulgeW = tubeWidth * (1.14f + 0.14f * bell)
+            val bulgeH = tubeWidth * (1.12f + 0.24f * bell)
 
-                rotate(degrees = angleDeg, pivot = Offset(cx, cy)) {
-                    if (armorTrimColor != null) {
-                        drawOval(
-                            color = armorTrimColor,
-                            topLeft = Offset(cx - bulgeW * 0.54f, cy - bulgeH * 0.54f),
-                            size = Size(bulgeW * 1.08f, bulgeH * 1.08f)
-                        )
-                    }
-                    // Smooth body-colored bulge swelling seamlessly along the snake
+            rotate(degrees = angleDeg, pivot = Offset(cx, cy)) {
+                if (armorTrimColor != null) {
                     drawOval(
-                        color = bulgeColor,
-                        topLeft = Offset(cx - bulgeW * 0.5f, cy - bulgeH * 0.5f),
-                        size = Size(bulgeW, bulgeH)
-                    )
-                    // Subtle soft tint / sheen of the digested meal inside
-                    drawOval(
-                        color = lerpColorSmooth(bulgeColor, Color.White, 0.18f).copy(alpha = 0.35f * bell),
-                        topLeft = Offset(cx - bulgeW * 0.28f, cy - bulgeH * 0.30f),
-                        size = Size(bulgeW * 0.56f, bulgeH * 0.44f)
+                        color = armorTrimColor,
+                        topLeft = Offset(cx - bulgeW * 0.54f, cy - bulgeH * 0.54f),
+                        size = Size(bulgeW * 1.08f, bulgeH * 1.08f)
                     )
                 }
+                drawOval(
+                    color = bulgeColor,
+                    topLeft = Offset(cx - bulgeW * 0.5f, cy - bulgeH * 0.5f),
+                    size = Size(bulgeW, bulgeH)
+                )
             }
         }
     }

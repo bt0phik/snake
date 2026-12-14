@@ -386,8 +386,11 @@ private fun DrawScope.drawDecor(
             drawCircle(Color(0xFFFFBC66).copy(alpha = 0.72f), cell * 0.10f, Offset(cx, cy))
         }
         DecorType.CLOUD_PATCH -> {
-            drawCircle(Color.White.copy(alpha = 0.72f), cell * 0.22f, Offset(cx - cell * 0.12f, cy))
-            drawCircle(Color.White.copy(alpha = 0.72f), cell * 0.25f, Offset(cx + cell * 0.10f, cy - cell * 0.04f))
+            val bob = sin(time * 1.4f + v * 6f) * cell * 0.03f
+            val puffScale = 0.85f + v * 0.3f
+            drawCircle(Color(0xFFD6EEF8).copy(alpha = 0.72f), cell * 0.21f * puffScale, Offset(cx - cell * 0.14f, cy + cell * 0.03f + bob))
+            drawCircle(Color(0xFFD6EEF8).copy(alpha = 0.70f), cell * 0.19f * puffScale, Offset(cx + cell * 0.15f, cy + cell * 0.02f + bob))
+            drawCircle(Color.White.copy(alpha = 0.84f), cell * 0.25f * puffScale, Offset(cx, cy - cell * 0.05f + bob))
         }
         DecorType.GLOW_MUSHROOM -> {
             val pulse = 0.7f + 0.3f * sin(time * 2.4f + v * 6.5f)
@@ -793,19 +796,19 @@ private fun DrawScope.drawObstacle(
             )
         }
         ObstacleType.SKY_PILLAR -> {
-            val bob = sin(time * 2.0f + variant * 5f) * cell * 0.04f
-            drawRoundRect(
-                color = Color(0xFF66CCC6),
-                topLeft = Offset(cx - cell * 0.28f, cy - cell * 0.30f + bob),
-                size = Size(cell * 0.56f, cell * 0.56f),
-                cornerRadius = CornerRadius(cell * 0.16f)
-            )
-            drawRoundRect(
-                color = Color(0xFFEFFFFE),
-                topLeft = Offset(cx - cell * 0.20f, cy - cell * 0.22f + bob),
-                size = Size(cell * 0.40f, cell * 0.26f),
-                cornerRadius = CornerRadius(cell * 0.10f)
-            )
+            val bob = sin(time * 2.0f + variant * 5f) * cell * 0.045f
+            drawCircle(Color(0xFFE0F7FA).copy(alpha = 0.80f), cell * 0.22f, Offset(cx - cell * 0.14f, cy + cell * 0.14f))
+            drawCircle(Color(0xFFE0F7FA).copy(alpha = 0.76f), cell * 0.20f, Offset(cx + cell * 0.14f, cy + cell * 0.14f))
+            val monolith = Path().apply {
+                moveTo(cx, cy - cell * 0.42f + bob)
+                lineTo(cx + cell * 0.26f, cy - cell * 0.08f + bob)
+                lineTo(cx + cell * 0.18f, cy + cell * 0.24f + bob)
+                lineTo(cx - cell * 0.18f, cy + cell * 0.24f + bob)
+                lineTo(cx - cell * 0.26f, cy - cell * 0.08f + bob)
+                close()
+            }
+            drawPath(monolith, Color(0xFF5DC7C2))
+            drawCircle(Color(0xFFEFFFFE), cell * 0.11f, Offset(cx - cell * 0.05f, cy - cell * 0.14f + bob))
         }
         ObstacleType.GIANT_MUSHROOM -> {
             val scale = 0.88f + variant * 0.22f
@@ -1144,7 +1147,15 @@ private fun DrawScope.drawApple(
     cell: Float,
     time: Float
 ) {
-    val bob = sin(time * 3.4f + apple.phaseOffset) * cell * 0.06f
+    val ageSec = (time - apple.spawnTimeSec).coerceAtLeast(0f)
+    val popScale = when {
+        apple.spawnTimeSec <= 0f -> 1f
+        ageSec < 0.16f -> (ageSec / 0.16f) * 1.18f
+        ageSec < 0.30f -> 1.18f - ((ageSec - 0.16f) / 0.14f) * 0.18f
+        else -> 1f
+    }.coerceIn(0.05f, 1.25f)
+
+    val bob = sin(time * 3.4f + apple.phaseOffset) * cell * 0.06f * popScale
     val y = cy + bob
 
     val mainColor = if (apple.type == AppleType.RAINBOW) {
@@ -1154,26 +1165,36 @@ private fun DrawScope.drawApple(
         apple.type.primaryColor
     }
 
+    if (apple.spawnTimeSec > 0f && ageSec in 0f..0.34f) {
+        val ringT = (ageSec / 0.34f).coerceIn(0f, 1f)
+        drawCircle(
+            color = mainColor.copy(alpha = 0.70f * (1f - ringT)),
+            radius = cell * (0.20f + ringT * 0.56f),
+            center = Offset(cx, cy),
+            style = Stroke(width = cell * 0.055f * (1f - ringT * 0.5f))
+        )
+    }
+
     // Soft glow
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(mainColor.copy(alpha = if (apple.type.isRare) 0.48f else 0.26f), Color.Transparent),
             center = Offset(cx, y),
-            radius = cell * 0.65f
+            radius = cell * 0.65f * popScale
         ),
-        radius = cell * 0.65f,
+        radius = cell * 0.65f * popScale,
         center = Offset(cx, y)
     )
 
     // Soft contact oval below apple
     drawOval(
         color = Color.Black.copy(alpha = 0.13f),
-        topLeft = Offset(cx - cell * 0.22f, cy + cell * 0.19f),
-        size = Size(cell * 0.44f, cell * 0.15f)
+        topLeft = Offset(cx - cell * 0.22f * popScale, cy + cell * 0.19f),
+        size = Size(cell * 0.44f * popScale, cell * 0.15f * popScale)
     )
 
     // Apple body with subtle shading rim
-    val bodySize = cell * 0.56f
+    val bodySize = cell * 0.56f * popScale
     drawRoundRect(
         color = mainColor.copy(
             red = (mainColor.red * 0.72f).coerceIn(0f, 1f),
@@ -1194,32 +1215,32 @@ private fun DrawScope.drawApple(
     // Dual crisp specular highlights
     drawCircle(
         color = apple.type.highlightColor.copy(alpha = 0.88f),
-        radius = cell * 0.082f,
-        center = Offset(cx - cell * 0.10f, y - cell * 0.11f)
+        radius = cell * 0.082f * popScale,
+        center = Offset(cx - cell * 0.10f * popScale, y - cell * 0.11f * popScale)
     )
     drawCircle(
         color = Color.White.copy(alpha = 0.70f),
-        radius = cell * 0.036f,
-        center = Offset(cx - cell * 0.03f, y - cell * 0.19f)
+        radius = cell * 0.036f * popScale,
+        center = Offset(cx - cell * 0.03f * popScale, y - cell * 0.19f * popScale)
     )
 
     // Biome-exclusive subtle apple accents
     when (apple.type) {
         AppleType.MUSHROOM -> {
-            drawCircle(Color.White.copy(alpha = 0.85f), cell * 0.045f, Offset(cx + cell * 0.10f, y - cell * 0.08f))
-            drawCircle(Color.White.copy(alpha = 0.80f), cell * 0.035f, Offset(cx + cell * 0.04f, y + cell * 0.09f))
+            drawCircle(Color.White.copy(alpha = 0.85f), cell * 0.045f * popScale, Offset(cx + cell * 0.10f * popScale, y - cell * 0.08f * popScale))
+            drawCircle(Color.White.copy(alpha = 0.80f), cell * 0.035f * popScale, Offset(cx + cell * 0.04f * popScale, y + cell * 0.09f * popScale))
         }
         AppleType.CRYSTAL, AppleType.PEARL -> {
-            drawCircle(Color.White.copy(alpha = 0.92f), cell * 0.045f, Offset(cx + cell * 0.11f, y + cell * 0.08f))
+            drawCircle(Color.White.copy(alpha = 0.92f), cell * 0.045f * popScale, Offset(cx + cell * 0.11f * popScale, y + cell * 0.08f * popScale))
         }
         AppleType.SAKURA -> {
-            drawCircle(Color(0xFFFFF0F6), cell * 0.05f, Offset(cx + cell * 0.10f, y - cell * 0.06f))
+            drawCircle(Color(0xFFFFF0F6), cell * 0.05f * popScale, Offset(cx + cell * 0.10f * popScale, y - cell * 0.06f * popScale))
         }
         AppleType.HONEY -> {
-            drawCircle(Color(0xFFFFF3B8), cell * 0.055f, Offset(cx + cell * 0.09f, y + cell * 0.07f))
+            drawCircle(Color(0xFFFFF3B8), cell * 0.055f * popScale, Offset(cx + cell * 0.09f * popScale, y + cell * 0.07f * popScale))
         }
         AppleType.VOID -> {
-            drawCircle(Color(0xFFC7DCFF).copy(alpha = 0.72f), cell * 0.06f, Offset(cx, y))
+            drawCircle(Color(0xFFC7DCFF).copy(alpha = 0.72f), cell * 0.06f * popScale, Offset(cx, y))
         }
         else -> Unit
     }
@@ -1228,8 +1249,8 @@ private fun DrawScope.drawApple(
     drawLine(
         color = Color(0xFF6B4B32),
         start = Offset(cx, y - bodySize * 0.42f),
-        end = Offset(cx + cell * 0.03f, y - cell * 0.37f),
-        strokeWidth = cell * 0.045f,
+        end = Offset(cx + cell * 0.03f * popScale, y - cell * 0.37f * popScale),
+        strokeWidth = cell * 0.045f * popScale,
         cap = StrokeCap.Round
     )
     val leafColor = when (apple.type) {
@@ -1241,9 +1262,9 @@ private fun DrawScope.drawApple(
     }
     drawRoundRect(
         color = leafColor,
-        topLeft = Offset(cx + cell * 0.02f, y - cell * 0.38f),
-        size = Size(cell * 0.16f, cell * 0.10f),
-        cornerRadius = CornerRadius(cell * 0.05f)
+        topLeft = Offset(cx + cell * 0.02f * popScale, y - cell * 0.38f * popScale),
+        size = Size(cell * 0.16f * popScale, cell * 0.10f * popScale),
+        cornerRadius = CornerRadius(cell * 0.05f * popScale)
     )
 }
 
@@ -1287,16 +1308,18 @@ private fun DrawScope.drawSnake(
         val ratio = if (n <= 1) 0f else i.toFloat() / (n - 1).toFloat()
         val wave = sin(state.elapsedTime * 5f - i * 0.65f) * 0.02f
 
-        // Food bulge passing smoothly down the blocks
+        // Localized neck gulp bulge (first few segments near throat only)
         var bulgeBoost = 0f
+        val neckMaxIdx = minOf(3.2f, (n - 1).coerceAtLeast(1).toFloat() * 0.35f)
         for (pulse in state.swallowedPulses) {
             val rawT = (state.elapsedTime - pulse.eatenAtTime) / pulse.durationSec
             if (rawT in 0f..1f) {
-                val pulseIndex = rawT * (n - 1).coerceAtLeast(1)
+                val pulseIndex = 0.3f + rawT * neckMaxIdx
                 val dist = abs(i - pulseIndex)
                 if (dist < 1.35f) {
                     val f = 1f - (dist / 1.35f)
-                    bulgeBoost = maxOf(bulgeBoost, 0.24f * f * f)
+                    val decay = sin(rawT * PI.toFloat()).coerceIn(0f, 1f) * (1f - rawT * 0.5f)
+                    bulgeBoost = maxOf(bulgeBoost, 0.24f * f * f * decay)
                 }
             }
         }

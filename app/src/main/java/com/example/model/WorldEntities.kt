@@ -211,7 +211,8 @@ enum class SecretType(
 data class AppleItem(
     val pos: GridPos,
     val type: AppleType,
-    val phaseOffset: Float
+    val phaseOffset: Float,
+    val spawnTimeSec: Float = -10f
 )
 
 data class SecretItem(

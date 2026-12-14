@@ -10,8 +10,31 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Forest
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,15 +42,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -184,6 +214,7 @@ fun SnakeWorldApp(
     ) { screen ->
         when (screen) {
             ScreenRoute.MAIN_MENU -> {
+                var showSurvivalChooserDialog by remember { mutableStateOf(false) }
                 var showSaveSlotsDialog by remember { mutableStateOf(false) }
 
                 MainMenuScreen(
@@ -197,15 +228,113 @@ fun SnakeWorldApp(
                         viewModel.resumeGame()
                     },
                     onSurvivalClick = {
-                        showSaveSlotsDialog = true
-                    },
-                    onMultiplayerClick = {
-                        viewModel.navigateTo(ScreenRoute.MULTIPLAYER)
+                        showSurvivalChooserDialog = true
                     },
                     onSkinsClick = { viewModel.navigateTo(ScreenRoute.SKINS) },
                     onCodexClick = { viewModel.navigateTo(ScreenRoute.CODEX) },
                     onSettingsClick = { viewModel.navigateTo(ScreenRoute.SETTINGS) }
                 )
+
+                if (showSurvivalChooserDialog) {
+                    Dialog(
+                        onDismissRequest = { showSurvivalChooserDialog = false },
+                        properties = DialogProperties(usePlatformDefaultWidth = false)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(26.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 8.dp,
+                            modifier = Modifier
+                                .fillMaxWidth(0.90f)
+                                .widthIn(max = 460.dp)
+                                .testTag("survival_mode_chooser_dialog")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Режим Выживания",
+                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                        Text(
+                                            text = "Выберите формат игры",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { showSurvivalChooserDialog = false },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
+                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        showSurvivalChooserDialog = false
+                                        showSaveSlotsDialog = true
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    shape = RoundedCornerShape(18.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(64.dp)
+                                        .testTag("survival_solo_choice_button")
+                                ) {
+                                    Icon(Icons.Rounded.Forest, contentDescription = null, modifier = Modifier.size(22.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Одиночная игра", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                                        Text(
+                                            "Миры, сиды, базы и подземелья",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                        )
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        showSurvivalChooserDialog = false
+                                        viewModel.navigateTo(ScreenRoute.MULTIPLAYER)
+                                    },
+                                    shape = RoundedCornerShape(18.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(64.dp)
+                                        .testTag("survival_multiplayer_choice_button")
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Wifi,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Сетевая игра", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                                        Text(
+                                            "Локальная сеть (Wi-Fi) и онлайн-комнаты",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 if (showSaveSlotsDialog) {
                     SurvivalSaveSlotsDialog(
@@ -462,6 +591,7 @@ fun SnakeWorldApp(
                         onRefreshMap = survivalViewModel::refreshInteractiveMapSnapshotNow,
                         onAddMapPin = survivalViewModel::addMapPin,
                         onRemoveMapPin = survivalViewModel::removeMapPin,
+                        onTeleportToPlayer = survivalViewModel::teleportToPlayer,
                         onDismissChestReveal = survivalViewModel::dismissChestReveal,
                         onClosePanel = { survivalViewModel.openPanel(SurvivalPanel.NONE) },
                         onResumeFromPause = { survivalViewModel.setPaused(false) },

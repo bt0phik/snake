@@ -17,6 +17,7 @@ import com.example.survival.data.SurvivalSlotSummary
 import com.example.survival.engine.DungeonPuzzles
 import com.example.survival.engine.PersistedDungeonSummary
 import com.example.survival.engine.SurvivalCombatHelper
+import com.example.survival.engine.SurvivalEcosystems
 import com.example.survival.engine.SurvivalInventoryHelper
 import com.example.survival.engine.SurvivalLootTables
 import com.example.survival.engine.SurvivalMovementEngine
@@ -36,6 +37,7 @@ import com.example.survival.model.EquipmentSlot
 import com.example.survival.model.EvolutionBranch
 import com.example.survival.model.EvolutionTreeCatalog
 import com.example.survival.model.EvolutionTrialPrompt
+import com.example.survival.model.FallingMeteoriteEvent
 import com.example.survival.model.FoodEffectType
 import com.example.survival.model.FurnaceSmeltCatalog
 import com.example.survival.model.FurnaceState
@@ -47,6 +49,7 @@ import com.example.survival.model.MapPin
 import com.example.survival.model.MapSnapshotTile
 import com.example.survival.model.MerchantNpc
 import com.example.survival.model.MerchantOffer
+import com.example.survival.model.MeteorImpactEffect
 import com.example.survival.model.MultiplayerRole
 import com.example.survival.model.PlacedStructure
 import com.example.survival.model.RemotePlayerState
@@ -62,11 +65,13 @@ import com.example.survival.model.SurvivalPanel
 import com.example.survival.model.SurvivalQuest
 import com.example.survival.model.SurvivalRecipes
 import com.example.survival.model.SurvivalRenderState
+import com.example.survival.model.TeleportEffectEvent
 import com.example.survival.model.TradeOfferEntry
 import com.example.survival.model.TradeSessionState
 import com.example.survival.model.WeatherType
 import com.example.survival.model.WorldDifficulty
 import com.example.survival.model.WorldDropItem
+import com.example.survival.model.WorldLightningBolt
 import com.example.survival.multiplayer.DiscoveredLanRoom
 import com.example.survival.multiplayer.FirestoreMultiplayerTransport
 import com.example.survival.multiplayer.LanMultiplayerTransport
@@ -212,6 +217,12 @@ class SurvivalViewModel(
     private var lightningFlashAlpha = 0f
     private var lightningCooldownSec = 5f
     private var lightningSeed = 0
+    private val fallingMeteorites = ArrayList<FallingMeteoriteEvent>(4)
+    private val meteorImpacts = ArrayList<MeteorImpactEffect>(4)
+    private val worldLightningBolts = ArrayList<WorldLightningBolt>(6)
+    private val teleportEffects = ArrayList<TeleportEffectEvent>(4)
+    private val lightningTileCooldowns = HashMap<Long, Float>(32)
+    private var screenShakeMagnitude = 0f
     private var weatherTimer = 42f
     private var eventTimer = 42f
     private var trapTimer = 0f
@@ -256,6 +267,7 @@ class SurvivalViewModel(
     private val playerIdToUid = ConcurrentHashMap<String, String>()
     private val uidToPlayerId = ConcurrentHashMap<String, String>()
     private val remotePlayersMap = ConcurrentHashMap<String, RemotePlayerState>()
+    private val remoteInterpolator = com.example.survival.multiplayer.RemotePlayerInterpolator()
     private var incomingTrade: IncomingTradeInvite? = null
     private var activeTrade: TradeSessionState? = null
     private var lastTouchWorldPoint: SnakePoint? = null
@@ -546,12 +558,18 @@ class SurvivalViewModel(
     ) {
         val newSeed = customSeed?.takeIf { it != 0L } ?: SurvivalSeedHelper.generateRandomSeed()
         activeSlotName = slotName.trim().take(24).ifEmpty { "Мой мир" }
-        world.reset(newSeed)
+        world.reset(newSeed, newWorldGenVersion = 2)
         defeatedEnemiesByDungeon.clear()
         openedDungeonSecrets.clear()
         worldDrops.clear()
         loopEffects.clear()
         bossTelegraphs.clear()
+        fallingMeteorites.clear()
+        meteorImpacts.clear()
+        worldLightningBolts.clear()
+        teleportEffects.clear()
+        lightningTileCooldowns.clear()
+        screenShakeMagnitude = 0f
         activeClueNote = null
         activeChestNodeId = null
         furnaceStates.clear()
@@ -618,11 +636,17 @@ class SurvivalViewModel(
     }
 
     private fun applySaveData(save: SurvivalSaveData) {
-        world.reset(save.seed)
+        world.reset(save.seed, save.worldGenVersion)
         defeatedEnemiesByDungeon.clear()
         worldDrops.clear()
         loopEffects.clear()
         bossTelegraphs.clear()
+        fallingMeteorites.clear()
+        meteorImpacts.clear()
+        worldLightningBolts.clear()
+        teleportEffects.clear()
+        lightningTileCooldowns.clear()
+        screenShakeMagnitude = 0f
         activeClueNote = null
         activeChestNodeId = null
         furnaceStates.clear()
@@ -839,13 +863,15 @@ class SurvivalViewModel(
         if (lightningFlashAlpha > 0f) {
             lightningFlashAlpha = (lightningFlashAlpha - dt * 2.5f).coerceAtLeast(0f)
         }
-        if (!isUnderground && weather.hasLightning()) {
+        if (screenShakeMagnitude > 0f) {
+            screenShakeMagnitude = (screenShakeMagnitude - dt * 1.45f).coerceAtLeast(0f)
+        }
+        tickWorldVisualEvents(dt)
+        if (!isUnderground && weather.hasLightning() && multiplayerRole != MultiplayerRole.CLIENT) {
             lightningCooldownSec -= dt
             if (lightningCooldownSec <= 0f) {
-                lightningFlashAlpha = 0.82f
-                lightningSeed = random.nextInt()
-                lightningCooldownSec = 3.6f + random.nextFloat() * 5.8f
-                soundEngine.playBossAttack()
+                triggerSafeNaturalLightningStrike()
+                lightningCooldownSec = 3.8f + random.nextFloat() * 5.8f
             }
         }
 
@@ -993,6 +1019,11 @@ class SurvivalViewModel(
                     } else {
                         worldDrops[i] = dr.copy(count = dr.count - added)
                     }
+                    if (multiplayerRole == MultiplayerRole.HOST) {
+                        broadcastDropsSync()
+                    } else if (multiplayerRole == MultiplayerRole.CLIENT) {
+                        sendClientDropPickup(dr.id, added)
+                    }
                 }
             }
         }
@@ -1000,8 +1031,8 @@ class SurvivalViewModel(
 
     private fun onHeadMoved(head: SnakePoint, gridHead: GridPos) {
         world.markExploredAround(gridHead.x, gridHead.y, discoveryRadius(), isUnderground)
-        world.ensureCreaturesAround(gridHead, isUnderground, random)
         if (multiplayerRole != MultiplayerRole.CLIENT) {
+            world.ensureCreaturesAround(gridHead, isUnderground, random)
             world.ensureMerchantNearby(gridHead, isUnderground, random)
         }
 
@@ -1476,13 +1507,21 @@ class SurvivalViewModel(
                         }
                     }
                 }
-                for (dropId in loopEval.enclosedDropIds) {
-                    val idx = worldDrops.indexOfFirst { it.id == dropId }
-                    if (idx >= 0) {
-                        val dr = worldDrops[idx]
-                        val added = SurvivalInventoryHelper.addItem(inventory, currentInventoryCapacity(), dr.item, dr.count)
-                        if (added >= dr.count) worldDrops.removeAt(idx) else if (added > 0) worldDrops[idx] = dr.copy(count = dr.count - added)
+                if (loopEval.enclosedDropIds.isNotEmpty()) {
+                    var changedDrops = false
+                    for (dropId in loopEval.enclosedDropIds) {
+                        val idx = worldDrops.indexOfFirst { it.id == dropId }
+                        if (idx >= 0) {
+                            val dr = worldDrops[idx]
+                            val added = SurvivalInventoryHelper.addItem(inventory, currentInventoryCapacity(), dr.item, dr.count)
+                            if (added > 0) {
+                                changedDrops = true
+                                if (added >= dr.count) worldDrops.removeAt(idx) else worldDrops[idx] = dr.copy(count = dr.count - added)
+                                if (multiplayerRole == MultiplayerRole.CLIENT) sendClientDropPickup(dr.id, added)
+                            }
+                        }
                     }
+                    if (changedDrops && multiplayerRole == MultiplayerRole.HOST) broadcastDropsSync()
                 }
                 val dun = activeDungeon
                 if (isUnderground && dun != null && loopEval.enclosedEnemyIds.isNotEmpty()) {
@@ -1566,14 +1605,17 @@ class SurvivalViewModel(
         val bonuses = currentEquipBonuses()
         val gatherer = skillLevels[SkillBranch.GATHERER] ?: 0
         val bonus = if (gatherer > 0 && random.nextFloat() < gatherer * 0.25f) 1 else 0
+        val sz = node.sizeTiles.coerceAtLeast(1)
         val baseCount = when {
+            node.type.isTree && node.isScorched -> 3 + bonus + if (node.type == ResourceNodeType.LARGE_TREE) 2 else 0
             node.type == ResourceNodeType.YOUNG_TREE -> 3
             node.type == ResourceNodeType.LARGE_TREE -> 8
             node.type == ResourceNodeType.MAGIC_TREE -> 5
             node.type == ResourceNodeType.HONEY_TREE || node.type == ResourceNodeType.DARK_TREE || node.type == ResourceNodeType.SAKURA_TREE -> 4
             node.type.isTree -> 4
-            node.type == ResourceNodeType.METEORITE -> 4
-            node.type == ResourceNodeType.IRON_VEIN || node.type == ResourceNodeType.CRYSTAL_CLUSTER || node.type == ResourceNodeType.OBSIDIAN_NODE || node.type == ResourceNodeType.CORAL_CLUSTER -> 3
+            node.type == ResourceNodeType.METEORITE -> 3 + sz * 2
+            node.type == ResourceNodeType.CRYSTAL_CLUSTER -> 2 + sz
+            node.type == ResourceNodeType.IRON_VEIN || node.type == ResourceNodeType.OBSIDIAN_NODE || node.type == ResourceNodeType.BASALT_VEIN || node.type == ResourceNodeType.CORAL_CLUSTER -> 3
             else -> 2
         } + bonus
 
@@ -1592,18 +1634,30 @@ class SurvivalViewModel(
             ResourceNodeType.IRON_VEIN -> SurvivalItemType.IRON_ORE
             ResourceNodeType.COAL_VEIN -> SurvivalItemType.COAL
             ResourceNodeType.CRYSTAL_CLUSTER -> SurvivalItemType.CRYSTAL
-            ResourceNodeType.OBSIDIAN_NODE -> SurvivalItemType.OBSIDIAN
+            ResourceNodeType.OBSIDIAN_NODE, ResourceNodeType.BASALT_VEIN -> SurvivalItemType.OBSIDIAN
+            ResourceNodeType.ICE_SPIRE -> SurvivalItemType.ICE
+            ResourceNodeType.SKY_BOULDER -> SurvivalItemType.SOLAR_CRYSTAL
+            ResourceNodeType.METEORITE -> SurvivalItemType.IRON_ORE
             else -> SurvivalItemType.WOOD
         }
-        val rewardItem = node.subtypeItem ?: fallbackItem
+        val rewardItem = if (node.type.isTree && node.isScorched) {
+            SurvivalItemType.COAL
+        } else {
+            node.subtypeItem ?: fallbackItem
+        }
         giveItemWithFeedback(rewardItem, baseCount)
 
-        if (node.type == ResourceNodeType.LARGE_TREE) {
-            giveItemWithFeedback(SurvivalItemType.RED_APPLE, 1)
+        val tileBiome = if (isUnderground) BiomeType.DARK_WASTES else world.surfaceBiomeAt(node.gx, node.gy)
+        if (node.type.isTree && node.isScorched) {
+            if (random.nextFloat() < 0.35f + bonuses.rareDropBonus) {
+                giveItemWithFeedback(SurvivalItemType.HEAT_MATERIAL, 1)
+            }
+        } else if (node.type == ResourceNodeType.LARGE_TREE) {
+            giveItemWithFeedback(SurvivalEcosystems.pickBiomeAppleItem(tileBiome, random.nextFloat()), 1)
             giveItemWithFeedback(SurvivalItemType.BERRY_SEEDS, 1)
         } else if (node.type.isTree) {
             val chance = 0.35f + bonuses.rareDropBonus
-            if (random.nextFloat() < chance) {
+            if (tileBiome != BiomeType.DARK_WASTES && random.nextFloat() < chance) {
                 giveItemWithFeedback(SurvivalItemType.BERRY_SEEDS, 1)
             }
             if (node.type == ResourceNodeType.MUSHROOM_TREE) {
@@ -1613,13 +1667,13 @@ class SurvivalViewModel(
             } else if (node.type == ResourceNodeType.SAKURA_TREE && random.nextFloat() < 0.40f + bonuses.rareDropBonus) {
                 giveItemWithFeedback(SurvivalItemType.FLOWER_DYE, 1)
             } else if (node.type == ResourceNodeType.AUTUMN_TREE && random.nextFloat() < 0.35f + bonuses.rareDropBonus) {
-                giveItemWithFeedback(SurvivalItemType.RED_APPLE, 1)
+                giveItemWithFeedback(SurvivalEcosystems.pickBiomeAppleItem(tileBiome, random.nextFloat()), 1)
             }
         } else if (node.type == ResourceNodeType.ROCK && random.nextFloat() < 0.35f + bonuses.rareDropBonus) {
             giveItemWithFeedback(SurvivalItemType.COAL, 1)
         } else if (node.type == ResourceNodeType.METEORITE) {
-            giveItemWithFeedback(SurvivalItemType.ENERGY_SHARD, 2)
-            coins += 15
+            giveItemWithFeedback(SurvivalItemType.ENERGY_SHARD, sz)
+            coins += sz * 10
         }
 
         val isTreeTier = node.type.isTree
@@ -1630,15 +1684,15 @@ class SurvivalViewModel(
             else -> 75f
         }
         val updated = if (isTreeTier) {
-            node.copy(type = ResourceNodeType.STUMP, harvestProgress = 0f, wrapPreviewRatio = 0f, regrowthRemainingSec = regrowSec)
+            node.copy(type = ResourceNodeType.STUMP, isScorched = false, harvestProgress = 0f, wrapPreviewRatio = 0f, regrowthRemainingSec = regrowSec)
         } else {
             node.copy(looted = true, harvestProgress = 0f, wrapPreviewRatio = 0f, regrowthRemainingSec = 85f)
         }
 
         applyNodeMutation(updated)
-        spawnBurst(node.gx.toFloat(), node.gy.toFloat(), rewardItem.primaryColor, 12)
+        spawnBurst(node.centerX(), node.centerY(), rewardItem.primaryColor, 12 + (sz - 1) * 4)
         soundEngine.playDiscovery()
-        addXp(if (node.type == ResourceNodeType.LARGE_TREE) 24 else 14)
+        addXp(if (node.type == ResourceNodeType.LARGE_TREE) 24 else if (node.type == ResourceNodeType.METEORITE) 20 + sz * 8 else 14)
 
         if (rewardItem.isWoodMaterial) {
             advanceQuest("gather_wood", baseCount)
@@ -1674,15 +1728,19 @@ class SurvivalViewModel(
             ResourceNodeType.BERRY_BUSH -> SurvivalItemType.BERRY
             ResourceNodeType.CARROT_PATCH -> SurvivalItemType.CARROT
             ResourceNodeType.SAND_MOUND -> SurvivalItemType.SAND
-            ResourceNodeType.ICE_SHARD -> SurvivalItemType.ICE
+            ResourceNodeType.ICE_SHARD, ResourceNodeType.ICE_SPIRE -> SurvivalItemType.ICE
+            ResourceNodeType.FROZEN_POND -> SurvivalItemType.FROST_CRYSTAL
             ResourceNodeType.FLOWER_PATCH -> SurvivalItemType.FLOWER_DYE
-            ResourceNodeType.SWAMP_REED -> SurvivalItemType.FLOWER_DYE
+            ResourceNodeType.SWAMP_REED -> SurvivalItemType.SWAMP_WOOD
+            ResourceNodeType.BLEAK_SHRUB -> SurvivalItemType.DARK_WOOD
+            ResourceNodeType.DEAD_BRANCH -> SurvivalItemType.PALE_ROOT
+            ResourceNodeType.SKY_CLOUD_NODE, ResourceNodeType.CELESTIAL_FLOWER -> SurvivalItemType.SKY_FRUIT
             ResourceNodeType.NECTAR_FLOWER -> SurvivalItemType.ROYAL_NECTAR
             ResourceNodeType.HONEY_HIVE_NODE -> SurvivalItemType.HONEYCOMB
             ResourceNodeType.MUSHROOM_PICK -> SurvivalItemType.MUSHROOM
             ResourceNodeType.GLOW_MUSHROOM_PICK -> SurvivalItemType.GLOW_MUSHROOM
             ResourceNodeType.RARE_HERB -> SurvivalItemType.MAGIC_ESSENCE
-            ResourceNodeType.APPLE_DROP -> SurvivalItemType.RED_APPLE
+            ResourceNodeType.APPLE_DROP -> SurvivalEcosystems.pickBiomeAppleItem(world.surfaceBiomeAt(node.gx, node.gy), random.nextFloat())
             else -> SurvivalItemType.BERRY
         }
 
@@ -1691,7 +1749,7 @@ class SurvivalViewModel(
         } else {
             val extra = if ((skillLevels[SkillBranch.MAGE] ?: 0) > 0 && item == SurvivalItemType.MAGIC_ESSENCE) 1 else 0
             giveItemWithFeedback(item, 1 + extra)
-            if ((node.type == ResourceNodeType.FLOWER_PATCH || node.type == ResourceNodeType.NECTAR_FLOWER) && random.nextFloat() < 0.35f) {
+            if ((node.type == ResourceNodeType.FLOWER_PATCH || node.type == ResourceNodeType.NECTAR_FLOWER || node.type == ResourceNodeType.CELESTIAL_FLOWER) && random.nextFloat() < 0.35f) {
                 giveItemWithFeedback(SurvivalItemType.FLOWER_SEEDS, 1)
             }
             if (node.type == ResourceNodeType.HONEY_HIVE_NODE && random.nextFloat() < 0.55f) {
@@ -1702,7 +1760,7 @@ class SurvivalViewModel(
 
         val depleted = node.copy(looted = true, regrowthRemainingSec = 65f)
         applyNodeMutation(depleted)
-        spawnBurst(node.gx.toFloat(), node.gy.toFloat(), item.primaryColor, 9)
+        spawnBurst(node.centerX(), node.centerY(), item.primaryColor, 9)
         addXp(8)
         if (item == SurvivalItemType.GLOW_MUSHROOM || item == SurvivalItemType.MUSHROOM) {
             advanceQuest("gather_mushrooms", 1)
@@ -1726,7 +1784,7 @@ class SurvivalViewModel(
             swallowedPulses.add(
                 SwallowedFoodPulse(
                     eatenAtTime = elapsedTime,
-                    durationSec = (0.75f + snakePoints.size * 0.038f).coerceIn(0.85f, 1.75f),
+                    durationSec = 0.45f,
                     foodColor = item.primaryColor
                 )
             )
@@ -2160,6 +2218,11 @@ class SurvivalViewModel(
                     soundEngine.playAppleCollect(AppleType.RED)
                     spawnBurst(dr.x, dr.y, dr.item.primaryColor, 6)
                     if (added >= dr.count) worldDrops.removeAt(dropIdx) else worldDrops[dropIdx] = dr.copy(count = dr.count - added)
+                    if (multiplayerRole == MultiplayerRole.HOST) {
+                        broadcastDropsSync()
+                    } else if (multiplayerRole == MultiplayerRole.CLIENT) {
+                        sendClientDropPickup(dr.id, added)
+                    }
                     publishRenderState()
                 }
             }
@@ -2489,6 +2552,148 @@ class SurvivalViewModel(
         publishRenderState()
     }
 
+    fun teleportToPlayer(targetPlayerId: String) {
+        if (multiplayerRole == MultiplayerRole.SOLO) {
+            showNotice("Только в мультиплеере", "Зелье телепортации работает в сетевой игре", Color(0xFF39E6DC))
+            return
+        }
+        val target = remotePlayersMap[targetPlayerId] ?: run {
+            showNotice("Игрок не найден", "Союзник отключился или вне зоны сети", Color(0xFFE86F52))
+            return
+        }
+        val tHead = target.snakePoints.firstOrNull() ?: return
+        val potionCount = SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.PLAYER_TELEPORT_POTION)
+        if (potionCount <= 0) {
+            showNotice("Нет зелья телепортации", "Создайте на верстаке или купите у торговца", Color(0xFFFFD54F))
+            return
+        }
+
+        // Resolve destination layer / dungeon BEFORE consuming the potion
+        val targetUnderground = target.isUnderground
+        var targetDungeon: DungeonInstance? = null
+        if (targetUnderground) {
+            val dId = target.dungeonId
+            if (dId.isNullOrBlank()) {
+                showNotice("Игрок в подземелье", "Не удалось определить координаты подземелья", Color(0xFFE86F52))
+                return
+            }
+            targetDungeon = world.dungeons[dId]
+            if (targetDungeon == null) {
+                val sum = world.savedDungeonSummaries[dId]
+                if (sum != null) {
+                    val dummyNode = ResourceNode(
+                        id = sum.id,
+                        gx = sum.returnSurfaceGx,
+                        gy = sum.returnSurfaceGy,
+                        isUnderground = false,
+                        type = ResourceNodeType.UNDERGROUND_ENTRANCE,
+                        dungeonType = sum.type
+                    )
+                    targetDungeon = world.getOrCreateDungeon(dummyNode)
+                }
+            }
+            if (targetDungeon == null) {
+                val parts = dId.split(":")
+                val ex = parts.getOrNull(1)?.toIntOrNull()
+                val ey = parts.getOrNull(2)?.toIntOrNull()
+                if (ex != null && ey != null) {
+                    val entr = world.getDungeonEntranceAt(ex, ey)
+                    if (entr != null) {
+                        targetDungeon = world.getOrCreateDungeon(entr)
+                    }
+                }
+            }
+            if (targetDungeon == null) {
+                showNotice("Подземелье недоступно", "Синхронизация подземелья ещё не завершена", Color(0xFFE86F52))
+                return
+            }
+        }
+
+        if (!SurvivalInventoryHelper.removeItem(inventory, SurvivalItemType.PLAYER_TELEPORT_POTION, 1)) {
+            showNotice("Нет зелья телепортации", "Создайте на верстаке или купите у торговца", Color(0xFFFFD54F))
+            return
+        }
+
+        val myColor = _lobbyState.value.selectedColorArgb
+        val oldHead = snakePoints.firstOrNull()
+        if (oldHead != null) {
+            teleportEffects.add(
+                TeleportEffectEvent(
+                    id = System.nanoTime(),
+                    x = oldHead.x,
+                    y = oldHead.y,
+                    colorArgb = myColor,
+                    isArrival = false
+                )
+            )
+            spawnBurst(oldHead.x, oldHead.y, Color(myColor), 14)
+            broadcastWorldEvent(JSONObject().apply {
+                put("type", "WORLD_EVENT")
+                put("kind", "teleport")
+                put("x", oldHead.x.toDouble())
+                put("y", oldHead.y.toDouble())
+                put("col", myColor)
+                put("arr", false)
+            })
+        }
+
+        isUnderground = targetUnderground
+        activeDungeon = targetDungeon
+        bossTelegraphs.clear()
+        activeClueNote = null
+        activeChestNodeId = null
+        openPanel = SurvivalPanel.NONE
+
+        val baseGx = tHead.x.roundToInt()
+        val baseGy = tHead.y.roundToInt()
+        var destX = tHead.x
+        var destY = tHead.y
+        var foundSafe = false
+        for (radius in 1..4) {
+            for (dy in -radius..radius) {
+                for (dx in -radius..radius) {
+                    if (abs(dx) != radius && abs(dy) != radius) continue
+                    val tx = baseGx + dx
+                    val ty = baseGy + dy
+                    if (!world.isMovementBlocked(tx, ty, targetUnderground, targetDungeon)) {
+                        destX = tx.toFloat()
+                        destY = ty.toFloat()
+                        foundSafe = true
+                        break
+                    }
+                }
+                if (foundSafe) break
+            }
+            if (foundSafe) break
+        }
+
+        resetSnakePosition(destX, destY)
+        world.markExploredAround(destX.roundToInt(), destY.roundToInt(), discoveryRadius(), targetUnderground)
+        teleportEffects.add(
+            TeleportEffectEvent(
+                id = System.nanoTime() + 1L,
+                x = destX,
+                y = destY,
+                colorArgb = 0xFF39E6DC.toInt(),
+                isArrival = true
+            )
+        )
+        spawnBurst(destX, destY, Color(0xFF39E6DC), 18)
+        broadcastWorldEvent(JSONObject().apply {
+            put("type", "WORLD_EVENT")
+            put("kind", "teleport")
+            put("x", destX.toDouble())
+            put("y", destY.toDouble())
+            put("col", 0xFF39E6DC.toInt())
+            put("arr", true)
+        })
+        soundEngine.playDiscovery()
+        showNotice("Телепортация!", "Вы перенеслись к ${target.name}", Color(0xFF39E6DC))
+        refreshInteractiveMapSnapshotNow()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
     fun useOrEquipSlot(slotIndex: Int) {
         if (slotIndex !in inventory.indices) return
         val slot = inventory[slotIndex]
@@ -2497,6 +2702,27 @@ class SurvivalViewModel(
         if (item == SurvivalItemType.TELEPORT_CRYSTAL) {
             consumeAtSlot(slotIndex, 1)
             triggerTeleportCamp()
+            return
+        }
+
+        if (item == SurvivalItemType.PLAYER_TELEPORT_POTION) {
+            when {
+                multiplayerRole == MultiplayerRole.SOLO -> showNotice(
+                    "Только в мультиплеере",
+                    "Зелье переносит к игрокам команды в сетевой игре",
+                    Color(0xFF39E6DC)
+                )
+                remotePlayersMap.isEmpty() -> showNotice(
+                    "Нет игроков в сети",
+                    "Дождитесь подключения союзников для телепортации",
+                    Color(0xFF39E6DC)
+                )
+                else -> showNotice(
+                    "Выберите игрока на карте",
+                    "Откройте карту и нажмите на союзника, чтобы телепортироваться",
+                    Color(0xFF39E6DC)
+                )
+            }
             return
         }
 
@@ -2902,6 +3128,12 @@ class SurvivalViewModel(
         val key = if (isUnderground && dId != null) "$dId:${target.x}:${target.y}" else world.keyAt(isUnderground, target.x, target.y)
         val struct = PlacedStructure(key, target.x, target.y, isUnderground, item, buildRotation)
         world.putStructure(struct)
+        if (item.isFloorTile) {
+            val floorDyn = world.dynamicNodes[key]
+            if (floorDyn != null && floorDyn.type != ResourceNodeType.METEORITE && floorDyn.type.chestTier == null) {
+                world.dynamicNodes.remove(key)
+            }
+        }
         if (multiplayerRole == MultiplayerRole.HOST) {
             broadcastStructDelta(struct, removedKey = null)
         } else if (multiplayerRole == MultiplayerRole.CLIENT) {
@@ -3301,6 +3533,7 @@ class SurvivalViewModel(
             multiplayerRole = MultiplayerRole.HOST
             isOnlineSession = false
             remotePlayersMap.clear()
+            remoteInterpolator.clear()
             peerIdToPlayerId.clear()
             playerIdToPeerId.clear()
             playerIdToUid.clear()
@@ -3377,6 +3610,7 @@ class SurvivalViewModel(
             isOnlineSession = true
             onlineRoomHostUid = myUid
             remotePlayersMap.clear()
+            remoteInterpolator.clear()
             peerIdToPlayerId.clear()
             playerIdToPeerId.clear()
             playerIdToUid.clear()
@@ -3456,6 +3690,7 @@ class SurvivalViewModel(
         multiplayerRole = MultiplayerRole.CLIENT
         isOnlineSession = true
         remotePlayersMap.clear()
+        remoteInterpolator.clear()
         peerIdToPlayerId.clear()
         playerIdToPeerId.clear()
         playerIdToUid.clear()
@@ -3568,6 +3803,7 @@ class SurvivalViewModel(
                             seenPlayerIds.add(parsed.playerId)
                             val wasNew = parsed.playerId !in prevRemoteIds
                             remotePlayersMap[parsed.playerId] = parsed
+                            remoteInterpolator.pushSnapshot(parsed)
                             playerIdToUid[parsed.playerId] = docUid
                             uidToPlayerId[docUid] = parsed.playerId
                             if (wasNew && _renderState.value.isActive) {
@@ -3579,6 +3815,7 @@ class SurvivalViewModel(
                     val departedIds = remotePlayersMap.keys.filter { it !in seenPlayerIds }
                     departedIds.forEach { depId ->
                         val left = remotePlayersMap.remove(depId)
+                        remoteInterpolator.markDeparting(depId)
                         val depUid = playerIdToUid.remove(depId)
                         if (depUid != null) uidToPlayerId.remove(depUid)
                         if (activeTrade?.partnerId == depId) {
@@ -3638,6 +3875,7 @@ class SurvivalViewModel(
             put("assignedName", assignedName)
             put("assignedColor", assignedColor)
             put("seed", world.seed)
+            put("genVer", world.worldGenVersion)
             put("tod", timeOfDaySec.toDouble())
             put("weather", weather.name)
 
@@ -3656,6 +3894,14 @@ class SurvivalViewModel(
             val dunArr = JSONArray()
             world.exportDungeonSummaries().forEach { dunArr.put(MultiplayerCodec.encodeDungeonSummary(it)) }
             put("dungeons", dunArr)
+
+            val creatureArr = JSONArray()
+            world.creatures.forEach { creatureArr.put(MultiplayerCodec.encodeCreature(it.data)) }
+            put("creatures", creatureArr)
+
+            val dropsArr = JSONArray()
+            worldDrops.forEach { dropsArr.put(MultiplayerCodec.encodeWorldDrop(it)) }
+            put("drops", dropsArr)
 
             put("storage", MultiplayerCodec.encodeSlots(baseStorage))
         }
@@ -3696,6 +3942,7 @@ class SurvivalViewModel(
         multiplayerRole = MultiplayerRole.CLIENT
         isOnlineSession = false
         remotePlayersMap.clear()
+        remoteInterpolator.clear()
         peerIdToPlayerId.clear()
         playerIdToPeerId.clear()
         playerIdToUid.clear()
@@ -3748,6 +3995,7 @@ class SurvivalViewModel(
 
         lanTransport.stopAll(sendHostClosing = disconnectClients)
         remotePlayersMap.clear()
+        remoteInterpolator.clear()
         peerIdToPlayerId.clear()
         playerIdToPeerId.clear()
         playerIdToUid.clear()
@@ -3786,6 +4034,9 @@ class SurvivalViewModel(
             var lastCloudUnderground = isUnderground
             var lastHostSnapshotMs = 0L
 
+            var lanTickCount = 0
+            var onlineTickCount = 0
+
             while (isActive && multiplayerRole != MultiplayerRole.SOLO) {
                 val snap = buildLocalRemotePlayerSnapshot()
                 if (isOnlineSession) {
@@ -3816,6 +4067,13 @@ class SurvivalViewModel(
                             worldSnapshotJson = buildHostWelcomeJson(prof.playerName, prof.selectedColorArgb).toString()
                         )
                     }
+                    if (multiplayerRole == MultiplayerRole.HOST) {
+                        onlineTickCount++
+                        if (onlineTickCount % 4 == 0 && remotePlayersMap.isNotEmpty()) {
+                            broadcastCreaturesSync()
+                            broadcastDropsSync()
+                        }
+                    }
                     delay(220L)
                 } else {
                     if (multiplayerRole == MultiplayerRole.HOST) {
@@ -3830,6 +4088,11 @@ class SurvivalViewModel(
                             put("tod", timeOfDaySec.toDouble())
                             put("weather", weather.name)
                         })
+                        lanTickCount++
+                        if (lanTickCount % 3 == 0 && remotePlayersMap.isNotEmpty()) {
+                            broadcastCreaturesSync()
+                            broadcastDropsSync()
+                        }
                     } else {
                         lanTransport.sendFromClient(JSONObject().apply {
                             put("type", "PLAYER_STATE")
@@ -3856,7 +4119,8 @@ class SurvivalViewModel(
             level = level,
             isUnderground = isUnderground,
             dungeonId = activeDungeon?.id,
-            armorTier = currentEquipBonuses().dominantArmorTier
+            armorTier = currentEquipBonuses().dominantArmorTier,
+            timestampMs = System.currentTimeMillis()
         )
     }
 
@@ -3898,6 +4162,7 @@ class SurvivalViewModel(
                 if (pId != null) {
                     playerIdToPeerId.remove(pId)
                     val left = remotePlayersMap.remove(pId)
+                    remoteInterpolator.markDeparting(pId)
                     if (activeTrade?.partnerId == pId) {
                         activeTrade = null
                         if (openPanel == SurvivalPanel.TRADE) openPanel = SurvivalPanel.NONE
@@ -4028,12 +4293,15 @@ class SurvivalViewModel(
 
                 peerIdToPlayerId[clientId] = requestedId
                 playerIdToPeerId[requestedId] = clientId
-                remotePlayersMap[requestedId] = RemotePlayerState(
+                val initState = RemotePlayerState(
                     playerId = requestedId,
                     name = assignedName,
                     colorArgb = assignedColor,
-                    snakePoints = listOf(SnakePoint(1.5f, 1.5f))
+                    snakePoints = listOf(SnakePoint(1.5f, 1.5f)),
+                    timestampMs = System.currentTimeMillis()
                 )
+                remotePlayersMap[requestedId] = initState
+                remoteInterpolator.pushSnapshot(initState)
 
                 val welcome = buildHostWelcomeJson(assignedName, assignedColor)
                 sendToClientMsg(clientId, welcome)
@@ -4047,6 +4315,7 @@ class SurvivalViewModel(
                 val decoded = MultiplayerCodec.decodePlayerState(o)
                 if (decoded.playerId.isNotEmpty()) {
                     remotePlayersMap[decoded.playerId] = decoded
+                    remoteInterpolator.pushSnapshot(decoded)
                 }
             }
 
@@ -4151,6 +4420,23 @@ class SurvivalViewModel(
                 }
             }
 
+            "PICKUP_DROP" -> {
+                val dropId = msg.optString("dropId")
+                val amt = msg.optInt("count", 1)
+                val idx = worldDrops.indexOfFirst { it.id == dropId }
+                if (idx >= 0) {
+                    val dr = worldDrops[idx]
+                    if (amt >= dr.count) worldDrops.removeAt(idx) else worldDrops[idx] = dr.copy(count = dr.count - amt)
+                    broadcastDropsSync()
+                }
+            }
+
+            "WORLD_EVENT" -> {
+                applyRemoteWorldEvent(msg)
+                msg.put("orig", clientId)
+                broadcastFromHostMsg(msg, excludeClientId = clientId)
+            }
+
             "TRADE_RELAY" -> {
                 val targetPlayerId = msg.optString("to")
                 val hostPid = _lobbyState.value.playerId
@@ -4170,10 +4456,12 @@ class SurvivalViewModel(
         val assignedName = msg.optString("assignedName", _lobbyState.value.playerName)
         val assignedColor = msg.optInt("assignedColor", _lobbyState.value.selectedColorArgb)
         val seed = msg.optLong("seed", 1L)
+        val genVer = msg.optInt("genVer", 2).coerceIn(1, 2)
         activeSlotName = if (isOnlineClient) "Онлайн-мир" else "Сетевой мир"
-        world.reset(seed)
+        world.reset(seed, genVer)
         initFreshSurvivalWorld(customSeed = seed, slotName = activeSlotName, persistSlot = false)
-        world.reset(seed)
+        world.reset(seed, genVer)
+        remoteInterpolator.clear()
 
         msg.optJSONArray("dungeons")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -4200,6 +4488,20 @@ class SurvivalViewModel(
                 world.dynamicNodes[n.id] = n
             }
         }
+        msg.optJSONArray("creatures")?.let { arr ->
+            world.creatures.clear()
+            for (i in 0 until arr.length()) {
+                val c = MultiplayerCodec.decodeCreature(arr.getJSONObject(i)) ?: continue
+                world.creatures.add(SurvivalWorldManager.WorldCreatureWrapper(c))
+            }
+        }
+        msg.optJSONArray("drops")?.let { arr ->
+            worldDrops.clear()
+            for (i in 0 until arr.length()) {
+                val d = MultiplayerCodec.decodeWorldDrop(arr.getJSONObject(i)) ?: continue
+                worldDrops.add(d)
+            }
+        }
         val sharedStorage = MultiplayerCodec.decodeSlots(msg.optJSONArray("storage"))
         if (sharedStorage.isNotEmpty()) {
             baseStorage.clear()
@@ -4213,7 +4515,9 @@ class SurvivalViewModel(
         // Spawn slightly offset from (0, 0) so players don't stack on arrival
         resetSnakePosition(1.6f, 1.2f)
         world.markExploredAround(1, 1, discoveryRadius(), false)
-        world.ensureCreaturesAround(GridPos(1, 1), false, random)
+        if (multiplayerRole != MultiplayerRole.CLIENT) {
+            world.ensureCreaturesAround(GridPos(1, 1), false, random)
+        }
 
         _lobbyState.update {
             it.copy(
@@ -4241,13 +4545,44 @@ class SurvivalViewModel(
                     val p = MultiplayerCodec.decodePlayerState(arr.getJSONObject(i))
                     if (p.playerId.isNotEmpty() && p.playerId != localId) {
                         remotePlayersMap[p.playerId] = p
+                        remoteInterpolator.pushSnapshot(p)
                         seen.add(p.playerId)
                     }
                 }
-                remotePlayersMap.keys.removeAll { it !in seen }
+                val departed = remotePlayersMap.keys.filter { it !in seen }
+                departed.forEach { depId ->
+                    remotePlayersMap.remove(depId)
+                    remoteInterpolator.markDeparting(depId)
+                }
                 timeOfDaySec = msg.optDouble("tod", timeOfDaySec.toDouble()).toFloat()
                 runCatching { WeatherType.valueOf(msg.optString("weather", weather.name)) }.getOrNull()?.let { weather = it }
                 refreshLobbyRoster()
+            }
+
+            "CREATURES_SYNC" -> {
+                val arr = msg.optJSONArray("creatures") ?: return
+                val synced = ArrayList<SurvivalWorldManager.WorldCreatureWrapper>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val cr = MultiplayerCodec.decodeCreature(arr.getJSONObject(i)) ?: continue
+                    synced.add(SurvivalWorldManager.WorldCreatureWrapper(cr))
+                }
+                world.creatures.clear()
+                world.creatures.addAll(synced)
+            }
+
+            "DROPS_SYNC" -> {
+                val arr = msg.optJSONArray("drops") ?: return
+                val synced = ArrayList<WorldDropItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val dr = MultiplayerCodec.decodeWorldDrop(arr.getJSONObject(i)) ?: continue
+                    synced.add(dr)
+                }
+                worldDrops.clear()
+                worldDrops.addAll(synced)
+            }
+
+            "WORLD_EVENT" -> {
+                applyRemoteWorldEvent(msg)
             }
 
             "STRUCT_DELTA" -> {
@@ -4468,6 +4803,120 @@ class SurvivalViewModel(
             put("bossDefeated", dungeon.bossDefeated)
             put("enemies", arr)
         })
+    }
+
+    private fun broadcastCreaturesSync() {
+        val arr = JSONArray()
+        world.creatures.take(40).forEach { arr.put(MultiplayerCodec.encodeCreature(it.data)) }
+        broadcastFromHostMsg(JSONObject().apply {
+            put("type", "CREATURES_SYNC")
+            put("creatures", arr)
+        })
+    }
+
+    private fun broadcastDropsSync() {
+        val arr = JSONArray()
+        worldDrops.forEach { arr.put(MultiplayerCodec.encodeWorldDrop(it)) }
+        broadcastFromHostMsg(JSONObject().apply {
+            put("type", "DROPS_SYNC")
+            put("drops", arr)
+        })
+    }
+
+    private fun sendClientDropPickup(dropId: String, count: Int) {
+        sendFromClientMsg(JSONObject().apply {
+            put("type", "PICKUP_DROP")
+            put("dropId", dropId)
+            put("count", count)
+        })
+    }
+
+    private fun broadcastWorldEvent(payload: JSONObject) {
+        if (multiplayerRole == MultiplayerRole.HOST) {
+            broadcastFromHostMsg(payload)
+        } else if (multiplayerRole == MultiplayerRole.CLIENT) {
+            sendFromClientMsg(payload)
+        }
+    }
+
+    private fun applyRemoteWorldEvent(msg: JSONObject) {
+        when (msg.optString("kind")) {
+            "meteor_fall" -> {
+                val id = msg.optString("id", "mf_rem_${System.nanoTime()}")
+                val tx = msg.optInt("gx", 0)
+                val ty = msg.optInt("gy", 0)
+                val sz = msg.optInt("sz", 2).coerceIn(2, 5)
+                if (fallingMeteorites.none { it.id == id }) {
+                    fallingMeteorites.add(
+                        FallingMeteoriteEvent(
+                            id = id,
+                            startX = msg.optDouble("sx", (tx - 9).toDouble()).toFloat(),
+                            startY = msg.optDouble("sy", (ty - 15).toDouble()).toFloat(),
+                            targetGx = tx,
+                            targetGy = ty,
+                            sizeTiles = sz,
+                            elapsedSec = 0f,
+                            durationSec = 0.95f
+                        )
+                    )
+                    showNotice("Упал метеорит!", "Где-то неподалёку упал метеорит!", Color(0xFFFF8C42))
+                }
+            }
+            "meteor_impact" -> {
+                val cx = msg.optDouble("cx", 0.0).toFloat()
+                val cy = msg.optDouble("cy", 0.0).toFloat()
+                val sz = msg.optInt("sz", 2).coerceIn(2, 5)
+                meteorImpacts.add(
+                    MeteorImpactEffect(
+                        id = msg.optString("id", "mi_rem_${System.nanoTime()}"),
+                        cx = cx,
+                        cy = cy,
+                        sizeTiles = sz,
+                        remainingSec = 1.6f,
+                        maxSec = 1.6f
+                    )
+                )
+                screenShakeMagnitude = maxOf(screenShakeMagnitude, 0.25f + sz * 0.14f)
+                soundEngine.playBossAttack()
+                spawnBurst(cx, cy, Color(0xFFFF7B29), 18 + sz * 4)
+            }
+            "lightning" -> {
+                val gx = msg.optInt("gx", 0)
+                val gy = msg.optInt("gy", 0)
+                val seed = msg.optInt("seed", 1)
+                lightningFlashAlpha = 0.72f
+                lightningSeed = seed
+                screenShakeMagnitude = maxOf(screenShakeMagnitude, 0.14f)
+                worldLightningBolts.add(
+                    WorldLightningBolt(
+                        id = msg.optString("id", "lb_rem_${System.nanoTime()}"),
+                        gx = gx,
+                        gy = gy,
+                        seed = seed,
+                        remainingSec = 0.44f,
+                        maxSec = 0.44f
+                    )
+                )
+                soundEngine.playBossAttack()
+                spawnBurst(gx.toFloat(), gy.toFloat(), Color(0xFFB5ECFF), 12)
+            }
+            "teleport" -> {
+                val x = msg.optDouble("x", 0.0).toFloat()
+                val y = msg.optDouble("y", 0.0).toFloat()
+                val col = msg.optInt("col", 0xFF6AE8FF.toInt())
+                val isArrival = msg.optBoolean("arr", true)
+                teleportEffects.add(
+                    TeleportEffectEvent(
+                        id = System.nanoTime(),
+                        x = x,
+                        y = y,
+                        colorArgb = col,
+                        isArrival = isArrival
+                    )
+                )
+                spawnBurst(x, y, Color(col), 14)
+            }
+        }
     }
 
     // ==================== PLAYER-TO-PLAYER TRADE ====================
@@ -4765,6 +5214,9 @@ class SurvivalViewModel(
             )
         )
         if (worldDrops.size > 64) worldDrops.removeAt(0)
+        if (multiplayerRole == MultiplayerRole.HOST) {
+            broadcastDropsSync()
+        }
     }
 
     private fun giveItemWithFeedback(
@@ -5003,36 +5455,253 @@ class SurvivalViewModel(
         }
 
         val head = gridHeadPos()
+        val headBiome = currentBiomeAtHead()
         if (prevWeather.isRainy() && !weather.isRainy()) {
-            spawnBonusNodeNear(head, ResourceNodeType.MUSHROOM_PICK, SurvivalItemType.MUSHROOM)
+            when (headBiome) {
+                BiomeType.DARK_WASTES -> spawnBonusNodeNear(head, ResourceNodeType.DEAD_BRANCH, SurvivalItemType.PALE_ROOT)
+                BiomeType.ICE_LANDS -> spawnBonusNodeNear(head, ResourceNodeType.ICE_SHARD, SurvivalItemType.ICE)
+                BiomeType.CRYSTAL_CAVES -> spawnBonusNodeNear(head, ResourceNodeType.APPLE_DROP, SurvivalItemType.CRYSTAL_APPLE)
+                BiomeType.TOXIC_SWAMPS -> spawnBonusNodeNear(head, ResourceNodeType.APPLE_DROP, SurvivalItemType.SWAMP_FRUIT)
+                BiomeType.FIRE_LANDS -> spawnBonusNodeNear(head, ResourceNodeType.ASH_ROCK, SurvivalItemType.ASH_WOOD)
+                BiomeType.SKY_ISLANDS -> spawnBonusNodeNear(head, ResourceNodeType.CELESTIAL_FLOWER, SurvivalItemType.SKY_FRUIT)
+                else -> spawnBonusNodeNear(head, ResourceNodeType.MUSHROOM_PICK, SurvivalItemType.MUSHROOM)
+            }
         } else if (prevWeather.isSnowy() && !weather.isSnowy()) {
             spawnBonusNodeNear(head, ResourceNodeType.ICE_SHARD, SurvivalItemType.FROST_CRYSTAL)
         } else if (prevWeather == WeatherType.MAGIC_RAIN && weather != WeatherType.MAGIC_RAIN) {
-            spawnBonusNodeNear(head, ResourceNodeType.RARE_HERB, SurvivalItemType.MAGIC_ESSENCE)
+            if (headBiome == BiomeType.ENCHANTED_FOREST || headBiome == BiomeType.LAVENDER_FIELDS || headBiome == BiomeType.MUSHROOM_WASTES) {
+                spawnBonusNodeNear(head, ResourceNodeType.RARE_HERB, SurvivalItemType.MAGIC_ESSENCE)
+            } else {
+                spawnBonusNodeNear(head, ResourceNodeType.APPLE_DROP, SurvivalEcosystems.pickBiomeAppleItem(headBiome, random.nextFloat()))
+            }
+        }
+    }
+
+    private fun pickWeightedMeteoriteSize(): Int {
+        val roll = random.nextFloat()
+        return when {
+            roll < 0.48f -> 2
+            roll < 0.76f -> 3
+            roll < 0.92f -> 4
+            else -> 5
+        }
+    }
+
+    private fun triggerMeteoriteFallNear(head: GridPos) {
+        val size = pickWeightedMeteoriteSize()
+        for (attempt in 0..24) {
+            val dx = random.nextInt(-15, 16)
+            val dy = random.nextInt(-15, 16)
+            val distFromHead = hypot(dx.toFloat(), dy.toFloat())
+            if (distFromHead < 6.5f) continue
+            val gx = head.x + dx
+            val gy = head.y + dy
+            if (hypot((gx + size * 0.5f), (gy + size * 0.5f)) < 7.5f) continue
+
+            var areaClear = true
+            for (oy in 0 until size) {
+                for (ox in 0 until size) {
+                    val tx = gx + ox
+                    val ty = gy + oy
+                    if (world.hasFloorAt(tx, ty, false) ||
+                        world.isMovementBlocked(tx, ty, false) ||
+                        world.getNodeAt(tx, ty, false) != null ||
+                        world.getSurfaceStructureInfoAt(tx, ty) != null ||
+                        world.isInsideCabinClearing(tx, ty) ||
+                        snakePoints.any { hypot(it.x - tx, it.y - ty) < 2.5f }
+                    ) {
+                        areaClear = false
+                        break
+                    }
+                }
+                if (!areaClear) break
+            }
+            if (areaClear) {
+                val ev = FallingMeteoriteEvent(
+                    id = "mf_${System.nanoTime()}",
+                    startX = gx - 9f,
+                    startY = gy - 15f,
+                    targetGx = gx,
+                    targetGy = gy,
+                    sizeTiles = size,
+                    elapsedSec = 0f,
+                    durationSec = 0.95f
+                )
+                fallingMeteorites.add(ev)
+                showNotice("Упал метеорит!", "Где-то неподалёку упал метеорит!", Color(0xFFFF8C42))
+                if (multiplayerRole == MultiplayerRole.HOST) {
+                    broadcastWorldEvent(JSONObject().apply {
+                        put("type", "WORLD_EVENT")
+                        put("kind", "meteor_fall")
+                        put("id", ev.id)
+                        put("sx", ev.startX.toDouble())
+                        put("sy", ev.startY.toDouble())
+                        put("gx", gx)
+                        put("gy", gy)
+                        put("sz", size)
+                    })
+                }
+                return
+            }
+        }
+    }
+
+    private fun triggerSafeNaturalLightningStrike() {
+        val head = snakePoints.firstOrNull() ?: return
+        val gHead = GridPos(head.x.roundToInt(), head.y.roundToInt())
+        val allHeads = buildList {
+            add(head)
+            remotePlayersMap.values.filter { !it.isUnderground }.mapNotNull { it.snakePoints.firstOrNull() }.forEach { add(it) }
+        }
+        var targetX: Int? = null
+        var targetY: Int? = null
+        for (attempt in 0..24) {
+            val sx = gHead.x + random.nextInt(-14, 15)
+            val sy = gHead.y + random.nextInt(-14, 15)
+            val tooClose = allHeads.any { hypot(it.x - sx, it.y - sy) < 6.5f }
+            if (tooClose) continue
+            if (world.hasFloorAt(sx, sy, false) || world.getStructureAt(sx, sy, false) != null || world.isInsideCabinClearing(sx, sy)) continue
+            val packed = (sx.toLong() shl 32) or (sy.toLong() and 0xFFFFFFFFL)
+            val lastHit = lightningTileCooldowns[packed] ?: -99f
+            if (elapsedTime - lastHit < 12f) continue
+            lightningTileCooldowns[packed] = elapsedTime
+            targetX = sx
+            targetY = sy
+            break
+        }
+        val sx = targetX ?: return
+        val sy = targetY ?: return
+        if (lightningTileCooldowns.size > 80) {
+            lightningTileCooldowns.entries.removeIf { elapsedTime - it.value > 40f }
+        }
+        val sSeed = random.nextInt()
+        lightningFlashAlpha = 0.72f
+        lightningSeed = sSeed
+        screenShakeMagnitude = maxOf(screenShakeMagnitude, 0.14f)
+        val boltId = "lb_${System.nanoTime()}"
+        worldLightningBolts.add(
+            WorldLightningBolt(
+                id = boltId,
+                gx = sx,
+                gy = sy,
+                seed = sSeed,
+                remainingSec = 0.44f,
+                maxSec = 0.44f
+            )
+        )
+        soundEngine.playBossAttack()
+        spawnBurst(sx.toFloat(), sy.toFloat(), Color(0xFFB5ECFF), 12)
+        if (multiplayerRole == MultiplayerRole.HOST) {
+            broadcastWorldEvent(JSONObject().apply {
+                put("type", "WORLD_EVENT")
+                put("kind", "lightning")
+                put("id", boltId)
+                put("gx", sx)
+                put("gy", sy)
+                put("seed", sSeed)
+            })
+        }
+
+        val nearbyNodes = world.getNodesInArea(sx - 1, sx + 1, sy - 1, sy + 1, false)
+        val hitTree = nearbyNodes.firstOrNull { it.type.isTree && !it.looted && !it.isScorched }
+        if (hitTree != null) {
+            val scorched = hitTree.copy(isScorched = true)
+            applyNodeMutation(scorched)
+            spawnBurst(hitTree.centerX(), hitTree.centerY(), Color(0xFFFF7A3B), 10)
+        }
+    }
+
+    private fun tickWorldVisualEvents(dt: Float) {
+        for (i in fallingMeteorites.lastIndex downTo 0) {
+            val mf = fallingMeteorites[i]
+            val nextT = mf.elapsedSec + dt
+            if (nextT >= mf.durationSec) {
+                fallingMeteorites.removeAt(i)
+                val cx = mf.targetGx + (mf.sizeTiles - 1) * 0.5f
+                val cy = mf.targetGy + (mf.sizeTiles - 1) * 0.5f
+                val impId = "mi_${mf.id}"
+                meteorImpacts.add(
+                    MeteorImpactEffect(
+                        id = impId,
+                        cx = cx,
+                        cy = cy,
+                        sizeTiles = mf.sizeTiles,
+                        remainingSec = 1.6f,
+                        maxSec = 1.6f
+                    )
+                )
+                screenShakeMagnitude = maxOf(screenShakeMagnitude, 0.25f + mf.sizeTiles * 0.14f)
+                soundEngine.playBossAttack()
+                spawnBurst(cx, cy, Color(0xFFFF7B29), 18 + mf.sizeTiles * 4)
+                if (multiplayerRole != MultiplayerRole.CLIENT) {
+                    if (multiplayerRole == MultiplayerRole.HOST) {
+                        broadcastWorldEvent(JSONObject().apply {
+                            put("type", "WORLD_EVENT")
+                            put("kind", "meteor_impact")
+                            put("id", impId)
+                            put("cx", cx.toDouble())
+                            put("cy", cy.toDouble())
+                            put("sz", mf.sizeTiles)
+                        })
+                    }
+                    val metId = "met_${mf.targetGx}_${mf.targetGy}_${mf.sizeTiles}_${System.nanoTime()}"
+                    val node = ResourceNode(
+                        id = metId,
+                        gx = mf.targetGx,
+                        gy = mf.targetGy,
+                        isUnderground = false,
+                        type = ResourceNodeType.METEORITE,
+                        subtypeItem = SurvivalItemType.IRON_ORE,
+                        sizeTiles = mf.sizeTiles,
+                        spawnTimeSec = elapsedTime
+                    )
+                    world.dynamicNodes[metId] = node
+                    if (multiplayerRole == MultiplayerRole.HOST) {
+                        broadcastNodeDelta(node)
+                    }
+                }
+            } else {
+                fallingMeteorites[i] = mf.copy(elapsedSec = nextT)
+            }
+        }
+        for (i in meteorImpacts.lastIndex downTo 0) {
+            val imp = meteorImpacts[i]
+            val rem = imp.remainingSec - dt
+            if (rem <= 0f) meteorImpacts.removeAt(i) else meteorImpacts[i] = imp.copy(remainingSec = rem)
+        }
+        for (i in worldLightningBolts.lastIndex downTo 0) {
+            val lb = worldLightningBolts[i]
+            val rem = lb.remainingSec - dt
+            if (rem <= 0f) worldLightningBolts.removeAt(i) else worldLightningBolts[i] = lb.copy(remainingSec = rem)
+        }
+        for (i in teleportEffects.lastIndex downTo 0) {
+            val te = teleportEffects[i]
+            val rem = te.remainingSec - dt
+            if (rem <= 0f) teleportEffects.removeAt(i) else teleportEffects[i] = te.copy(remainingSec = rem)
         }
     }
 
     private fun triggerRandomWorldEvent() {
         if (isUnderground) return
         val head = gridHeadPos()
+        val biome = currentBiomeAtHead()
         when (random.nextInt(4)) {
             0 -> {
-                spawnBonusNodeNear(head, ResourceNodeType.METEORITE, SurvivalItemType.FIRE_CRYSTAL)
-                showNotice("Упал метеорит!", "Найдите его неподалёку и окружите телом", Color(0xFFFF8C42))
+                triggerMeteoriteFallNear(head)
             }
             1 -> {
                 spawnBonusNodeNear(head, ResourceNodeType.CHEST_GOLDEN, null)
                 showNotice("Странный сундук", "Поблизости появился тайник", Color(0xFFFFD54F))
             }
             2 -> {
-                spawnBonusNodeNear(head, ResourceNodeType.APPLE_DROP, SurvivalItemType.GOLDEN_APPLE)
+                spawnBonusNodeNear(head, ResourceNodeType.APPLE_DROP, SurvivalEcosystems.pickBiomeAppleItem(biome, random.nextFloat()))
             }
             else -> {
                 val mx = head.x + random.nextInt(-8, 9)
                 val my = head.y + random.nextInt(-8, 9)
-                if (!world.isMovementBlocked(mx, my, false)) {
+                if (!world.hasFloorAt(mx, my, false) && !world.isMovementBlocked(mx, my, false)) {
                     val mId = "m_${System.nanoTime()}"
-                    world.merchants[mId] = world.createMerchant(mId, mx, my, currentBiomeAtHead(), random)
+                    world.merchants[mId] = world.createMerchant(mId, mx, my, biome, random)
                     showNotice("Прибыл торговец!", "Рядом замечен странствующий купец", Color(0xFFF5BE3B))
                 }
             }
@@ -5040,14 +5709,16 @@ class SurvivalViewModel(
     }
 
     private fun spawnBonusNodeNear(head: GridPos, type: ResourceNodeType, item: SurvivalItemType?) {
-        for (attempt in 0..12) {
+        for (attempt in 0..16) {
             val nx = head.x + random.nextInt(-9, 10)
             val ny = head.y + random.nextInt(-9, 10)
-            if (!world.isMovementBlocked(nx, ny, isUnderground, activeDungeon) &&
+            if (!world.hasFloorAt(nx, ny, isUnderground) &&
+                !world.isInsideCabinClearing(nx, ny) &&
+                !world.isMovementBlocked(nx, ny, isUnderground, activeDungeon) &&
                 world.getNodeAt(nx, ny, isUnderground, activeDungeon) == null
             ) {
                 val id = world.keyAt(isUnderground, nx, ny)
-                val bonusNode = ResourceNode(id, nx, ny, isUnderground, type, item)
+                val bonusNode = ResourceNode(id, nx, ny, isUnderground, type, item, spawnTimeSec = elapsedTime)
                 world.dynamicNodes[id] = bonusNode
                 return
             }
@@ -5381,6 +6052,10 @@ class SurvivalViewModel(
             world.getVisibleCabinsInArea(gHead.x - 14, gHead.x + 14, gHead.y - 16, gHead.y + 16)
         }
 
+        val interpolatedRemotes = if (multiplayerRole != MultiplayerRole.SOLO) {
+            remoteInterpolator.sampleInterpolated()
+        } else emptyList()
+
         val minimapNeedsRefresh = lastMinimapHead != gHead ||
             lastMinimapUnderground != isUnderground ||
             minimapRefreshTimer >= 0.30f ||
@@ -5395,7 +6070,7 @@ class SurvivalViewModel(
                 isUnderground = isUnderground,
                 activeDungeon = dun,
                 radiusTiles = 28,
-                remotePlayers = remotePlayersMap.values.filter { it.dungeonId == dun?.id },
+                remotePlayers = interpolatedRemotes.filter { it.dungeonId == dun?.id },
                 enemies = enemies
             )
         }
@@ -5478,7 +6153,7 @@ class SurvivalViewModel(
             multiplayerRole = multiplayerRole,
             multiplayerRoomLabel = roomLabel,
             connectionWarning = mpConnectionWarning,
-            remotePlayers = remotePlayersMap.values.sortedBy { it.name },
+            remotePlayers = interpolatedRemotes.sortedBy { it.name },
             incomingTrade = incomingTrade,
             activeTrade = activeTrade,
             activeSlotName = activeSlotName,
@@ -5504,6 +6179,12 @@ class SurvivalViewModel(
             weatherIntensity = weatherIntensity,
             lightningFlashAlpha = lightningFlashAlpha,
             lightningSeed = lightningSeed,
+            fallingMeteorites = fallingMeteorites.toList(),
+            meteorImpacts = meteorImpacts.toList(),
+            lightningBolts = worldLightningBolts.toList(),
+            teleportEffects = teleportEffects.toList(),
+            screenShakeMagnitude = screenShakeMagnitude,
+            mapExploredBounds = world.computeExploredBounds(isUnderground, dun, gHead.x, gHead.y),
             evolutionLevels = evolutionLevels.toMap(),
             completedTrialShrineIds = completedTrialShrineIds.toSet(),
             activeTrialPrompt = activeTrialPrompt,
@@ -5536,11 +6217,12 @@ class SurvivalViewModel(
             )
         }
         val persistedModifiedNodes = world.nodeOverrides.values.filter {
-            (it.looted || it.type == ResourceNodeType.STUMP || it.regrowthRemainingSec > 0f) &&
+            (it.looted || it.isScorched || it.type == ResourceNodeType.STUMP || it.regrowthRemainingSec > 0f) &&
                 it.type != ResourceNodeType.EVOLUTION_SHRINE
         }
         val save = SurvivalSaveData(
             seed = world.seed,
+            worldGenVersion = world.worldGenVersion,
             segments = snakePoints.map { GridPos(it.x.roundToInt(), it.y.roundToInt()) },
             snakePoints = snakePoints.toList(),
             headAngleRad = headAngleRad,

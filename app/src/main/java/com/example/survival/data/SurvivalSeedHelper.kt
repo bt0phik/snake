@@ -1,8 +1,12 @@
 package com.example.survival.data
 
-import kotlin.random.Random
+import java.security.SecureRandom
+import java.util.UUID
+import kotlin.math.abs
 
 object SurvivalSeedHelper {
+
+    private val secureRandom = SecureRandom()
 
     /**
      * Parses a user-entered world seed.
@@ -26,7 +30,12 @@ object SurvivalSeedHelper {
     }
 
     fun generateRandomSeed(): Long {
-        val candidate = Random(System.nanoTime() xor System.currentTimeMillis()).nextLong(100_000L, 9_999_999_999L)
-        return if (candidate == 0L) 20261215L else candidate
+        val uuid = UUID.randomUUID()
+        val mixed = secureRandom.nextLong() xor
+            uuid.mostSignificantBits xor
+            (uuid.leastSignificantBits * 0x9E3779B97F4A7C15UL.toLong()) xor
+            System.nanoTime()
+        val bounded = 100_000_000L + (abs(mixed and Long.MAX_VALUE) % 8_999_999_999_900L)
+        return if (bounded == 0L) 20261215L else bounded
     }
 }

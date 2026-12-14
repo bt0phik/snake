@@ -264,11 +264,16 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
         }
 
         // Potions, Nectar & Soups
-        SurvivalItemType.HEALING_POTION, SurvivalItemType.ROYAL_NECTAR -> {
+        SurvivalItemType.HEALING_POTION, SurvivalItemType.ROYAL_NECTAR,
+        SurvivalItemType.PLAYER_TELEPORT_POTION -> {
             drawRoundRect(Color(0xFFD4A054), Offset(w * 0.40f, h * 0.14f), Size(w * 0.20f, h * 0.14f), CornerRadius(m * 0.04f))
             drawRoundRect(Color(0xFFD6E6F2), Offset(w * 0.36f, h * 0.26f), Size(w * 0.28f, h * 0.16f), CornerRadius(m * 0.04f))
             drawCircle(p, m * 0.28f, Offset(cx, h * 0.62f))
-            drawCircle(a.copy(alpha = 0.8f), m * 0.10f, Offset(cx - m * 0.09f, h * 0.55f))
+            drawCircle(a.copy(alpha = 0.85f), m * 0.11f, Offset(cx - m * 0.08f, h * 0.55f))
+            if (item == SurvivalItemType.PLAYER_TELEPORT_POTION) {
+                drawCircle(a, m * 0.09f, Offset(cx + m * 0.05f, h * 0.64f))
+                drawLine(Color.White, Offset(cx - m * 0.08f, h * 0.62f), Offset(cx + m * 0.10f, h * 0.62f), strokeWidth = m * 0.04f)
+            }
         }
         SurvivalItemType.MUSHROOM_SOUP, SurvivalItemType.FRUIT_SALAD -> {
             drawArc(p, 0f, 180f, true, Offset(w * 0.16f, h * 0.36f), Size(w * 0.68f, h * 0.48f))
@@ -289,7 +294,10 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
         // Apples & Fruits
         SurvivalItemType.RED_APPLE, SurvivalItemType.GOLDEN_APPLE,
         SurvivalItemType.MAGIC_APPLE, SurvivalItemType.RAINBOW_APPLE,
-        SurvivalItemType.FOREST_FRUIT, SurvivalItemType.MAGIC_FRUIT -> {
+        SurvivalItemType.FOREST_FRUIT, SurvivalItemType.MAGIC_FRUIT,
+        SurvivalItemType.VOID_APPLE, SurvivalItemType.FROST_APPLE,
+        SurvivalItemType.CRYSTAL_APPLE, SurvivalItemType.SWAMP_FRUIT,
+        SurvivalItemType.FIRE_APPLE, SurvivalItemType.SKY_FRUIT -> {
             val appleCol = if (item == SurvivalItemType.RAINBOW_APPLE) Color(0xFFFF66B8) else p
             drawCircle(appleCol, m * 0.32f, Offset(cx, h * 0.56f))
             drawRoundRect(Color(0xFF66BA7E), Offset(cx + m * 0.02f, h * 0.14f), Size(w * 0.22f, h * 0.14f), CornerRadius(m * 0.07f))
@@ -355,6 +363,11 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
             drawCircle(p.copy(alpha = 0.35f), m * 0.38f, Offset(cx, cy))
             drawCircle(p, m * 0.25f, Offset(cx, cy))
             drawCircle(a, m * 0.12f, Offset(cx - m * 0.05f, cy - m * 0.05f))
+        }
+        SurvivalItemType.PALE_ROOT -> {
+            drawLine(p, Offset(w * 0.22f, h * 0.78f), Offset(w * 0.72f, h * 0.24f), strokeWidth = m * 0.12f, cap = StrokeCap.Round)
+            drawLine(a, Offset(w * 0.46f, h * 0.52f), Offset(w * 0.78f, h * 0.58f), strokeWidth = m * 0.09f, cap = StrokeCap.Round)
+            drawLine(a, Offset(w * 0.40f, h * 0.58f), Offset(w * 0.32f, h * 0.26f), strokeWidth = m * 0.08f, cap = StrokeCap.Round)
         }
         SurvivalItemType.RUNE_TABLET -> {
             drawRoundRect(p, Offset(w * 0.20f, h * 0.16f), Size(w * 0.60f, h * 0.68f), CornerRadius(m * 0.12f))

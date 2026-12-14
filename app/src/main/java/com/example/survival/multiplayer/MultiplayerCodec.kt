@@ -2,6 +2,7 @@ package com.example.survival.multiplayer
 
 import com.example.survival.engine.PersistedDungeonSummary
 import com.example.survival.model.ArmorMaterialTier
+import com.example.survival.model.CreatureKind
 import com.example.survival.model.DungeonEnemy
 import com.example.survival.model.DungeonEntranceStyle
 import com.example.survival.model.DungeonType
@@ -14,6 +15,8 @@ import com.example.survival.model.ResourceNodeType
 import com.example.survival.model.SnakePoint
 import com.example.survival.model.SurvivalItemType
 import com.example.survival.model.TradeOfferEntry
+import com.example.survival.model.WorldCreature
+import com.example.survival.model.WorldDropItem
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,6 +31,7 @@ object MultiplayerCodec {
         put("mhp", p.maxHp.toDouble())
         put("lvl", p.level)
         put("ug", p.isUnderground)
+        if (p.timestampMs > 0L) put("ts", p.timestampMs)
         if (p.dungeonId != null) put("dun", p.dungeonId)
         if (p.armorTier != null) put("arm", p.armorTier.name)
         val arr = JSONArray()
@@ -63,7 +67,8 @@ object MultiplayerCodec {
             level = o.optInt("lvl", 1),
             isUnderground = o.optBoolean("ug", false),
             dungeonId = o.optString("dun", "").ifEmpty { null },
-            armorTier = arm
+            armorTier = arm,
+            timestampMs = o.optLong("ts", 0L)
         )
     }
 
@@ -78,6 +83,8 @@ object MultiplayerCodec {
         put("loot", n.looted)
         n.dungeonType?.let { put("dt", it.id) }
         n.entranceStyle?.let { put("es", it.name) }
+        if (n.sizeTiles > 1) put("sz", n.sizeTiles)
+        if (n.isScorched) put("sc", true)
     }
 
     fun decodeNode(o: JSONObject): ResourceNode? {
@@ -95,7 +102,65 @@ object MultiplayerCodec {
             regrowthRemainingSec = o.optDouble("reg", 0.0).toFloat(),
             looted = o.optBoolean("loot", false),
             dungeonType = dt,
-            entranceStyle = es
+            entranceStyle = es,
+            sizeTiles = o.optInt("sz", 1).coerceIn(1, 5),
+            isScorched = o.optBoolean("sc", false)
+        )
+    }
+
+    fun encodeCreature(c: WorldCreature): JSONObject = JSONObject().apply {
+        put("id", c.id)
+        put("k", c.kind.name)
+        put("x", c.x.toDouble())
+        put("y", c.y.toDouble())
+        put("vx", c.vx.toDouble())
+        put("vy", c.vy.toDouble())
+        if (c.tamed) put("tm", true)
+        if (c.hasProduce) put("pr", true)
+        if (c.isUnderground) put("ug", true)
+    }
+
+    fun decodeCreature(o: JSONObject): WorldCreature? {
+        val kind = runCatching { CreatureKind.valueOf(o.optString("k", "")) }.getOrNull() ?: return null
+        val id = o.optString("id", "")
+        if (id.isEmpty()) return null
+        return WorldCreature(
+            id = id,
+            kind = kind,
+            x = o.optDouble("x", 0.0).toFloat(),
+            y = o.optDouble("y", 0.0).toFloat(),
+            vx = o.optDouble("vx", 0.0).toFloat(),
+            vy = o.optDouble("vy", 0.0).toFloat(),
+            tamed = o.optBoolean("tm", false),
+            hasProduce = o.optBoolean("pr", false),
+            isUnderground = o.optBoolean("ug", false)
+        )
+    }
+
+    fun encodeWorldDrop(d: WorldDropItem): JSONObject = JSONObject().apply {
+        put("id", d.id)
+        put("x", d.x.toDouble())
+        put("y", d.y.toDouble())
+        put("ug", d.isUnderground)
+        d.dungeonId?.let { put("dun", it) }
+        put("it", d.item.id)
+        put("c", d.count)
+    }
+
+    fun decodeWorldDrop(o: JSONObject): WorldDropItem? {
+        val item = SurvivalItemType.fromId(o.optString("it", "")) ?: return null
+        val id = o.optString("id", "")
+        val count = o.optInt("c", 0)
+        if (id.isEmpty() || count <= 0) return null
+        return WorldDropItem(
+            id = id,
+            x = o.optDouble("x", 0.0).toFloat(),
+            y = o.optDouble("y", 0.0).toFloat(),
+            isUnderground = o.optBoolean("ug", false),
+            dungeonId = o.optString("dun", "").ifEmpty { null },
+            item = item,
+            count = count,
+            spawnTime = -5f
         )
     }
 

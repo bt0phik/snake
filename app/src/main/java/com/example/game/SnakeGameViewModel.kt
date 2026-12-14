@@ -525,7 +525,7 @@ class SnakeGameViewModel(
         }
         syncSnakeBodySet()
 
-        worldRepo.ensureChunksAround(nextHead.x, nextHead.y, 2)
+        worldRepo.ensureChunksAround(nextHead.x, nextHead.y, 2, elapsedTime)
         worldRepo.markExploredAround(nextHead.x, nextHead.y, 9)
 
         val newBiome = worldRepo.getBiomeAt(nextHead.x, nextHead.y)
@@ -564,7 +564,7 @@ class SnakeGameViewModel(
             handleSecretDiscovered(discoveredSecret)
         }
 
-        worldRepo.maintainApplesAround(nextHead, snakeBodySet, random)
+        worldRepo.maintainApplesAround(nextHead, snakeBodySet, random, elapsedTimeSec = elapsedTime)
         cachedMinimap = buildMinimapSnapshot(nextHead)
         evaluateProgressAndQuests()
 
@@ -579,7 +579,7 @@ class SnakeGameViewModel(
         swallowedPulses.add(
             SwallowedFoodPulse(
                 eatenAtTime = elapsedTime,
-                durationSec = (0.72f + snakeSegments.size * 0.045f).coerceIn(0.85f, 1.85f),
+                durationSec = 0.45f,
                 foodColor = apple.type.primaryColor
             )
         )

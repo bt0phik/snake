@@ -1004,6 +1004,36 @@ fun DrawScope.drawBiomeStylizedTree(
     }
     val hash = abs(node.gx * 31 + node.gy * 17)
 
+    if (node.isScorched) {
+        val ember = 0.72f + 0.28f * sin(time * 4.2f + node.gx * 0.7f)
+        val charredBark = Color(0xFF28262A)
+        val ashHighlight = Color(0xFF454046)
+        drawRoundRect(
+            charredBark,
+            Offset(cx - cell * 0.09f * scale, cy - cell * 0.06f * scale),
+            Size(cell * 0.18f * scale, cell * 0.36f * scale),
+            CornerRadius(cell * 0.05f)
+        )
+        drawLine(
+            charredBark,
+            Offset(cx, cy - cell * 0.04f * scale),
+            Offset(cx - cell * 0.24f * scale, cy - cell * 0.28f * scale),
+            cell * 0.08f * scale,
+            StrokeCap.Round
+        )
+        drawLine(
+            charredBark,
+            Offset(cx, cy - cell * 0.10f * scale),
+            Offset(cx + cell * 0.22f * scale, cy - cell * 0.26f * scale),
+            cell * 0.07f * scale,
+            StrokeCap.Round
+        )
+        drawCircle(ashHighlight.copy(alpha = 0.7f), cell * 0.14f * scale, Offset(cx, cy - cell * 0.16f * scale))
+        drawCircle(Color(0xFFFF6B35).copy(alpha = 0.85f * ember), cell * 0.055f * scale, Offset(cx - cell * 0.03f, cy + cell * 0.04f))
+        drawCircle(Color(0xFFFFB74D).copy(alpha = 0.80f * ember), cell * 0.045f * scale, Offset(cx + cell * 0.08f * scale, cy - cell * 0.14f * scale))
+        return
+    }
+
     when (biome) {
         BiomeType.TOXIC_SWAMPS -> {
             // Mangrove tree: murky pool + arching aerial prop-roots + mossy hanging canopy

@@ -111,17 +111,25 @@ enum class ResourceNodeType(
     SAKURA_TREE("Сакура", requiresLoop = true, blocksMovement = true, Color(0xFFF28AB8), Color(0xFF7A5248), 0.75f, requiredSnakeLength = 9),
     AUTUMN_TREE("Осенний клён", requiresLoop = true, blocksMovement = true, Color(0xFFE0713B), Color(0xFF7D5236), 0.80f, requiredSnakeLength = 10),
     FROST_PINE("Северная ель", requiresLoop = true, blocksMovement = true, Color(0xFF4E8C88), Color(0xFFCDEEFF), 0.80f, requiredSnakeLength = 10),
-    DARK_TREE("Тёмный дуб", requiresLoop = true, blocksMovement = true, Color(0xFF4F3E69), Color(0xFF2B2238), 0.88f, requiredSnakeLength = 12),
+    ICE_SPIRE("Ледяной шпиль", requiresLoop = true, blocksMovement = true, Color(0xFF5DC4F5), Color(0xFFEBF9FF), 0.85f, requiredSnakeLength = 10),
+    DARK_TREE("Обугленное дерево", requiresLoop = true, blocksMovement = true, Color(0xFF454242), Color(0xFF827C78), 0.88f, requiredSnakeLength = 12),
     ROCK("Камень", requiresLoop = true, blocksMovement = true, Color(0xFF7D8794), Color(0xFFB5BFC9), 0.75f, requiredSnakeLength = 8),
     ASH_ROCK("Вулканическая порода", requiresLoop = true, blocksMovement = true, Color(0xFF4A363B), Color(0xFFFF7A3B), 0.88f, requiredSnakeLength = 12),
+    BASALT_VEIN("Базальтовая жила", requiresLoop = true, blocksMovement = true, Color(0xFF28201E), Color(0xFFFF7A3B), 0.90f, requiredSnakeLength = 12),
+    SKY_BOULDER("Парящий валун", requiresLoop = true, blocksMovement = true, Color(0xFF7C9CB0), Color(0xFFD6F9FF), 0.80f, requiredSnakeLength = 9),
     IRON_VEIN("Железная руда", requiresLoop = true, blocksMovement = true, Color(0xFF8A6756), Color(0xFFE0B499), 0.85f, requiredSnakeLength = 10),
     COAL_VEIN("Угольная жила", requiresLoop = true, blocksMovement = true, Color(0xFF2D3138), Color(0xFF6B7382), 0.70f, requiredSnakeLength = 8),
-    CRYSTAL_CLUSTER("Кристалл", requiresLoop = true, blocksMovement = true, Color(0xFF39E6DC), Color(0xFFC2FFF9), 0.85f, requiredSnakeLength = 10),
-    OBSIDIAN_NODE("Залежи обсидиана", requiresLoop = true, blocksMovement = true, Color(0xFF362742), Color(0xFFFF7A3B), 0.95f, requiredSnakeLength = 14),
+    CRYSTAL_CLUSTER("Кристальная формация", requiresLoop = true, blocksMovement = true, Color(0xFF39E6DC), Color(0xFFC2FFF9), 0.85f, requiredSnakeLength = 10),
+    OBSIDIAN_NODE("Залежи базальта", requiresLoop = true, blocksMovement = true, Color(0xFF28201E), Color(0xFFFF7A3B), 0.95f, requiredSnakeLength = 14),
     CORAL_CLUSTER("Коралловый риф", requiresLoop = true, blocksMovement = true, Color(0xFFFF6D8A), Color(0xFF70F5FF), 0.75f, requiredSnakeLength = 8),
     HONEY_HIVE_NODE("Пчелиный улей", requiresLoop = false, blocksMovement = false, Color(0xFFF5B82E), Color(0xFFFFF0A1)),
     NECTAR_FLOWER("Нектарный цветок", requiresLoop = false, blocksMovement = false, Color(0xFFFFD147), Color(0xFFFF8AA8)),
     SWAMP_REED("Болотный камыш", requiresLoop = false, blocksMovement = false, Color(0xFF689E4A), Color(0xFF9CD46A)),
+    FROZEN_POND("Замёрзший пруд", requiresLoop = false, blocksMovement = false, Color(0xFF7FD5FA), Color(0xFFE6FAFF)),
+    BLEAK_SHRUB("Мрачный куст", requiresLoop = false, blocksMovement = false, Color(0xFF3E444F), Color(0xFF7B8FA8)),
+    DEAD_BRANCH("Сухие ветви", requiresLoop = false, blocksMovement = false, Color(0xFF544B48), Color(0xFF8C827D)),
+    SKY_CLOUD_NODE("Облачный остров", requiresLoop = false, blocksMovement = false, Color(0xFFF0FCFF), Color(0xFF99F0EB)),
+    CELESTIAL_FLOWER("Небесный цветок", requiresLoop = false, blocksMovement = false, Color(0xFF6BF2E3), Color(0xFFFFFFFF)),
     STUMP("Пень", requiresLoop = false, blocksMovement = false, Color(0xFF9C724D), Color(0xFFC99B70)),
     MUSHROOM_PICK("Гриб", requiresLoop = false, blocksMovement = false, Color(0xFFD96A43), Color(0xFFF5E6D3)),
     GLOW_MUSHROOM_PICK("Светящийся гриб", requiresLoop = false, blocksMovement = false, Color(0xFFE378DD), Color(0xFFFFD6FC)),
@@ -129,7 +137,7 @@ enum class ResourceNodeType(
     FLOWER_PATCH("Цветы", requiresLoop = false, blocksMovement = false, Color(0xFFFF96BF), Color(0xFFFFF0A1)),
     CARROT_PATCH("Дикая морковь", requiresLoop = false, blocksMovement = false, Color(0xFFF58831), Color(0xFF66BA7E)),
     SAND_MOUND("Песчаная насыпь", requiresLoop = false, blocksMovement = false, Color(0xFFF0C96E), Color(0xFFFFF0B8)),
-    ICE_SHARD("Ледяной осколок", requiresLoop = false, blocksMovement = false, Color(0xFF7ED8FA), Color(0xFFFFFFFF)),
+    ICE_SHARD("Осколок", requiresLoop = false, blocksMovement = false, Color(0xFF7ED8FA), Color(0xFFFFFFFF)),
     RARE_HERB("Особое растение", requiresLoop = false, blocksMovement = false, Color(0xFF9DE344), Color(0xFFE3FFB5)),
     APPLE_DROP("Яблоко", requiresLoop = false, blocksMovement = false, Color(0xFFEB5E5E), Color(0xFFFF9E9E)),
     UNDERGROUND_ENTRANCE("Вход в пещеру", requiresLoop = false, blocksMovement = false, Color(0xFF262A36), Color(0xFF45E0D5)),
@@ -165,8 +173,16 @@ data class ResourceNode(
     val looted: Boolean = false,
     val dungeonType: DungeonType? = null,
     val entranceStyle: DungeonEntranceStyle? = null,
-    val evolutionBranch: EvolutionBranch? = null
-)
+    val evolutionBranch: EvolutionBranch? = null,
+    val sizeTiles: Int = 1,
+    val isScorched: Boolean = false,
+    val spawnTimeSec: Float = -10f
+) {
+    fun centerX(): Float = gx + (sizeTiles - 1) * 0.5f
+    fun centerY(): Float = gy + (sizeTiles - 1) * 0.5f
+    fun occupies(tx: Int, ty: Int): Boolean =
+        tx >= gx && tx < gx + sizeTiles && ty >= gy && ty < gy + sizeTiles
+}
 
 enum class WorldDifficulty(
     val id: String,
@@ -766,7 +782,9 @@ object FurnaceSmeltCatalog {
             SurvivalItemType.IRON_ORE -> FurnaceSmeltRecipe(item, 1, SurvivalItemType.IRON_INGOT, 1, 3.2f)
             SurvivalItemType.SAND -> FurnaceSmeltRecipe(item, 2, SurvivalItemType.CRYSTAL_BRICK, 1, 3.0f)
             SurvivalItemType.OBSIDIAN -> FurnaceSmeltRecipe(item, 2, SurvivalItemType.HEAT_MATERIAL, 1, 3.8f)
+            SurvivalItemType.DARK_STONE -> FurnaceSmeltRecipe(item, 2, SurvivalItemType.STONE, 2, 2.8f)
             SurvivalItemType.HONEYCOMB -> FurnaceSmeltRecipe(item, 1, SurvivalItemType.BEESWAX, 2, 2.2f)
+            SurvivalItemType.PALE_ROOT -> FurnaceSmeltRecipe(item, 2, SurvivalItemType.COAL, 1, 2.2f)
             else -> if (item.isWoodMaterial) {
                 FurnaceSmeltRecipe(item, 2, SurvivalItemType.COAL, 1, 2.6f)
             } else {
@@ -780,6 +798,7 @@ object FurnaceSmeltCatalog {
         return when {
             item == SurvivalItemType.COAL -> 16f
             item == SurvivalItemType.BEESWAX -> 10f
+            item == SurvivalItemType.PALE_ROOT -> 6f
             item.isWoodMaterial -> 7f
             item == SurvivalItemType.FENCE || item == SurvivalItemType.WOOD_WALL -> 6f
             else -> 0f
@@ -826,7 +845,56 @@ data class RemotePlayerState(
     val level: Int = 1,
     val isUnderground: Boolean = false,
     val dungeonId: String? = null,
-    val armorTier: ArmorMaterialTier? = null
+    val armorTier: ArmorMaterialTier? = null,
+    val timestampMs: Long = 0L,
+    val renderAlpha: Float = 1f
+)
+
+data class FallingMeteoriteEvent(
+    val id: String,
+    val startX: Float,
+    val startY: Float,
+    val targetGx: Int,
+    val targetGy: Int,
+    val sizeTiles: Int,
+    val elapsedSec: Float = 0f,
+    val durationSec: Float = 1.15f
+)
+
+data class MeteorImpactEffect(
+    val id: String,
+    val cx: Float,
+    val cy: Float,
+    val sizeTiles: Int,
+    val remainingSec: Float = 2.4f,
+    val maxSec: Float = 2.4f
+)
+
+data class WorldLightningBolt(
+    val id: String,
+    val gx: Int,
+    val gy: Int,
+    val seed: Int,
+    val remainingSec: Float = 0.55f,
+    val maxSec: Float = 0.55f
+)
+
+data class TeleportEffectEvent(
+    val id: Long,
+    val x: Float,
+    val y: Float,
+    val colorArgb: Int,
+    val isArrival: Boolean,
+    val remainingSec: Float = 0.72f,
+    val maxSec: Float = 0.72f
+)
+
+data class MapExploredBounds(
+    val minGx: Int = -20,
+    val maxGx: Int = 20,
+    val minGy: Int = -20,
+    val maxGy: Int = 20,
+    val hasData: Boolean = false
 )
 
 data class TradeOfferEntry(
@@ -961,5 +1029,12 @@ data class SurvivalRenderState(
     val activeTrialPrompt: EvolutionTrialPrompt? = null,
     val mapPins: List<MapPin> = emptyList(),
     val visibleCabins: List<SurfaceCabinLayout> = emptyList(),
-    val activeChestTitle: String = "Содержимое сундука"
+    val activeChestTitle: String = "Содержимое сундука",
+    val worldGenVersion: Int = 2,
+    val fallingMeteorites: List<FallingMeteoriteEvent> = emptyList(),
+    val meteorImpacts: List<MeteorImpactEffect> = emptyList(),
+    val lightningBolts: List<WorldLightningBolt> = emptyList(),
+    val teleportEffects: List<TeleportEffectEvent> = emptyList(),
+    val screenShakeMagnitude: Float = 0f,
+    val mapExploredBounds: MapExploredBounds = MapExploredBounds()
 )

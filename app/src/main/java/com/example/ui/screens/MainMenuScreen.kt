@@ -30,10 +30,8 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,7 +81,6 @@ fun MainMenuScreen(
     onPlayClick: () -> Unit,
     onResumeClick: () -> Unit,
     onSurvivalClick: () -> Unit,
-    onMultiplayerClick: () -> Unit,
     onSkinsClick: () -> Unit,
     onCodexClick: () -> Unit,
     onSettingsClick: () -> Unit,
@@ -340,23 +337,6 @@ fun MainMenuScreen(
                         .testTag("codex_menu_button")
                 )
             }
-
-            // Multiplayer direct entry
-            FilledTonalButton(
-                onClick = onMultiplayerClick,
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("multiplayer_menu_button")
-            ) {
-                Icon(Icons.Rounded.Wifi, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Онлайн и Wi-Fi мультиплеер",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                )
-            }
         }
     }
 
@@ -471,23 +451,6 @@ fun MainMenuScreen(
                             text = if (survivalHasSave) "Выживание • Уровень $survivalLevel" else "Режим Выживания",
                             fontWeight = FontWeight.Bold
                         )
-                    }
-
-                    Button(
-                        onClick = {
-                            showModeModal = false
-                            onMultiplayerClick()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F3E5A)),
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .testTag("modal_multiplayer_button")
-                    ) {
-                        Icon(Icons.Rounded.Wifi, contentDescription = null, tint = Color(0xFF70F5A0))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Онлайн и Wi-Fi мультиплеер", fontWeight = FontWeight.Bold)
                     }
                 }
             }

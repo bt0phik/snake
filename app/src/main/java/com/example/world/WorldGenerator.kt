@@ -41,19 +41,50 @@ class WorldChunk(
     fun tileAt(localX: Int, localY: Int): TileData = tiles[localY * CHUNK_SIZE + localX]
 }
 
-class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
+class WorldGenerator(
+    private val seed: Long = FIXED_WORLD_SEED,
+    private val worldGenVersion: Int = 1
+) {
 
     private companion object {
-        // Medium-large region scale (~76 tiles across) so each biome feels substantial yet reachable
         const val REGION_SIZE = 76f
-        // ~14-tile transition band across borders where scattered cells from the next biome appear
         const val TRANSITION_MARGIN = 14f
+    }
+
+    private val regionSize: Float = if (worldGenVersion >= 2) {
+        56f + WorldNoise.hashFloat01(11, 23, seed + 511L) * 38f
+    } else {
+        REGION_SIZE
+    }
+
+    private val transitionMargin: Float = if (worldGenVersion >= 2) {
+        10f + WorldNoise.hashFloat01(31, 47, seed + 619L) * 8f
+    } else {
+        TRANSITION_MARGIN
+    }
+
+    private val warpScale: Float = if (worldGenVersion >= 2) {
+        0.009f + WorldNoise.hashFloat01(59, 71, seed + 733L) * 0.008f
+    } else {
+        0.012f
+    }
+
+    private val warpAmp: Float = if (worldGenVersion >= 2) {
+        15f + WorldNoise.hashFloat01(83, 97, seed + 857L) * 17f
+    } else {
+        20f
+    }
+
+    private val ringRotIndex: Int = if (worldGenVersion >= 2) {
+        ((WorldNoise.hash2D(13, 29, seed + 911L) and Long.MAX_VALUE) % 8L).toInt()
+    } else {
+        0
     }
 
     private val allBiomes = BiomeType.entries
     private val ringBiomes: List<BiomeType> = buildList {
         val nonStarter = allBiomes.filter { it != BiomeType.GREEN_PLAINS }.toMutableList()
-        // Deterministic shuffle using seed so all 11 biomes are guaranteed in rings 1 & 2 around spawn
+        // Deterministic shuffle using seed so all biomes are reachable while ordered uniquely per seed
         for (i in nonStarter.lastIndex downTo 1) {
             val j = ((WorldNoise.hash2D(i, 77, seed + 1337L) and Long.MAX_VALUE) % (i + 1)).toInt()
             val tmp = nonStarter[i]
@@ -63,26 +94,36 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
         addAll(nonStarter)
     }
 
+    // Seed-specific biome frequency table (v2) so each world has distinct dominant biomes & layouts
+    private val weightedBiomeBag: List<BiomeType> = if (worldGenVersion >= 2) {
+        buildList {
+            for (b in allBiomes) {
+                val w = 1 + ((WorldNoise.hash2D(b.ordinal, 919, seed + 4243L) and Long.MAX_VALUE) % 3L).toInt()
+                repeat(w) { add(b) }
+            }
+        }
+    } else {
+        allBiomes
+    }
+
     private fun biomeForCell(cellX: Int, cellY: Int): BiomeType {
         if (cellX == 0 && cellY == 0) return BiomeType.GREEN_PLAINS
         val ring = max(abs(cellX), abs(cellY))
         if (ring == 1) {
-            // 8 cells immediately around spawn -> first 8 distinct non-starter biomes
-            val ringIdx = ringIndex1(cellX, cellY)
+            val ringIdx = (ringIndex1(cellX, cellY) + ringRotIndex) % 8
             return ringBiomes[ringIdx % ringBiomes.size]
         }
         if (ring == 2) {
-            // Ensure all remaining 6 biomes appear deterministically in ring 2 before repeating
             val ringIdx = ringIndex2(cellX, cellY)
             return if (ringIdx < 6) {
                 ringBiomes[(8 + ringIdx) % ringBiomes.size]
             } else {
                 val h = WorldNoise.hash2D(cellX, cellY, seed + 701L) and Long.MAX_VALUE
-                allBiomes[(h % allBiomes.size).toInt()]
+                weightedBiomeBag[(h % weightedBiomeBag.size).toInt()]
             }
         }
         val h = WorldNoise.hash2D(cellX, cellY, seed + 701L) and Long.MAX_VALUE
-        return allBiomes[(h % allBiomes.size).toInt()]
+        return weightedBiomeBag[(h % weightedBiomeBag.size).toInt()]
     }
 
     private fun ringIndex1(cx: Int, cy: Int): Int = when {
@@ -97,7 +138,6 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
     }
 
     private fun ringIndex2(cx: Int, cy: Int): Int {
-        // Place the remaining 6 biomes in prominent cardinal/diagonal spots in ring 2
         return when {
             cx == 2 && cy == 0 -> 0
             cx == 0 && cy == 2 -> 1
@@ -111,9 +151,10 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
 
     private fun sitePosition(cellX: Int, cellY: Int): Pair<Float, Float> {
         if (cellX == 0 && cellY == 0) return 0f to 0f
-        val jx = (WorldNoise.hashFloat01(cellX, cellY, seed + 311L) - 0.5f) * (REGION_SIZE * 0.46f)
-        val jy = (WorldNoise.hashFloat01(cellX, cellY, seed + 419L) - 0.5f) * (REGION_SIZE * 0.46f)
-        return (cellX * REGION_SIZE + jx) to (cellY * REGION_SIZE + jy)
+        val jitterFactor = if (worldGenVersion >= 2) 0.54f else 0.46f
+        val jx = (WorldNoise.hashFloat01(cellX, cellY, seed + 311L) - 0.5f) * (regionSize * jitterFactor)
+        val jy = (WorldNoise.hashFloat01(cellX, cellY, seed + 419L) - 0.5f) * (regionSize * jitterFactor)
+        return (cellX * regionSize + jx) to (cellY * regionSize + jy)
     }
 
     data class BiomeEval(
@@ -125,13 +166,13 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
 
     fun evaluateBiomeAndColors(gx: Int, gy: Int): BiomeEval {
         // Low-frequency domain warp for natural winding borders
-        val warpX = (WorldNoise.fbm(gx * 0.012f, gy * 0.012f, seed + 101L, 2) - 0.5f) * 20f
-        val warpY = (WorldNoise.fbm(gx * 0.012f, gy * 0.012f, seed + 211L, 2) - 0.5f) * 20f
+        val warpX = (WorldNoise.fbm(gx * warpScale, gy * warpScale, seed + 101L, 2) - 0.5f) * warpAmp
+        val warpY = (WorldNoise.fbm(gx * warpScale, gy * warpScale, seed + 211L, 2) - 0.5f) * warpAmp
         val wx = gx + warpX
         val wy = gy + warpY
 
-        val baseCx = (wx / REGION_SIZE).roundToInt()
-        val baseCy = (wy / REGION_SIZE).roundToInt()
+        val baseCx = (wx / regionSize).roundToInt()
+        val baseCy = (wy / regionSize).roundToInt()
 
         var bestDist = Float.MAX_VALUE
         var secondDist = Float.MAX_VALUE
@@ -158,7 +199,7 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
         }
 
         val edgeMargin = secondDist - bestDist
-        if (bestBiome == secondBiome || edgeMargin >= TRANSITION_MARGIN) {
+        if (bestBiome == secondBiome || edgeMargin >= transitionMargin) {
             // Pure biome interior: 100% stable two-color checkerboard
             return BiomeEval(
                 dominantBiome = bestBiome,
@@ -169,7 +210,7 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
         }
 
         // Border transition zone: gradual scattered tiles + gentle seam softening
-        val t = (edgeMargin / TRANSITION_MARGIN).coerceIn(0f, 1f)
+        val t = (edgeMargin / transitionMargin).coerceIn(0f, 1f)
         val smoothT = t * t * (3f - 2f * t)
         val keepProb = 0.5f + 0.5f * smoothT
 
@@ -455,25 +496,13 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
                 roll < 0.95f -> AppleType.GOLDEN
                 else -> AppleType.RAINBOW
             }
-            BiomeType.ICE_LANDS -> when {
-                roll < 0.38f -> AppleType.RED
-                roll < 0.78f -> AppleType.BLUE
-                roll < 0.89f -> AppleType.CRYSTAL
-                roll < 0.95f -> AppleType.GOLDEN
-                else -> AppleType.RAINBOW
-            }
+            BiomeType.ICE_LANDS -> AppleType.BLUE
             BiomeType.FIRE_LANDS -> when {
-                roll < 0.30f -> AppleType.RED
                 roll < 0.72f -> AppleType.FIRE
-                roll < 0.88f -> AppleType.GOLDEN
-                roll < 0.94f -> AppleType.PURPLE
-                else -> AppleType.RAINBOW
+                else -> AppleType.GOLDEN
             }
             BiomeType.SKY_ISLANDS -> when {
-                roll < 0.22f -> AppleType.RED
-                roll < 0.46f -> AppleType.GOLDEN
-                roll < 0.66f -> AppleType.BLUE
-                roll < 0.80f -> AppleType.CRYSTAL
+                roll < 0.56f -> AppleType.GOLDEN
                 else -> AppleType.RAINBOW
             }
             BiomeType.MUSHROOM_WASTES -> when {
@@ -483,13 +512,7 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
                 roll < 0.95f -> AppleType.GOLDEN
                 else -> AppleType.RAINBOW
             }
-            BiomeType.CRYSTAL_CAVES -> when {
-                roll < 0.30f -> AppleType.RED
-                roll < 0.72f -> AppleType.CRYSTAL
-                roll < 0.86f -> AppleType.BLUE
-                roll < 0.94f -> AppleType.PURPLE
-                else -> AppleType.RAINBOW
-            }
+            BiomeType.CRYSTAL_CAVES -> AppleType.CRYSTAL
             BiomeType.AUTUMN_FOREST -> when {
                 roll < 0.40f -> AppleType.RED
                 roll < 0.78f -> AppleType.GOLDEN
@@ -497,13 +520,7 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
                 roll < 0.95f -> AppleType.PURPLE
                 else -> AppleType.RAINBOW
             }
-            BiomeType.TOXIC_SWAMPS -> when {
-                roll < 0.32f -> AppleType.RED
-                roll < 0.74f -> AppleType.SWAMP
-                roll < 0.87f -> AppleType.MUSHROOM
-                roll < 0.94f -> AppleType.BLUE
-                else -> AppleType.RAINBOW
-            }
+            BiomeType.TOXIC_SWAMPS -> AppleType.SWAMP
             BiomeType.LAVENDER_FIELDS -> when {
                 roll < 0.36f -> AppleType.RED
                 roll < 0.64f -> AppleType.PURPLE
@@ -511,13 +528,7 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
                 roll < 0.92f -> AppleType.MUSHROOM
                 else -> AppleType.RAINBOW
             }
-            BiomeType.DARK_WASTES -> when {
-                roll < 0.26f -> AppleType.RED
-                roll < 0.68f -> AppleType.VOID
-                roll < 0.83f -> AppleType.PURPLE
-                roll < 0.92f -> AppleType.CRYSTAL
-                else -> AppleType.RAINBOW
-            }
+            BiomeType.DARK_WASTES -> AppleType.VOID
             BiomeType.CHERRY_BLOSSOM -> when {
                 roll < 0.34f -> AppleType.RED
                 roll < 0.76f -> AppleType.SAKURA

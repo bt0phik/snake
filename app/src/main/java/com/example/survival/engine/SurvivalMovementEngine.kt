@@ -223,16 +223,18 @@ object SurvivalMovementEngine {
 
         for (node in nodes) {
             if (!node.type.requiresLoop || node.looted || node.regrowthRemainingSec > 0f) continue
-            val nx = node.gx.toFloat()
-            val ny = node.gy.toFloat()
-            if (nx < minSx - 2.2f || nx > maxSx + 2.2f || ny < minSy - 2.2f || ny > maxSy + 2.2f) continue
+            val nx = node.centerX()
+            val ny = node.centerY()
+            val margin = 2.2f + (node.sizeTiles - 1) * 0.65f
+            if (nx < minSx - margin || nx > maxSx + margin || ny < minSy - margin || ny > maxSy + margin) continue
 
-            val ratio = computeWrapRatio(points, nx, ny)
+            val ratio = computeWrapRatio(points, nx, ny, node.sizeTiles)
             if (ratio >= 0.45f) {
                 wrapRatios[node.id] = ratio
             }
             if (ratio >= 1.0f) {
-                if (points.size >= node.type.requiredSnakeLength) {
+                val reqLen = node.type.requiredSnakeLength + (node.sizeTiles - 1).coerceAtLeast(0) * 5
+                if (points.size >= reqLen) {
                     harvestable.add(node.id)
                 } else {
                     tooShort.add(node)
@@ -246,8 +248,13 @@ object SurvivalMovementEngine {
         return computeWrapRatio(points, tx, ty) >= 1.0f
     }
 
-    fun computeWrapRatio(points: List<SnakePoint>, tx: Float, ty: Float): Float {
+    fun computeWrapRatio(points: List<SnakePoint>, tx: Float, ty: Float, targetSizeTiles: Int = 1): Float {
         if (points.size < 5) return 0f
+
+        val sizeExpand = (targetSizeTiles.coerceAtLeast(1) - 1) * 0.58f
+        val outerLimit = 3.7f + sizeExpand
+        val innerLimit = 2.35f + sizeExpand
+        val gapTol = 2.2f + (targetSizeTiles.coerceAtLeast(1) - 1) * 0.65f
 
         var totalSweep = 0.0
         var minDist = Float.MAX_VALUE
@@ -261,13 +268,13 @@ object SurvivalMovementEngine {
             val dy = a.y - ty
             val d = hypot(dx, dy)
             if (d < minDist) minDist = d
-            if (d <= 3.7f) {
+            if (d <= outerLimit) {
                 nearbyCount++
                 val q = (if (dx >= 0f) 0 else 1) or (if (dy >= 0f) 0 else 2)
                 quadMask = quadMask or (1 shl q)
 
                 val dNext = hypot(b.x - tx, b.y - ty)
-                if (dNext <= 3.9f) {
+                if (dNext <= outerLimit + 0.25f) {
                     val ang1 = atan2(dy.toDouble(), dx.toDouble())
                     val ang2 = atan2((b.y - ty).toDouble(), (b.x - tx).toDouble())
                     var diff = ang2 - ang1
@@ -282,13 +289,13 @@ object SurvivalMovementEngine {
         val ldy = last.y - ty
         val dLast = hypot(ldx, ldy)
         if (dLast < minDist) minDist = dLast
-        if (dLast <= 3.7f) {
+        if (dLast <= outerLimit) {
             nearbyCount++
             val q = (if (ldx >= 0f) 0 else 1) or (if (ldy >= 0f) 0 else 2)
             quadMask = quadMask or (1 shl q)
         }
 
-        if (minDist > 2.35f || nearbyCount < 5) return 0f
+        if (minDist > innerLimit || nearbyCount < 5) return 0f
 
         val quadCount = Integer.bitCount(quadMask)
         val targetSweep = 1.52 * PI // ~274 degrees across all 4 quadrants
@@ -302,7 +309,7 @@ object SurvivalMovementEngine {
         if (quadCount >= 3) {
             val head = points[0]
             for (k in 5 until points.size) {
-                if (hypot(head.x - points[k].x, head.y - points[k].y) <= 2.2f) {
+                if (hypot(head.x - points[k].x, head.y - points[k].y) <= gapTol) {
                     if (pointInPolygon(points, k + 1, tx, ty)) {
                         return 1.0f
                     }
@@ -361,7 +368,7 @@ object SurvivalMovementEngine {
                 n.type == ResourceNodeType.EVOLUTION_SHRINE
             ) continue
             if (n.type.requiresLoop && points.size < n.type.requiredSnakeLength) continue
-            if (pointInPolygon(poly, count, n.gx.toFloat(), n.gy.toFloat())) {
+            if (pointInPolygon(poly, count, n.centerX(), n.centerY())) {
                 nodeIds.add(n.id)
             }
         }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,9 +26,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddLocationAlt
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -41,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.BiomeType
+import com.example.survival.engine.SurvivalInventoryHelper
+import com.example.survival.model.SurvivalItemType
 import com.example.survival.model.SurvivalRenderState
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -70,6 +77,7 @@ fun InteractiveMapOverlay(
     onRefreshMap: () -> Unit,
     onAddMapPin: (Int, Int, String) -> Unit = { _, _, _ -> },
     onRemoveMapPin: (String) -> Unit = {},
+    onTeleportToPlayer: (String) -> Unit = {},
     onClose: () -> Unit
 ) {
     LaunchedEffect(Unit) {
@@ -79,10 +87,21 @@ fun InteractiveMapOverlay(
     val head = state.snakePoints.firstOrNull()
     val playerX = head?.x ?: 0f
     val playerY = head?.y ?: 0f
+    val latestPlayerX by rememberUpdatedState(playerX)
+    val latestPlayerY by rememberUpdatedState(playerY)
+    val latestBounds by rememberUpdatedState(state.mapExploredBounds)
+    val latestRemotePlayers by rememberUpdatedState(state.remotePlayers)
     var zoom by remember { mutableFloatStateOf(1.1f) }
     var panX by remember { mutableFloatStateOf(0f) }
     var panY by remember { mutableFloatStateOf(0f) }
     var pinMode by remember { mutableStateOf(false) }
+    var selectedPlayerId by remember { mutableStateOf<String?>(null) }
+    val selectedPlayer = remember(state.remotePlayers, selectedPlayerId) {
+        state.remotePlayers.firstOrNull { it.playerId == selectedPlayerId }
+    }
+    val teleportPotionCount = remember(state.inventory) {
+        SurvivalInventoryHelper.countItem(state.inventory, SurvivalItemType.PLAYER_TELEPORT_POTION)
+    }
 
     Dialog(
         onDismissRequest = onClose,
@@ -149,14 +168,14 @@ fun InteractiveMapOverlay(
                             color = if (pinMode) Color(0xFFFFD54F) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
                             shape = RoundedCornerShape(18.dp)
                         )
-                        .pointerInput(pinMode, playerX, playerY, zoom, panX, panY) {
+                        .pointerInput(pinMode, playerX, playerY, zoom, panX, panY, state.isUnderground) {
                             detectTapGestures { tapOffset ->
+                                val basePx = (minOf(size.width, size.height).toFloat() / 74f) * zoom
+                                val cx = size.width * 0.5f
+                                val cy = size.height * 0.5f
+                                val centerWorldX = playerX + panX
+                                val centerWorldY = playerY + panY
                                 if (pinMode) {
-                                    val basePx = (minOf(size.width, size.height).toFloat() / 74f) * zoom
-                                    val cx = size.width * 0.5f
-                                    val cy = size.height * 0.5f
-                                    val centerWorldX = playerX + panX
-                                    val centerWorldY = playerY + panY
                                     val tapGx = (centerWorldX + (tapOffset.x - cx) / basePx).roundToInt()
                                     val tapGy = (centerWorldY + (tapOffset.y - cy) / basePx).roundToInt()
                                     val nearPin = state.mapPins.firstOrNull {
@@ -169,16 +188,43 @@ fun InteractiveMapOverlay(
                                         onAddMapPin(tapGx, tapGy, "Метка ($tapGx, $tapGy)")
                                     }
                                     pinMode = false
+                                } else {
+                                    val hitRadiusPx = 28.dp.toPx()
+                                    var tappedPlayerId: String? = null
+                                    var bestDist = hitRadiusPx
+                                    for (rp in latestRemotePlayers) {
+                                        if (rp.isUnderground != state.isUnderground) continue
+                                        val rHead = rp.snakePoints.firstOrNull() ?: continue
+                                        val sx = cx + (rHead.x - centerWorldX) * basePx
+                                        val sy = cy + (rHead.y - centerWorldY) * basePx
+                                        val d = hypot(tapOffset.x - sx, tapOffset.y - sy)
+                                        if (d <= bestDist) {
+                                            bestDist = d
+                                            tappedPlayerId = rp.playerId
+                                        }
+                                    }
+                                    selectedPlayerId = if (tappedPlayerId != null) {
+                                        if (selectedPlayerId == tappedPlayerId) null else tappedPlayerId
+                                    } else {
+                                        null
+                                    }
                                 }
                             }
                         }
                         .pointerInput(Unit) {
                             detectTransformGestures { _, pan, gestureZoom, _ ->
-                                zoom = (zoom * gestureZoom).coerceIn(0.45f, 4.5f)
+                                zoom = (zoom * gestureZoom).coerceIn(0.12f, 5.0f)
                                 val scalePx = (minOf(size.width, size.height).toFloat() / 74f) * zoom
-                                if (scalePx > 0.5f) {
-                                    panX = (panX - pan.x / scalePx).coerceIn(-110f, 110f)
-                                    panY = (panY - pan.y / scalePx).coerceIn(-110f, 110f)
+                                if (scalePx > 0.25f) {
+                                    val b = latestBounds
+                                    val px = latestPlayerX
+                                    val py = latestPlayerY
+                                    val minPanX = if (b.hasData) (b.minGx - px - 24f).coerceAtMost(-45f) else -140f
+                                    val maxPanX = if (b.hasData) (b.maxGx - px + 24f).coerceAtLeast(45f) else 140f
+                                    val minPanY = if (b.hasData) (b.minGy - py - 24f).coerceAtMost(-45f) else -140f
+                                    val maxPanY = if (b.hasData) (b.maxGy - py + 24f).coerceAtLeast(45f) else 140f
+                                    panX = (panX - pan.x / scalePx).coerceIn(minPanX, maxPanX)
+                                    panY = (panY - pan.y / scalePx).coerceIn(minPanY, maxPanY)
                                 }
                             }
                         }
@@ -252,6 +298,14 @@ fun InteractiveMapOverlay(
                             val rHead = rp.snakePoints.firstOrNull() ?: continue
                             val sx = cx + (rHead.x - centerWorldX) * basePx
                             val sy = cy + (rHead.y - centerWorldY) * basePx
+                            if (rp.playerId == selectedPlayerId) {
+                                drawCircle(
+                                    color = Color(0xFF39E6DC).copy(alpha = 0.85f),
+                                    radius = 10.5.dp.toPx(),
+                                    center = Offset(sx, sy),
+                                    style = Stroke(width = 2.2.dp.toPx())
+                                )
+                            }
                             drawCircle(Color.White, 6.5.dp.toPx(), Offset(sx, sy))
                             drawCircle(Color(rp.colorArgb), 4.5.dp.toPx(), Offset(sx, sy))
                         }
@@ -278,22 +332,154 @@ fun InteractiveMapOverlay(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         FilledTonalIconButton(
-                            onClick = { zoom = (zoom * 1.35f).coerceAtMost(4.5f) },
-                            modifier = Modifier.size(44.dp).testTag("map_zoom_in")
+                            onClick = { zoom = (zoom * 1.35f).coerceAtMost(5.0f) },
+                            modifier = Modifier.size(48.dp).testTag("map_zoom_in")
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = "Приблизить")
                         }
                         FilledTonalIconButton(
-                            onClick = { zoom = (zoom / 1.35f).coerceAtLeast(0.45f) },
-                            modifier = Modifier.size(44.dp).testTag("map_zoom_out")
+                            onClick = { zoom = (zoom / 1.35f).coerceAtLeast(0.12f) },
+                            modifier = Modifier.size(48.dp).testTag("map_zoom_out")
                         ) {
                             Icon(Icons.Rounded.Remove, contentDescription = "Отдалить")
                         }
                         FilledTonalIconButton(
                             onClick = { panX = 0f; panY = 0f; zoom = 1.15f },
-                            modifier = Modifier.size(44.dp).testTag("map_center_player")
+                            modifier = Modifier.size(48.dp).testTag("map_center_player")
                         ) {
                             Icon(Icons.Rounded.MyLocation, contentDescription = "К змейке")
+                        }
+                    }
+                }
+
+                // Multiplayer Teammate Selector Chips
+                if (state.remotePlayers.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        state.remotePlayers.forEach { rp ->
+                            val isSelected = rp.playerId == selectedPlayerId
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    if (isSelected) {
+                                        selectedPlayerId = null
+                                    } else {
+                                        selectedPlayerId = rp.playerId
+                                        if (rp.isUnderground == state.isUnderground) {
+                                            rp.snakePoints.firstOrNull()?.let { rh ->
+                                                panX = rh.x - playerX
+                                                panY = rh.y - playerY
+                                            }
+                                        }
+                                    }
+                                },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(rp.colorArgb))
+                                    )
+                                },
+                                label = {
+                                    val layerNote = if (rp.isUnderground) " (Подз.)" else ""
+                                    Text("${rp.name}$layerNote", maxLines = 1)
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("map_player_chip_${rp.playerId}")
+                            )
+                        }
+                    }
+                }
+
+                // Selected Player Info & Potion Teleport Card
+                if (selectedPlayer != null) {
+                    val rp = selectedPlayer
+                    val rHead = rp.snakePoints.firstOrNull()
+                    val locationSummary = when {
+                        rp.isUnderground != state.isUnderground -> if (rp.isUnderground) "В подземелье" else "На поверхности"
+                        rHead != null -> "Рядом • ~${hypot(rHead.x - playerX, rHead.y - playerY).roundToInt()} кл."
+                        else -> "На карте"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                        tonalElevation = 4.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("map_player_info_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(rp.colorArgb))
+                                        .border(1.5.dp, Color.White, CircleShape)
+                                )
+                                Column {
+                                    Text(
+                                        text = "${rp.name} • Ур. ${rp.level}",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Text(
+                                        text = "$locationSummary • HP ${rp.hp.toInt()}/${rp.maxHp.toInt()}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                                    )
+                                    Text(
+                                        text = if (teleportPotionCount > 0) {
+                                            "Зелья телепортации: $teleportPotionCount"
+                                        } else {
+                                            "Нужно Зелье телепортации (верстак / торговец)"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (teleportPotionCount > 0) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.error
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    onTeleportToPlayer(rp.playerId)
+                                    selectedPlayerId = null
+                                    onClose()
+                                },
+                                enabled = teleportPotionCount > 0,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("map_teleport_player_button")
+                            ) {
+                                Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Телепортироваться", maxLines = 1)
+                            }
                         }
                     }
                 }

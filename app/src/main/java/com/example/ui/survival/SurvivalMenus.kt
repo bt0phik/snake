@@ -240,6 +240,7 @@ fun SurvivalMapDialog(
     onRefreshMap: () -> Unit = {},
     onAddMapPin: (Int, Int, String) -> Unit = { _, _, _ -> },
     onRemoveMapPin: (String) -> Unit = {},
+    onTeleportToPlayer: (String) -> Unit = {},
     onClose: () -> Unit
 ) {
     Dialog(
@@ -251,6 +252,7 @@ fun SurvivalMapDialog(
             onRefreshMap = onRefreshMap,
             onAddMapPin = onAddMapPin,
             onRemoveMapPin = onRemoveMapPin,
+            onTeleportToPlayer = onTeleportToPlayer,
             onClose = onClose
         )
     }
@@ -491,6 +493,7 @@ fun SurvivalInventoryDialog(
                                             activeItem.isPlaceable -> "Поставить"
                                             activeItem.category == ItemCategory.SEEDS -> "Посадить"
                                             activeItem == SurvivalItemType.TELEPORT_CRYSTAL -> "Телепорт"
+                                            activeItem == SurvivalItemType.PLAYER_TELEPORT_POTION -> "К игроку"
                                             activeItem == SurvivalItemType.HEALING_POTION -> "Выпить"
                                             activeItem == SurvivalItemType.SPEED_CRYSTAL -> "Применить"
                                             activeItem.hungerRestore > 0f || activeItem.growthSegments > 0 || activeItem.hpRestore > 0f || activeItem.foodEffect != FoodEffectType.NONE -> "Съесть"
@@ -2398,6 +2401,7 @@ fun SurvivalMenuOverlayHost(
     onRefreshMap: () -> Unit = {},
     onAddMapPin: (Int, Int, String) -> Unit = { _, _, _ -> },
     onRemoveMapPin: (String) -> Unit = {},
+    onTeleportToPlayer: (String) -> Unit = {},
     onTakeChestItem: (Int, Int?) -> Unit = { _, _ -> },
     onStoreToChest: (Int, Int?) -> Unit = { _, _ -> },
     onSwapChestSlots: (Int, Int) -> Unit = { _, _ -> },
@@ -2447,6 +2451,7 @@ fun SurvivalMenuOverlayHost(
             onRefreshMap = onRefreshMap,
             onAddMapPin = onAddMapPin,
             onRemoveMapPin = onRemoveMapPin,
+            onTeleportToPlayer = onTeleportToPlayer,
             onClose = onDismissMapDialog
         )
     } else {

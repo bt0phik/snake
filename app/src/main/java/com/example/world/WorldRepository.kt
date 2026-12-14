@@ -98,7 +98,7 @@ class WorldRepository(
         return removed
     }
 
-    fun ensureChunksAround(centerGx: Int, centerGy: Int, chunkRadius: Int = 2) {
+    fun ensureChunksAround(centerGx: Int, centerGy: Int, chunkRadius: Int = 2, elapsedTimeSec: Float = 0f) {
         val ccx = Math.floorDiv(centerGx, CHUNK_SIZE)
         val ccy = Math.floorDiv(centerGy, CHUNK_SIZE)
         for (dy in -chunkRadius..chunkRadius) {
@@ -107,14 +107,14 @@ class WorldRepository(
                 if (chunk.isRewardGrove && chunk.secret != null) {
                     val groveKey = packPos(ccx + dx, ccy + dy)
                     if (spawnedRewardGroves.add(groveKey)) {
-                        spawnGroveRewardApples(chunk.secret.pos, chunk.tiles[0].dominantBiome)
+                        spawnGroveRewardApples(chunk.secret.pos, chunk.tiles[0].dominantBiome, elapsedTimeSec)
                     }
                 }
             }
         }
     }
 
-    private fun spawnGroveRewardApples(center: GridPos, biome: BiomeType) {
+    private fun spawnGroveRewardApples(center: GridPos, biome: BiomeType, elapsedTimeSec: Float = 0f) {
         val offsets = listOf(GridPos(-1, 0), GridPos(1, 0), GridPos(0, -1), GridPos(0, 1))
         var placed = 0
         for (off in offsets) {
@@ -127,7 +127,8 @@ class WorldRepository(
                 activeApples[key] = AppleItem(
                     pos = GridPos(ax, ay),
                     type = rareApple,
-                    phaseOffset = placed * 1.4f
+                    phaseOffset = placed * 1.4f,
+                    spawnTimeSec = elapsedTimeSec
                 )
                 placed++
             }
@@ -215,7 +216,8 @@ class WorldRepository(
         head: GridPos,
         snakeBodySet: Set<Long>,
         random: Random,
-        targetCount: Int = 24
+        targetCount: Int = 24,
+        elapsedTimeSec: Float = 0f
     ) {
         val iterator = activeApples.entries.iterator()
         var nearbyCount = 0
@@ -237,7 +239,7 @@ class WorldRepository(
             val r = 4f + random.nextFloat() * 7f
             val ax = head.x + round(cos(angle) * r).toInt()
             val ay = head.y + round(sin(angle) * r).toInt()
-            if (tryPlaceApple(ax, ay, snakeBodySet, random, forceStarterVariety = activeApples.isEmpty())) {
+            if (tryPlaceApple(ax, ay, snakeBodySet, random, forceStarterVariety = activeApples.isEmpty(), elapsedTimeSec = elapsedTimeSec)) {
                 nearbyCount++
             }
         }
@@ -249,7 +251,7 @@ class WorldRepository(
             val r = 7f + random.nextFloat() * 20f
             val ax = head.x + round(cos(angle) * r).toInt()
             val ay = head.y + round(sin(angle) * r).toInt()
-            tryPlaceApple(ax, ay, snakeBodySet, random, forceStarterVariety = false)
+            tryPlaceApple(ax, ay, snakeBodySet, random, forceStarterVariety = false, elapsedTimeSec = elapsedTimeSec)
         }
     }
 
@@ -258,7 +260,8 @@ class WorldRepository(
         gy: Int,
         snakeBodySet: Set<Long>,
         random: Random,
-        forceStarterVariety: Boolean
+        forceStarterVariety: Boolean,
+        elapsedTimeSec: Float = 0f
     ): Boolean {
         val key = packPos(gx, gy)
         if (key in activeApples || key in snakeBodySet) return false
@@ -273,7 +276,8 @@ class WorldRepository(
         activeApples[key] = AppleItem(
             pos = GridPos(gx, gy),
             type = appleType,
-            phaseOffset = random.nextFloat() * 6.283185f
+            phaseOffset = random.nextFloat() * 6.283185f,
+            spawnTimeSec = elapsedTimeSec
         )
         return true
     }
