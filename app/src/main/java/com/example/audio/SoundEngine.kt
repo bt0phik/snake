@@ -267,6 +267,26 @@ class SoundEngine {
         )
     }
 
+    fun playBarrierActivate() {
+        if (!settings.sfxEnabled) return
+        playToneSequence(
+            floatArrayOf(493.88f, 659.25f, 987.77f),
+            noteDurationMs = 55,
+            decay = 7.0f,
+            gain = 0.26f
+        )
+    }
+
+    fun playBarrierExplosion() {
+        if (!settings.sfxEnabled) return
+        playToneSequence(
+            floatArrayOf(220f, 164.81f, 329.63f, 523.25f),
+            noteDurationMs = 50,
+            decay = 6.2f,
+            gain = 0.34f
+        )
+    }
+
     private fun playToneSequence(
         freqs: FloatArray,
         noteDurationMs: Int,

@@ -107,11 +107,21 @@ enum class ResourceNodeType(
     CACTUS_TREE("Кактус", requiresLoop = true, blocksMovement = true, Color(0xFF4CA862), Color(0xFF83D496), 0.70f, requiredSnakeLength = 8),
     MAGIC_TREE("Магическое дерево", requiresLoop = true, blocksMovement = true, Color(0xFF8E5CD9), Color(0xFFD5B0FF), 0.90f, requiredSnakeLength = 12),
     MUSHROOM_TREE("Гигантский гриб", requiresLoop = true, blocksMovement = true, Color(0xFFDF68AB), Color(0xFFFFD1EE), 0.75f, requiredSnakeLength = 10),
+    HONEY_TREE("Медовое дерево", requiresLoop = true, blocksMovement = true, Color(0xFFF2AE2E), Color(0xFF8A5629), 0.80f, requiredSnakeLength = 10),
+    SAKURA_TREE("Сакура", requiresLoop = true, blocksMovement = true, Color(0xFFF28AB8), Color(0xFF7A5248), 0.75f, requiredSnakeLength = 9),
+    AUTUMN_TREE("Осенний клён", requiresLoop = true, blocksMovement = true, Color(0xFFE0713B), Color(0xFF7D5236), 0.80f, requiredSnakeLength = 10),
+    FROST_PINE("Северная ель", requiresLoop = true, blocksMovement = true, Color(0xFF4E8C88), Color(0xFFCDEEFF), 0.80f, requiredSnakeLength = 10),
+    DARK_TREE("Тёмный дуб", requiresLoop = true, blocksMovement = true, Color(0xFF4F3E69), Color(0xFF2B2238), 0.88f, requiredSnakeLength = 12),
     ROCK("Камень", requiresLoop = true, blocksMovement = true, Color(0xFF7D8794), Color(0xFFB5BFC9), 0.75f, requiredSnakeLength = 8),
+    ASH_ROCK("Вулканическая порода", requiresLoop = true, blocksMovement = true, Color(0xFF4A363B), Color(0xFFFF7A3B), 0.88f, requiredSnakeLength = 12),
     IRON_VEIN("Железная руда", requiresLoop = true, blocksMovement = true, Color(0xFF8A6756), Color(0xFFE0B499), 0.85f, requiredSnakeLength = 10),
     COAL_VEIN("Угольная жила", requiresLoop = true, blocksMovement = true, Color(0xFF2D3138), Color(0xFF6B7382), 0.70f, requiredSnakeLength = 8),
     CRYSTAL_CLUSTER("Кристалл", requiresLoop = true, blocksMovement = true, Color(0xFF39E6DC), Color(0xFFC2FFF9), 0.85f, requiredSnakeLength = 10),
     OBSIDIAN_NODE("Залежи обсидиана", requiresLoop = true, blocksMovement = true, Color(0xFF362742), Color(0xFFFF7A3B), 0.95f, requiredSnakeLength = 14),
+    CORAL_CLUSTER("Коралловый риф", requiresLoop = true, blocksMovement = true, Color(0xFFFF6D8A), Color(0xFF70F5FF), 0.75f, requiredSnakeLength = 8),
+    HONEY_HIVE_NODE("Пчелиный улей", requiresLoop = false, blocksMovement = false, Color(0xFFF5B82E), Color(0xFFFFF0A1)),
+    NECTAR_FLOWER("Нектарный цветок", requiresLoop = false, blocksMovement = false, Color(0xFFFFD147), Color(0xFFFF8AA8)),
+    SWAMP_REED("Болотный камыш", requiresLoop = false, blocksMovement = false, Color(0xFF689E4A), Color(0xFF9CD46A)),
     STUMP("Пень", requiresLoop = false, blocksMovement = false, Color(0xFF9C724D), Color(0xFFC99B70)),
     MUSHROOM_PICK("Гриб", requiresLoop = false, blocksMovement = false, Color(0xFFD96A43), Color(0xFFF5E6D3)),
     GLOW_MUSHROOM_PICK("Светящийся гриб", requiresLoop = false, blocksMovement = false, Color(0xFFE378DD), Color(0xFFFFD6FC)),
@@ -133,7 +143,13 @@ enum class ResourceNodeType(
     MINECART_PROP("Старая вагонетка", requiresLoop = false, blocksMovement = true, Color(0xFF565F6B), Color(0xFFE0A958)),
     METEORITE("Метеорит", requiresLoop = true, blocksMovement = true, Color(0xFF4B475C), Color(0xFFFF8C42), 0.95f, requiredSnakeLength = 12),
     PLANTED_CROP("Росток", requiresLoop = false, blocksMovement = false, Color(0xFF63BA68), Color(0xFFA8EBA6)),
-    EVOLUTION_SHRINE("Место силы", requiresLoop = false, blocksMovement = false, Color(0xFFA66BFF), Color(0xFFFFE082))
+    EVOLUTION_SHRINE("Место силы", requiresLoop = false, blocksMovement = false, Color(0xFFA66BFF), Color(0xFFFFE082));
+
+    val isTree: Boolean
+        get() = this == YOUNG_TREE || this == TREE || this == LARGE_TREE ||
+            this == CACTUS_TREE || this == MAGIC_TREE || this == MUSHROOM_TREE ||
+            this == HONEY_TREE || this == SAKURA_TREE || this == AUTUMN_TREE ||
+            this == FROST_PINE || this == DARK_TREE
 }
 
 data class ResourceNode(
@@ -656,8 +672,30 @@ data class SurfaceCabinLayout(
     val furniture: List<Pair<GridPos, CabinFurnitureKind>>,
     val wallColorArgb: Int,
     val roofColorArgb: Int,
-    val floorColorArgb: Int
-)
+    val floorColorArgb: Int,
+    val roofShapeKind: Int = 0
+) {
+    val minX: Int
+        get() = minOf(
+            wallPositions.minOfOrNull { it.x } ?: (anchorGx - 3),
+            floorPositions.minOfOrNull { it.x } ?: (anchorGx - 3)
+        )
+    val maxX: Int
+        get() = maxOf(
+            wallPositions.maxOfOrNull { it.x } ?: (anchorGx + 3),
+            floorPositions.maxOfOrNull { it.x } ?: (anchorGx + 3)
+        )
+    val minY: Int
+        get() = minOf(
+            wallPositions.minOfOrNull { it.y } ?: (anchorGy - 3),
+            floorPositions.minOfOrNull { it.y } ?: (anchorGy - 3)
+        )
+    val maxY: Int
+        get() = maxOf(
+            wallPositions.maxOfOrNull { it.y } ?: (anchorGy + 2),
+            floorPositions.maxOfOrNull { it.y } ?: (anchorGy + 2)
+        )
+}
 
 data class MapPin(
     val id: String,
@@ -690,9 +728,71 @@ enum class SurvivalPanel {
     INVENTORY,
     EQUIPMENT,
     CRAFTING,
+    FURNACE,
+    ANVIL,
     SKILLS_QUESTS,
     MERCHANT,
     TRADE
+}
+
+data class FurnaceSmeltRecipe(
+    val input: SurvivalItemType,
+    val inputCount: Int,
+    val output: SurvivalItemType,
+    val outputCount: Int,
+    val smeltDurationSec: Float = 3.0f
+)
+
+data class FurnaceState(
+    val id: String,
+    val inputItem: SurvivalItemType? = null,
+    val inputCount: Int = 0,
+    val fuelItem: SurvivalItemType? = null,
+    val fuelCount: Int = 0,
+    val outputItem: SurvivalItemType? = null,
+    val outputCount: Int = 0,
+    val burnRemainingSec: Float = 0f,
+    val burnTotalSec: Float = 0f,
+    val smeltProgress: Float = 0f,
+    val smeltDurationSec: Float = 3.0f
+) {
+    val isBurning: Boolean get() = burnRemainingSec > 0.01f
+}
+
+object FurnaceSmeltCatalog {
+    fun findSmeltRecipe(item: SurvivalItemType?): FurnaceSmeltRecipe? {
+        if (item == null) return null
+        return when (item) {
+            SurvivalItemType.IRON_ORE -> FurnaceSmeltRecipe(item, 1, SurvivalItemType.IRON_INGOT, 1, 3.2f)
+            SurvivalItemType.SAND -> FurnaceSmeltRecipe(item, 2, SurvivalItemType.CRYSTAL_BRICK, 1, 3.0f)
+            SurvivalItemType.OBSIDIAN -> FurnaceSmeltRecipe(item, 2, SurvivalItemType.HEAT_MATERIAL, 1, 3.8f)
+            SurvivalItemType.HONEYCOMB -> FurnaceSmeltRecipe(item, 1, SurvivalItemType.BEESWAX, 2, 2.2f)
+            else -> if (item.isWoodMaterial) {
+                FurnaceSmeltRecipe(item, 2, SurvivalItemType.COAL, 1, 2.6f)
+            } else {
+                null
+            }
+        }
+    }
+
+    fun fuelBurnDurationSec(item: SurvivalItemType?): Float {
+        if (item == null) return 0f
+        return when {
+            item == SurvivalItemType.COAL -> 16f
+            item == SurvivalItemType.BEESWAX -> 10f
+            item.isWoodMaterial -> 7f
+            item == SurvivalItemType.FENCE || item == SurvivalItemType.WOOD_WALL -> 6f
+            else -> 0f
+        }
+    }
+
+    val displayRecipes: List<FurnaceSmeltRecipe> = listOf(
+        FurnaceSmeltRecipe(SurvivalItemType.IRON_ORE, 1, SurvivalItemType.IRON_INGOT, 1, 3.2f),
+        FurnaceSmeltRecipe(SurvivalItemType.SAND, 2, SurvivalItemType.CRYSTAL_BRICK, 1, 3.0f),
+        FurnaceSmeltRecipe(SurvivalItemType.OBSIDIAN, 2, SurvivalItemType.HEAT_MATERIAL, 1, 3.8f),
+        FurnaceSmeltRecipe(SurvivalItemType.HONEYCOMB, 1, SurvivalItemType.BEESWAX, 2, 2.2f),
+        FurnaceSmeltRecipe(SurvivalItemType.WOOD, 2, SurvivalItemType.COAL, 1, 2.6f)
+    )
 }
 
 data class SurvivalHudNotice(
@@ -813,9 +913,14 @@ data class SurvivalRenderState(
     val openPanel: SurvivalPanel = SurvivalPanel.NONE,
     val nearWorkbench: Boolean = false,
     val nearCampfire: Boolean = false,
+    val nearFurnace: Boolean = false,
+    val nearAnvil: Boolean = false,
     val nearChest: Boolean = false,
     val nearBed: Boolean = false,
     val nearMerchant: MerchantNpc? = null,
+    val activeFurnaceId: String? = null,
+    val activeFurnaceState: FurnaceState? = null,
+    val burningFurnaceIds: Set<String> = emptySet(),
     val contextActionLabel: String? = null,
     val attackCooldownRatio: Float = 0f,
     val activeNotice: SurvivalHudNotice? = null,

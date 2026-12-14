@@ -276,6 +276,10 @@ fun SnakeWorldApp(
                                         }
                                         true
                                     }
+                                    Key.B, Key.E -> {
+                                        viewModel.activateBarrier()
+                                        true
+                                    }
                                     else -> false
                                 }
                             } else {
@@ -289,7 +293,8 @@ fun SnakeWorldApp(
                         skinStyle = activeStyle,
                         getTile = viewModel::getTileForRender,
                         getVisibleSecrets = viewModel::getVisibleSecretsForRender,
-                        onDirectionSwipe = viewModel::queueDirection
+                        onDirectionSwipe = viewModel::queueDirection,
+                        onDoubleTapBarrier = viewModel::activateBarrier
                     )
 
                     HudOverlay(
@@ -415,7 +420,8 @@ fun SnakeWorldApp(
                         getSurfaceStructureInfoAt = survivalViewModel::getSurfaceStructureInfoAt,
                         getSurfaceBiomeAt = survivalViewModel::getSurfaceBiomeAt,
                         controlMode = audioSettings.controlMode,
-                        onTouchMoveInput = survivalViewModel::onTouchMoveInput
+                        onTouchMoveInput = survivalViewModel::onTouchMoveInput,
+                        onWorldTap = survivalViewModel::interactAtWorldPos
                     )
 
                     SurvivalHud(
@@ -486,7 +492,13 @@ fun SnakeWorldApp(
                         onSwapChestSlots = survivalViewModel::swapOrMergeChestSlots,
                         onSplitChestSlot = survivalViewModel::splitChestSlot,
                         onTakeAllFromChest = survivalViewModel::takeAllFromActiveChest,
-                        onCloseChest = survivalViewModel::closeActiveChest
+                        onCloseChest = survivalViewModel::closeActiveChest,
+                        onOpenNearestFurnace = survivalViewModel::openNearestFurnace,
+                        onDepositFurnaceInput = survivalViewModel::depositFurnaceInput,
+                        onDepositFurnaceFuel = survivalViewModel::depositFurnaceFuel,
+                        onWithdrawFurnaceInput = survivalViewModel::withdrawFurnaceInput,
+                        onWithdrawFurnaceFuel = survivalViewModel::withdrawFurnaceFuel,
+                        onTakeFurnaceOutput = survivalViewModel::takeFurnaceOutput
                     )
                 }
             }

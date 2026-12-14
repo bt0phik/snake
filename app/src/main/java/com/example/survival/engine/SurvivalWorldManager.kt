@@ -85,36 +85,53 @@ class SurvivalWorldManager(
         var data: com.example.survival.model.WorldCreature
     )
 
+    private class ChunkSurfaceData(
+        val dominantBiomes: Array<BiomeType>,
+        val tileBiomes: Array<BiomeType>,
+        val tileArgbs: IntArray
+    )
+
+    private val terrainLock = Any()
+
+    private val chunkSurfaceCache = object : LinkedHashMap<Long, ChunkSurfaceData>(200, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ChunkSurfaceData>?): Boolean {
+            return size > 240
+        }
+    }
+
     private val chunkNodeCache = object : LinkedHashMap<String, List<ResourceNode>>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<ResourceNode>>?): Boolean {
-            return size > 120
+            return size > 140
         }
     }
 
     private val cabinSectorCache = object : LinkedHashMap<Long, SurfaceCabinLayout?>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, SurfaceCabinLayout?>?): Boolean {
-            return size > 180
+            return size > 200
         }
     }
 
     fun reset(newSeed: Long) {
-        seed = newSeed
-        surfaceGen = WorldGenerator(newSeed)
-        nodeOverrides.clear()
-        dynamicNodes.clear()
-        floorStructures.clear()
-        structures.clear()
-        doorOpenStates.clear()
-        chestInventories.clear()
-        exploredSurface.clear()
-        exploredUnderground.clear()
-        mapPins.clear()
-        creatures.clear()
-        merchants.clear()
-        dungeons.clear()
-        savedDungeonSummaries.clear()
-        chunkNodeCache.clear()
-        cabinSectorCache.clear()
+        synchronized(terrainLock) {
+            seed = newSeed
+            surfaceGen = WorldGenerator(newSeed)
+            nodeOverrides.clear()
+            dynamicNodes.clear()
+            floorStructures.clear()
+            structures.clear()
+            doorOpenStates.clear()
+            chestInventories.clear()
+            exploredSurface.clear()
+            exploredUnderground.clear()
+            mapPins.clear()
+            creatures.clear()
+            merchants.clear()
+            dungeons.clear()
+            savedDungeonSummaries.clear()
+            chunkSurfaceCache.clear()
+            chunkNodeCache.clear()
+            cabinSectorCache.clear()
+        }
     }
 
     fun layerPrefix(isUnderground: Boolean): String = if (isUnderground) "ug" else "sf"
@@ -123,11 +140,58 @@ class SurvivalWorldManager(
         return if (isUnderground && dungeonId != null) "$dungeonId:$gx:$gy" else "${layerPrefix(isUnderground)}:$gx:$gy"
     }
 
-    fun surfaceBiomeAt(gx: Int, gy: Int): BiomeType = surfaceGen.evaluateBiomeAndColors(gx, gy).dominantBiome
+    private fun getChunkSurfaceData(cx: Int, cy: Int): ChunkSurfaceData {
+        val key = packPos(cx, cy)
+        synchronized(terrainLock) {
+            chunkSurfaceCache[key]?.let { return it }
+        }
+        val gen = surfaceGen
+        val baseX = cx * CHUNK_SIZE
+        val baseY = cy * CHUNK_SIZE
+        val dom = Array(CHUNK_SIZE * CHUNK_SIZE) { BiomeType.GREEN_PLAINS }
+        val tiles = Array(CHUNK_SIZE * CHUNK_SIZE) { BiomeType.GREEN_PLAINS }
+        val argbs = IntArray(CHUNK_SIZE * CHUNK_SIZE)
+        var idx = 0
+        for (ly in 0 until CHUNK_SIZE) {
+            val gy = baseY + ly
+            for (lx in 0 until CHUNK_SIZE) {
+                val gx = baseX + lx
+                val eval = gen.evaluateBiomeAndColors(gx, gy)
+                dom[idx] = eval.dominantBiome
+                tiles[idx] = eval.tileBiome
+                argbs[idx] = if (((gx + gy) and 1) == 0) eval.lightArgb else eval.darkArgb
+                idx++
+            }
+        }
+        val built = ChunkSurfaceData(dom, tiles, argbs)
+        synchronized(terrainLock) {
+            chunkSurfaceCache[key] = built
+        }
+        return built
+    }
+
+    fun surfaceBiomeAt(gx: Int, gy: Int): BiomeType {
+        val cx = Math.floorDiv(gx, CHUNK_SIZE)
+        val cy = Math.floorDiv(gy, CHUNK_SIZE)
+        val lx = Math.floorMod(gx, CHUNK_SIZE)
+        val ly = Math.floorMod(gy, CHUNK_SIZE)
+        return getChunkSurfaceData(cx, cy).dominantBiomes[ly * CHUNK_SIZE + lx]
+    }
+
+    fun surfaceTileBiomeAt(gx: Int, gy: Int): BiomeType {
+        val cx = Math.floorDiv(gx, CHUNK_SIZE)
+        val cy = Math.floorDiv(gy, CHUNK_SIZE)
+        val lx = Math.floorMod(gx, CHUNK_SIZE)
+        val ly = Math.floorMod(gy, CHUNK_SIZE)
+        return getChunkSurfaceData(cx, cy).tileBiomes[ly * CHUNK_SIZE + lx]
+    }
 
     fun surfaceTileArgb(gx: Int, gy: Int): Int {
-        val eval = surfaceGen.evaluateBiomeAndColors(gx, gy)
-        return if (((gx + gy) and 1) == 0) eval.lightArgb else eval.darkArgb
+        val cx = Math.floorDiv(gx, CHUNK_SIZE)
+        val cy = Math.floorDiv(gy, CHUNK_SIZE)
+        val lx = Math.floorMod(gx, CHUNK_SIZE)
+        val ly = Math.floorMod(gy, CHUNK_SIZE)
+        return getChunkSurfaceData(cx, cy).tileArgbs[ly * CHUNK_SIZE + lx]
     }
 
     fun putStructure(st: PlacedStructure) {
@@ -302,7 +366,7 @@ class SurvivalWorldManager(
                 } else if (((gx + gy) and 1) == 0) {
                     val cabin = getSurfaceCabinForTile(gx, gy)
                     if (cabin != null) {
-                        val c = if (gx in cabin.wallPositions.map { it.x } && cabin.wallPositions.any { it.x == gx && it.y == gy }) {
+                        val c = if (GridPos(gx, gy) in cabin.wallPositions) {
                             cabin.wallColorArgb
                         } else {
                             cabin.floorColorArgb
@@ -645,26 +709,28 @@ class SurvivalWorldManager(
         BiomeType.ICE_LANDS, BiomeType.SKY_ISLANDS, BiomeType.CORAL_REEF -> EvolutionBranch.EXPLORATION
     }
 
-    // ---- Terraria-Style Enclosed Surface Cabins ----
+    // ---- Terraria-Style Multi-Shape Biome Houses ----
 
     private fun cabinSectorKey(ax: Int, ay: Int): Long = packPos(ax, ay)
 
     fun getSurfaceCabinByAnchor(anchorGx: Int, anchorGy: Int): SurfaceCabinLayout? {
         val key = cabinSectorKey(anchorGx, anchorGy)
-        if (cabinSectorCache.containsKey(key)) return cabinSectorCache[key]
+        synchronized(terrainLock) {
+            if (cabinSectorCache.containsKey(key)) return cabinSectorCache[key]
+        }
 
-        if (abs(anchorGx) < 16 && abs(anchorGy) < 16) {
-            cabinSectorCache[key] = null
+        if (abs(anchorGx) < 18 && abs(anchorGy) < 18) {
+            synchronized(terrainLock) { cabinSectorCache[key] = null }
             return null
         }
 
-        // Never overlap starter dungeons, macro-dungeons, or evolution shrines
-        if (hypot((anchorGx - 8).toFloat(), (anchorGy + 6).toFloat()) < 10f ||
-            hypot((anchorGx + 12).toFloat(), (anchorGy - 10).toFloat()) < 10f ||
-            hypot((anchorGx - 18).toFloat(), (anchorGy - 14).toFloat()) < 9f ||
-            hypot((anchorGx + 18).toFloat(), (anchorGy + 14).toFloat()) < 9f
+        // Never overlap starter dungeons or evolution shrines
+        if (hypot((anchorGx - 8).toFloat(), (anchorGy + 6).toFloat()) < 11f ||
+            hypot((anchorGx + 12).toFloat(), (anchorGy - 10).toFloat()) < 11f ||
+            hypot((anchorGx - 18).toFloat(), (anchorGy - 14).toFloat()) < 10f ||
+            hypot((anchorGx + 18).toFloat(), (anchorGy + 14).toFloat()) < 10f
         ) {
-            cabinSectorCache[key] = null
+            synchronized(terrainLock) { cabinSectorCache[key] = null }
             return null
         }
 
@@ -673,8 +739,8 @@ class SurvivalWorldManager(
         for (ny in (dsy - 1)..(dsy + 1)) {
             for (nx in (dsx - 1)..(dsx + 1)) {
                 val dun = dungeonCandidatePosInSector(nx, ny) ?: continue
-                if (hypot((dun.x - anchorGx).toFloat(), (dun.y - anchorGy).toFloat()) < 10.5f) {
-                    cabinSectorCache[key] = null
+                if (hypot((dun.x - anchorGx).toFloat(), (dun.y - anchorGy).toFloat()) < 12.5f) {
+                    synchronized(terrainLock) { cabinSectorCache[key] = null }
                     return null
                 }
             }
@@ -684,57 +750,146 @@ class SurvivalWorldManager(
         for (ny in (ssy - 1)..(ssy + 1)) {
             for (nx in (ssx - 1)..(ssx + 1)) {
                 val sh = shrineCandidateInSector(nx, ny)?.first ?: continue
-                if (hypot((sh.x - anchorGx).toFloat(), (sh.y - anchorGy).toFloat()) < 8.5f) {
-                    cabinSectorCache[key] = null
+                if (hypot((sh.x - anchorGx).toFloat(), (sh.y - anchorGy).toFloat()) < 10f) {
+                    synchronized(terrainLock) { cabinSectorCache[key] = null }
                     return null
                 }
             }
         }
 
         val h = abs((anchorGx * 73856093L xor anchorGy * 19349663L xor seed).toInt())
-        if (h % 100 >= 46) {
-            cabinSectorCache[key] = null
+        if (h % 100 >= 30) {
+            synchronized(terrainLock) { cabinSectorCache[key] = null }
             return null
         }
 
         val biome = surfaceBiomeAt(anchorGx, anchorGy)
         val type = pickSurfaceStructureType(biome, h)
-        val width = 7
-        val height = 6
-        val minX = anchorGx - 3
-        val maxX = anchorGx + 3
-        val minY = anchorGy - 3
-        val maxY = anchorGy + 2
-        val doorway = GridPos(anchorGx, maxY)
+        val shapeVariant = when (biome) {
+            BiomeType.ICE_LANDS, BiomeType.MUSHROOM_WASTES, BiomeType.CRYSTAL_CAVES, BiomeType.CORAL_REEF ->
+                if ((h / 7) % 3 == 0) 0 else 2
+            BiomeType.ENCHANTED_FOREST, BiomeType.DESERT, BiomeType.HONEY_HIVE, BiomeType.CHERRY_BLOSSOM ->
+                listOf(1, 2, 3)[(h / 11) % 3]
+            else -> (h / 5) % 4
+        }
 
-        val walls = LinkedHashSet<GridPos>()
-        val floor = LinkedHashSet<GridPos>()
-        for (y in minY..maxY) {
-            for (x in minX..maxX) {
-                val p = GridPos(x, y)
-                if (x == minX || x == maxX || y == minY || y == maxY) {
-                    if (p != doorway) walls.add(p) else floor.add(p)
-                } else {
-                    floor.add(p)
+        // Build interior floor mask by architectural shape (strictly within anchor +- 5 so sectors never collide)
+        val interiorTiles = LinkedHashSet<GridPos>()
+        var doorway = GridPos(anchorGx, anchorGy + 2)
+        var chestPos = GridPos(anchorGx, anchorGy - 1)
+        val extraPartitionWalls = LinkedHashSet<GridPos>()
+
+        when (shapeVariant) {
+            1 -> {
+                // L-shaped asymmetric timber lodge / cottage
+                val flipX = (h / 17) % 2 == 0
+                for (dy in -3..2) {
+                    for (dx in -4..4) {
+                        val cut = if (flipX) (dx > 1 && dy < 0) else (dx < -1 && dy < 0)
+                        if (!cut) interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
+                    }
                 }
+                doorway = GridPos(anchorGx, anchorGy + 2)
+                chestPos = if (flipX) GridPos(anchorGx - 2, anchorGy - 1) else GridPos(anchorGx + 2, anchorGy - 1)
+            }
+            2 -> {
+                // Octagonal watchtower / mushroom dome / ice igloo
+                for (dy in -3..3) {
+                    for (dx in -3..3) {
+                        if (abs(dx) == 3 && abs(dy) == 3) continue
+                        interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
+                    }
+                }
+                doorway = when ((h / 23) % 3) {
+                    1 -> GridPos(anchorGx + 3, anchorGy)
+                    2 -> GridPos(anchorGx - 3, anchorGy)
+                    else -> GridPos(anchorGx, anchorGy + 3)
+                }
+                chestPos = GridPos(anchorGx, anchorGy - 1)
+            }
+            3 -> {
+                // Twin-room sanctuary villa with interior dividing archway
+                for (dy in -3..2) {
+                    for (dx in -4..4) {
+                        interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
+                    }
+                }
+                // Interior partition at dx == 0 with archway gap at dy == 0
+                for (dy in -2..1) {
+                    if (dy != 0) extraPartitionWalls.add(GridPos(anchorGx, anchorGy + dy))
+                }
+                doorway = GridPos(anchorGx - 2, anchorGy + 2)
+                chestPos = GridPos(anchorGx + 2, anchorGy - 1)
+            }
+            else -> {
+                // Varied wide or compact rectangular cabin (9x6 or 7x5)
+                val rx = if ((h / 13) % 2 == 0) 4 else 3
+                for (dy in -2..2) {
+                    for (dx in -rx..rx) {
+                        interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
+                    }
+                }
+                doorway = when ((h / 19) % 3) {
+                    1 -> GridPos(anchorGx - rx, anchorGy)
+                    2 -> GridPos(anchorGx + rx, anchorGy)
+                    else -> GridPos(anchorGx, anchorGy + 2)
+                }
+                chestPos = if (doorway.x == anchorGx) GridPos(anchorGx, anchorGy - 1) else GridPos(anchorGx, anchorGy)
             }
         }
 
-        val chestPos = GridPos(anchorGx, minY + 1)
-        val furniture = listOf(
-            GridPos(minX + 1, minY + 1) to when (type) {
+        // Compute outer wall perimeter enclosing interiorTiles
+        val walls = LinkedHashSet<GridPos>()
+        val floor = LinkedHashSet<GridPos>()
+        for (p in interiorTiles) {
+            val isEdge = listOf(
+                GridPos(p.x + 1, p.y),
+                GridPos(p.x - 1, p.y),
+                GridPos(p.x, p.y + 1),
+                GridPos(p.x, p.y - 1)
+            ).any { it !in interiorTiles }
+            if ((isEdge || p in extraPartitionWalls) && p != doorway) {
+                walls.add(p)
+            } else {
+                floor.add(p)
+            }
+        }
+        // Guarantee doorway & chest are walkable floor tiles
+        walls.remove(doorway)
+        floor.add(doorway)
+        walls.remove(chestPos)
+        floor.add(chestPos)
+
+        // Pick open interior tiles away from doorway and chest for bespoke furniture
+        val candidates = floor.filter {
+            it != doorway && it != chestPos && hypot((it.x - doorway.x).toFloat(), (it.y - doorway.y).toFloat()) > 1.2f
+        }
+        val furnKinds = listOf(
+            when (type) {
                 SurfaceStructureType.SHRINE -> CabinFurnitureKind.LANTERN_STAND
                 SurfaceStructureType.MINER_POST -> CabinFurnitureKind.ANVIL
                 SurfaceStructureType.RUINED_HOUSE -> CabinFurnitureKind.BOOKSHELF
                 else -> CabinFurnitureKind.BEDROLL
             },
-            GridPos(maxX - 1, minY + 1) to when (type) {
-                SurfaceStructureType.CAMP -> CabinFurnitureKind.BARREL
-                SurfaceStructureType.WATCHTOWER -> CabinFurnitureKind.TABLE
+            when (type) {
+                SurfaceStructureType.WATCHTOWER, SurfaceStructureType.RUINED_HOUSE -> CabinFurnitureKind.TABLE
                 else -> CabinFurnitureKind.BARREL
             },
-            GridPos(minX + 1, maxY - 1) to CabinFurnitureKind.LANTERN_STAND
+            CabinFurnitureKind.LANTERN_STAND
         )
+        val furniture = ArrayList<Pair<GridPos, CabinFurnitureKind>>(3)
+        for ((idx, pos) in candidates.withIndex()) {
+            if (furniture.size >= 3) break
+            if (idx % 2 == 0 || candidates.size <= 3) {
+                furniture.add(pos to furnKinds[furniture.size % furnKinds.size])
+            }
+        }
+
+        val allPoints = walls + floor
+        val minX = allPoints.minOf { it.x }
+        val maxX = allPoints.maxOf { it.x }
+        val minY = allPoints.minOf { it.y }
+        val maxY = allPoints.maxOf { it.y }
 
         val (wallCol, roofCol, floorCol) = cabinPaletteFor(biome, type)
         val layout = SurfaceCabinLayout(
@@ -742,8 +897,8 @@ class SurvivalWorldManager(
             anchorGx = anchorGx,
             anchorGy = anchorGy,
             styleType = type,
-            width = width,
-            height = height,
+            width = (maxX - minX + 1),
+            height = (maxY - minY + 1),
             wallPositions = walls,
             doorwayPos = doorway,
             floorPositions = floor,
@@ -751,33 +906,34 @@ class SurvivalWorldManager(
             furniture = furniture,
             wallColorArgb = wallCol,
             roofColorArgb = roofCol,
-            floorColorArgb = floorCol
+            floorColorArgb = floorCol,
+            roofShapeKind = shapeVariant
         )
-        cabinSectorCache[key] = layout
+        synchronized(terrainLock) { cabinSectorCache[key] = layout }
         return layout
     }
 
     fun getSurfaceCabinForTile(gx: Int, gy: Int): SurfaceCabinLayout? {
-        val anchorGx = Math.floorDiv(gx + 13, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
-        val anchorGy = Math.floorDiv(gy + 13, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
+        val anchorGx = Math.floorDiv(gx + CABIN_HALF_SECTOR, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
+        val anchorGy = Math.floorDiv(gy + CABIN_HALF_SECTOR, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
         val cabin = getSurfaceCabinByAnchor(anchorGx, anchorGy) ?: return null
         val p = GridPos(gx, gy)
         return if (p in cabin.wallPositions || p in cabin.floorPositions) cabin else null
     }
 
     fun isInsideCabinClearing(gx: Int, gy: Int): Boolean {
-        val anchorGx = Math.floorDiv(gx + 13, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
-        val anchorGy = Math.floorDiv(gy + 13, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
+        val anchorGx = Math.floorDiv(gx + CABIN_HALF_SECTOR, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
+        val anchorGy = Math.floorDiv(gy + CABIN_HALF_SECTOR, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
         val cabin = getSurfaceCabinByAnchor(anchorGx, anchorGy) ?: return false
-        return gx in (cabin.anchorGx - 4)..(cabin.anchorGx + 4) &&
-            gy in (cabin.anchorGy - 4)..(cabin.anchorGy + 4)
+        return gx in (cabin.minX - 1)..(cabin.maxX + 1) &&
+            gy in (cabin.minY - 1)..(cabin.maxY + 1)
     }
 
     fun getVisibleCabinsInArea(minGx: Int, maxGx: Int, minGy: Int, maxGy: Int): List<SurfaceCabinLayout> {
-        val startAx = Math.floorDiv(minGx + 13 - 4, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
-        val endAx = Math.floorDiv(maxGx + 13 + 4, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
-        val startAy = Math.floorDiv(minGy + 13 - 4, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
-        val endAy = Math.floorDiv(maxGy + 13 + 4, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
+        val startAx = Math.floorDiv(minGx + CABIN_HALF_SECTOR - 8, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
+        val endAx = Math.floorDiv(maxGx + CABIN_HALF_SECTOR + 8, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
+        val startAy = Math.floorDiv(minGy + CABIN_HALF_SECTOR - 8, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
+        val endAy = Math.floorDiv(maxGy + CABIN_HALF_SECTOR + 8, CABIN_SECTOR_SIZE) * CABIN_SECTOR_SIZE
         val list = ArrayList<SurfaceCabinLayout>(8)
         var ay = startAy
         while (ay <= endAy) {
@@ -801,7 +957,12 @@ class SurvivalWorldManager(
         BiomeType.ICE_LANDS -> Triple(0xFF6B8DA8.toInt(), 0xFF8AB5D4.toInt(), 0xFF47637A.toInt())
         BiomeType.FIRE_LANDS, BiomeType.DARK_WASTES -> Triple(0xFF4E4047.toInt(), 0xFF663834.toInt(), 0xFF362E32.toInt())
         BiomeType.ENCHANTED_FOREST, BiomeType.CRYSTAL_CAVES -> Triple(0xFF5D537D.toInt(), 0xFF7B63B3.toInt(), 0xFF433D5E.toInt())
-        BiomeType.MUSHROOM_WASTES, BiomeType.TOXIC_SWAMPS -> Triple(0xFF634F5B.toInt(), 0xFF8C4E78.toInt(), 0xFF4B3D45.toInt())
+        BiomeType.MUSHROOM_WASTES -> Triple(0xFF8A4C72.toInt(), 0xFFC25E96.toInt(), 0xFF5A374C.toInt())
+        BiomeType.TOXIC_SWAMPS -> Triple(0xFF495E47.toInt(), 0xFF3C543A.toInt(), 0xFF354534.toInt())
+        BiomeType.HONEY_HIVE -> Triple(0xFFBA7A22.toInt(), 0xFFE3A232.toInt(), 0xFF9C661A.toInt())
+        BiomeType.AUTUMN_FOREST -> Triple(0xFF825035.toInt(), 0xFFB8542E.toInt(), 0xFF69422B.toInt())
+        BiomeType.CORAL_REEF -> Triple(0xFF3B7A8C.toInt(), 0xFFD96B84.toInt(), 0xFF2D5E6E.toInt())
+        BiomeType.SKY_ISLANDS -> Triple(0xFF8CA6B8.toInt(), 0xFF5BBCE0.toInt(), 0xFF6E8A9E.toInt())
         BiomeType.LAVENDER_FIELDS, BiomeType.CHERRY_BLOSSOM -> Triple(0xFF85685A.toInt(), 0xFFA66B8A.toInt(), 0xFF6E574B.toInt())
         else -> when (type) {
             SurfaceStructureType.WATCHTOWER, SurfaceStructureType.MINER_POST ->
@@ -869,6 +1030,64 @@ class SurvivalWorldManager(
 
     fun isMovementBlocked(gx: Int, gy: Int, isUnderground: Boolean, activeDungeon: DungeonInstance? = null): Boolean {
         return obstacleHalfExtentAt(gx, gy, isUnderground, activeDungeon) > 0f
+    }
+
+    fun isWallBlockingSightAt(
+        gx: Int,
+        gy: Int,
+        isUnderground: Boolean,
+        activeDungeon: DungeonInstance? = null
+    ): Boolean {
+        if (isUnderground && activeDungeon != null) {
+            if (gx !in 0 until activeDungeon.width || gy !in 0 until activeDungeon.height) return true
+            val tile = activeDungeon.tiles[gy * activeDungeon.width + gx]
+            if (tile == DungeonTileKind.WALL || tile == DungeonTileKind.VOID ||
+                tile == DungeonTileKind.SECRET_WALL || tile == DungeonTileKind.PUZZLE_GATE
+            ) {
+                return true
+            }
+        } else {
+            val cabin = getSurfaceCabinForTile(gx, gy)
+            if (cabin != null && GridPos(gx, gy) in cabin.wallPositions) return true
+        }
+        val st = getStructureAt(gx, gy, isUnderground, activeDungeon?.id)
+        if (st != null) {
+            if (st.type.isDoorTile) {
+                val openRatio = doorOpenStates[st.id] ?: 0f
+                return openRatio < 0.45f
+            }
+            if (st.type.isWallTile) return true
+        }
+        return false
+    }
+
+    fun hasLineOfSight(
+        fromX: Float,
+        fromY: Float,
+        toX: Float,
+        toY: Float,
+        isUnderground: Boolean,
+        activeDungeon: DungeonInstance? = null
+    ): Boolean {
+        val dx = toX - fromX
+        val dy = toY - fromY
+        val dist = hypot(dx, dy)
+        if (dist <= 0.35f) return true
+        val startGx = fromX.roundToInt()
+        val startGy = fromY.roundToInt()
+        val targetGx = toX.roundToInt()
+        val targetGy = toY.roundToInt()
+        val steps = (dist * 6f).roundToInt().coerceIn(6, 36)
+        for (s in 1 until steps) {
+            val t = s.toFloat() / steps.toFloat()
+            val gx = (fromX + dx * t).roundToInt()
+            val gy = (fromY + dy * t).roundToInt()
+            if ((gx == startGx && gy == startGy) || (gx == targetGx && gy == targetGy)) continue
+            if (isWallBlockingSightAt(gx, gy, isUnderground, activeDungeon)) {
+                return false
+            }
+        }
+        return true
     }
 
     fun resolveCircleCollision(
@@ -993,17 +1212,72 @@ class SurvivalWorldManager(
 
     private fun getBaseSurfaceChunkNodes(cx: Int, cy: Int): List<ResourceNode> {
         val cacheKey = "sf:$cx:$cy"
-        chunkNodeCache[cacheKey]?.let { return it }
+        synchronized(terrainLock) {
+            chunkNodeCache[cacheKey]?.let { return it }
+        }
 
         val list = ArrayList<ResourceNode>(18)
         val baseX = cx * CHUNK_SIZE
         val baseY = cy * CHUNK_SIZE
+        val maxX = baseX + CHUNK_SIZE - 1
+        val maxY = baseY + CHUNK_SIZE - 1
+
+        // Precompute sector-based dungeons and shrines falling inside or having courtyards touching this chunk ONCE
+        val chunkDungeons = HashMap<Long, ResourceNode>(2)
+        val nearbyCourtyardDungeons = ArrayList<GridPos>(2)
+        fun considerDungeon(gx: Int, gy: Int) {
+            val node = getDungeonEntranceAt(gx, gy) ?: return
+            if (gx in baseX..maxX && gy in baseY..maxY) {
+                chunkDungeons[packPos(gx, gy)] = node
+            }
+            if (gx in (baseX - 3)..(maxX + 3) && gy in (baseY - 3)..(maxY + 3)) {
+                nearbyCourtyardDungeons.add(GridPos(gx, gy))
+            }
+        }
+        considerDungeon(8, -6)
+        considerDungeon(-12, 10)
+        val minDsx = Math.floorDiv(baseX - 3, DUNGEON_SECTOR_SIZE)
+        val maxDsx = Math.floorDiv(maxX + 3, DUNGEON_SECTOR_SIZE)
+        val minDsy = Math.floorDiv(baseY - 3, DUNGEON_SECTOR_SIZE)
+        val maxDsy = Math.floorDiv(maxY + 3, DUNGEON_SECTOR_SIZE)
+        for (dsy in minDsy..maxDsy) {
+            for (dsx in minDsx..maxDsx) {
+                val cand = dungeonCandidatePosInSector(dsx, dsy) ?: continue
+                considerDungeon(cand.x, cand.y)
+            }
+        }
+
+        val chunkShrines = HashMap<Long, ResourceNode>(2)
+        val nearbyCourtyardShrines = ArrayList<GridPos>(2)
+        fun considerShrine(gx: Int, gy: Int) {
+            val node = getEvolutionShrineAt(gx, gy) ?: return
+            if (gx in baseX..maxX && gy in baseY..maxY) {
+                chunkShrines[packPos(gx, gy)] = node
+            }
+            if (gx in (baseX - 2)..(maxX + 2) && gy in (baseY - 2)..(maxY + 2)) {
+                nearbyCourtyardShrines.add(GridPos(gx, gy))
+            }
+        }
+        considerShrine(18, 14)
+        considerShrine(-18, -14)
+        val minSsx = Math.floorDiv(baseX + 28 - 2, SHRINE_SECTOR_SIZE)
+        val maxSsx = Math.floorDiv(maxX + 28 + 2, SHRINE_SECTOR_SIZE)
+        val minSsy = Math.floorDiv(baseY + 28 - 2, SHRINE_SECTOR_SIZE)
+        val maxSsy = Math.floorDiv(maxY + 28 + 2, SHRINE_SECTOR_SIZE)
+        for (ssy in minSsy..maxSsy) {
+            for (ssx in minSsx..maxSsx) {
+                val cand = shrineCandidateInSector(ssx, ssy)?.first ?: continue
+                considerShrine(cand.x, cand.y)
+            }
+        }
 
         val starterYoungTrees = setOf(packPos(3, -3), packPos(-4, 2))
         val starterTrees = setOf(packPos(6, -1), packPos(-6, -3), packPos(4, 5))
         val starterLargeTrees = setOf(packPos(-8, 6))
         val starterRocks = setOf(packPos(3, 3), packPos(-3, -4))
         val starterApples = setOf(packPos(2, 1), packPos(-2, -1), packPos(5, 2))
+
+        val surfaceData = getChunkSurfaceData(cx, cy)
 
         for (ly in 0 until CHUNK_SIZE) {
             for (lx in 0 until CHUNK_SIZE) {
@@ -1013,13 +1287,21 @@ class SurvivalWorldManager(
                 val id = keyAt(false, gx, gy)
                 val pKey = packPos(gx, gy)
 
-                getDungeonEntranceAt(gx, gy)?.let { dunNode ->
+                chunkDungeons[pKey]?.let { dunNode ->
                     list.add(dunNode)
                     continue
                 }
 
-                getEvolutionShrineAt(gx, gy)?.let { shrineNode ->
+                chunkShrines[pKey]?.let { shrineNode ->
                     list.add(shrineNode)
+                    continue
+                }
+
+                // Clear 5x5 courtyard around every dungeon entrance and 3x3 courtyard around every shrine
+                if (nearbyCourtyardDungeons.any { abs(gx - it.x) <= 2 && abs(gy - it.y) <= 2 }) {
+                    continue
+                }
+                if (nearbyCourtyardShrines.any { abs(gx - it.x) <= 1 && abs(gy - it.y) <= 1 }) {
                     continue
                 }
 
@@ -1045,7 +1327,6 @@ class SurvivalWorldManager(
                 }
                 if (dist0 < 4.5f) continue
 
-                // Enclosed Surface Cabins (Terraria-style rooms with chest inside & clear footprint)
                 if (isInsideCabinClearing(gx, gy)) {
                     val cabin = getSurfaceCabinForTile(gx, gy)
                     if (cabin != null && gx == cabin.chestPos.x && gy == cabin.chestPos.y) {
@@ -1060,14 +1341,16 @@ class SurvivalWorldManager(
                     continue
                 }
 
-                val biome = surfaceGen.evaluateBiomeAndColors(gx, gy).tileBiome
+                val biome = surfaceData.tileBiomes[ly * CHUNK_SIZE + lx]
                 val r1 = WorldNoise.hashFloat01(gx, gy, seed + 1201L)
                 val r2 = WorldNoise.hashFloat01(gx, gy, seed + 2203L)
-                val node = pickSurfaceNode(id, gx, gy, biome, r1, r2)
+                val node = SurvivalEcosystems.pickSurfaceNode(id, gx, gy, biome, r1, r2)
                 if (node != null) list.add(node)
             }
         }
-        chunkNodeCache[cacheKey] = list
+        synchronized(terrainLock) {
+            chunkNodeCache[cacheKey] = list
+        }
         return list
     }
 
@@ -1087,171 +1370,6 @@ class SurvivalWorldManager(
         DungeonType.CRYSTAL_LABYRINTH -> if (hash % 2 == 0) DungeonEntranceStyle.CAVE_PASSAGE else DungeonEntranceStyle.MAGIC_PORTAL
         DungeonType.ANCIENT_RUINS -> if (hash % 3 == 0) DungeonEntranceStyle.ANCIENT_DOOR else DungeonEntranceStyle.STONE_RUINS
         DungeonType.FIRE_CATACOMBS -> if (hash % 3 == 0) DungeonEntranceStyle.ANCIENT_DOOR else DungeonEntranceStyle.STONE_RUINS
-    }
-
-    private fun pickSurfaceNode(
-        id: String,
-        gx: Int,
-        gy: Int,
-        biome: BiomeType,
-        r1: Float,
-        r2: Float
-    ): ResourceNode? {
-        val onSparseLattice = Math.floorMod(gx, 3) == 1 && Math.floorMod(gy, 3) == 1
-        if (onSparseLattice && r1 < 0.25f) {
-            return when (biome) {
-                BiomeType.GREEN_PLAINS -> when {
-                    r2 < 0.35f -> ResourceNode(id, gx, gy, false, ResourceNodeType.YOUNG_TREE, SurvivalItemType.WOOD)
-                    r2 < 0.65f -> ResourceNode(id, gx, gy, false, ResourceNodeType.TREE, SurvivalItemType.WOOD)
-                    r2 < 0.85f -> ResourceNode(id, gx, gy, false, ResourceNodeType.ROCK, SurvivalItemType.STONE)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.COAL_VEIN, SurvivalItemType.COAL)
-                }
-                BiomeType.DESERT -> when {
-                    r2 < 0.50f -> ResourceNode(id, gx, gy, false, ResourceNodeType.CACTUS_TREE, SurvivalItemType.CACTUS_WOOD)
-                    r2 < 0.82f -> ResourceNode(id, gx, gy, false, ResourceNodeType.ROCK, SurvivalItemType.STONE)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.IRON_VEIN, SurvivalItemType.IRON_ORE)
-                }
-                BiomeType.ENCHANTED_FOREST -> when {
-                    r2 < 0.68f -> ResourceNode(id, gx, gy, false, ResourceNodeType.MAGIC_TREE, SurvivalItemType.MAGIC_WOOD)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.CRYSTAL_CLUSTER, SurvivalItemType.CRYSTAL)
-                }
-                BiomeType.ICE_LANDS -> when {
-                    r2 < 0.52f -> ResourceNode(id, gx, gy, false, ResourceNodeType.CRYSTAL_CLUSTER, SurvivalItemType.FROST_CRYSTAL)
-                    r2 < 0.85f -> ResourceNode(id, gx, gy, false, ResourceNodeType.ROCK, SurvivalItemType.ICE)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.IRON_VEIN, SurvivalItemType.IRON_ORE)
-                }
-                BiomeType.FIRE_LANDS -> when {
-                    r2 < 0.52f -> ResourceNode(id, gx, gy, false, ResourceNodeType.OBSIDIAN_NODE, SurvivalItemType.OBSIDIAN)
-                    r2 < 0.82f -> ResourceNode(id, gx, gy, false, ResourceNodeType.COAL_VEIN, SurvivalItemType.COAL)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.ROCK, SurvivalItemType.HEAT_MATERIAL)
-                }
-                BiomeType.SKY_ISLANDS -> when {
-                    r2 < 0.50f -> ResourceNode(id, gx, gy, false, ResourceNodeType.CRYSTAL_CLUSTER, SurvivalItemType.SOLAR_CRYSTAL)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.YOUNG_TREE, SurvivalItemType.WOOD)
-                }
-                BiomeType.MUSHROOM_WASTES -> when {
-                    r2 < 0.78f -> ResourceNode(id, gx, gy, false, ResourceNodeType.MUSHROOM_TREE, SurvivalItemType.MUSHROOM_WOOD)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.ROCK, SurvivalItemType.STONE)
-                }
-                BiomeType.CRYSTAL_CAVES -> when {
-                    r2 < 0.62f -> ResourceNode(id, gx, gy, false, ResourceNodeType.CRYSTAL_CLUSTER, SurvivalItemType.CRYSTAL)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.IRON_VEIN, SurvivalItemType.IRON_ORE)
-                }
-                BiomeType.AUTUMN_FOREST -> when {
-                    r2 < 0.45f -> ResourceNode(id, gx, gy, false, ResourceNodeType.TREE, SurvivalItemType.WOOD)
-                    r2 < 0.75f -> ResourceNode(id, gx, gy, false, ResourceNodeType.LARGE_TREE, SurvivalItemType.WOOD)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.ROCK, SurvivalItemType.STONE)
-                }
-                BiomeType.TOXIC_SWAMPS -> when {
-                    r2 < 0.58f -> ResourceNode(id, gx, gy, false, ResourceNodeType.LARGE_TREE, SurvivalItemType.WOOD)
-                    r2 < 0.80f -> ResourceNode(id, gx, gy, false, ResourceNodeType.MUSHROOM_TREE, SurvivalItemType.MUSHROOM_WOOD)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.COAL_VEIN, SurvivalItemType.COAL)
-                }
-                BiomeType.LAVENDER_FIELDS -> when {
-                    r2 < 0.65f -> ResourceNode(id, gx, gy, false, ResourceNodeType.MAGIC_TREE, SurvivalItemType.MAGIC_WOOD)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.CRYSTAL_CLUSTER, SurvivalItemType.CRYSTAL)
-                }
-                BiomeType.DARK_WASTES -> when {
-                    r2 < 0.50f -> ResourceNode(id, gx, gy, false, ResourceNodeType.OBSIDIAN_NODE, SurvivalItemType.OBSIDIAN)
-                    r2 < 0.85f -> ResourceNode(id, gx, gy, false, ResourceNodeType.COAL_VEIN, SurvivalItemType.COAL)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.IRON_VEIN, SurvivalItemType.IRON_ORE)
-                }
-                BiomeType.CHERRY_BLOSSOM -> when {
-                    r2 < 0.72f -> ResourceNode(id, gx, gy, false, ResourceNodeType.YOUNG_TREE, SurvivalItemType.WOOD)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.ROCK, SurvivalItemType.STONE)
-                }
-                BiomeType.CORAL_REEF -> when {
-                    r2 < 0.60f -> ResourceNode(id, gx, gy, false, ResourceNodeType.CRYSTAL_CLUSTER, SurvivalItemType.ENERGY_SHARD)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.ROCK, SurvivalItemType.SAND)
-                }
-                BiomeType.HONEY_HIVE -> when {
-                    r2 < 0.65f -> ResourceNode(id, gx, gy, false, ResourceNodeType.TREE, SurvivalItemType.SOLAR_CRYSTAL)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.LARGE_TREE, SurvivalItemType.WOOD)
-                }
-            }
-        }
-
-        if (!onSparseLattice && r1 < 0.056f) {
-            if (r2 < 0.22f) {
-                val appleItem = when {
-                    biome == BiomeType.SKY_ISLANDS && r1 < 0.015f -> SurvivalItemType.RAINBOW_APPLE
-                    r1 < 0.004f -> SurvivalItemType.RAINBOW_APPLE
-                    biome == BiomeType.ENCHANTED_FOREST && r1 < 0.024f -> SurvivalItemType.MAGIC_APPLE
-                    r1 < 0.014f -> SurvivalItemType.MAGIC_APPLE
-                    biome in setOf(BiomeType.DESERT, BiomeType.HONEY_HIVE) && r1 < 0.03f -> SurvivalItemType.GOLDEN_APPLE
-                    r1 < 0.028f -> SurvivalItemType.GOLDEN_APPLE
-                    else -> SurvivalItemType.RED_APPLE
-                }
-                return ResourceNode(id, gx, gy, false, ResourceNodeType.APPLE_DROP, appleItem)
-            }
-            return when (biome) {
-                BiomeType.DESERT -> when {
-                    r2 < 0.68f -> ResourceNode(id, gx, gy, false, ResourceNodeType.SAND_MOUND, SurvivalItemType.SAND)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.RARE_HERB, SurvivalItemType.SOLAR_CRYSTAL)
-                }
-                BiomeType.ENCHANTED_FOREST -> when {
-                    r2 < 0.58f -> ResourceNode(id, gx, gy, false, ResourceNodeType.GLOW_MUSHROOM_PICK, SurvivalItemType.GLOW_MUSHROOM)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.RARE_HERB, SurvivalItemType.MAGIC_ESSENCE)
-                }
-                BiomeType.ICE_LANDS -> when {
-                    r2 < 0.66f -> ResourceNode(id, gx, gy, false, ResourceNodeType.ICE_SHARD, SurvivalItemType.ICE)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.RARE_HERB, SurvivalItemType.FROST_CRYSTAL)
-                }
-                BiomeType.FIRE_LANDS -> when {
-                    r2 < 0.72f -> ResourceNode(id, gx, gy, false, ResourceNodeType.RARE_HERB, SurvivalItemType.FIRE_CRYSTAL)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.SAND_MOUND, SurvivalItemType.HEAT_MATERIAL)
-                }
-                BiomeType.SKY_ISLANDS -> when {
-                    r2 < 0.60f -> ResourceNode(id, gx, gy, false, ResourceNodeType.FLOWER_PATCH, SurvivalItemType.SOLAR_CRYSTAL)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.BERRY_BUSH, SurvivalItemType.FOREST_FRUIT)
-                }
-                BiomeType.MUSHROOM_WASTES -> when {
-                    r2 < 0.50f -> ResourceNode(id, gx, gy, false, ResourceNodeType.MUSHROOM_PICK, SurvivalItemType.MUSHROOM)
-                    r2 < 0.85f -> ResourceNode(id, gx, gy, false, ResourceNodeType.GLOW_MUSHROOM_PICK, SurvivalItemType.GLOW_SPORE)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.RARE_HERB, SurvivalItemType.MUSHROOM_FIBER)
-                }
-                BiomeType.CRYSTAL_CAVES -> when {
-                    r2 < 0.65f -> ResourceNode(id, gx, gy, false, ResourceNodeType.ICE_SHARD, SurvivalItemType.CRYSTAL)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.RARE_HERB, SurvivalItemType.ENERGY_SHARD)
-                }
-                BiomeType.AUTUMN_FOREST -> when {
-                    r2 < 0.45f -> ResourceNode(id, gx, gy, false, ResourceNodeType.MUSHROOM_PICK, SurvivalItemType.MUSHROOM)
-                    r2 < 0.75f -> ResourceNode(id, gx, gy, false, ResourceNodeType.CARROT_PATCH, SurvivalItemType.CARROT)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.BERRY_BUSH, SurvivalItemType.FOREST_FRUIT)
-                }
-                BiomeType.TOXIC_SWAMPS -> when {
-                    r2 < 0.60f -> ResourceNode(id, gx, gy, false, ResourceNodeType.GLOW_MUSHROOM_PICK, SurvivalItemType.GLOW_SPORE)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.MUSHROOM_PICK, SurvivalItemType.MUSHROOM_FIBER)
-                }
-                BiomeType.LAVENDER_FIELDS -> when {
-                    r2 < 0.65f -> ResourceNode(id, gx, gy, false, ResourceNodeType.FLOWER_PATCH, SurvivalItemType.FLOWER_DYE)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.BERRY_BUSH, SurvivalItemType.BLUEBERRY)
-                }
-                BiomeType.DARK_WASTES -> when {
-                    r2 < 0.65f -> ResourceNode(id, gx, gy, false, ResourceNodeType.GLOW_MUSHROOM_PICK, SurvivalItemType.GLOW_MUSHROOM)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.RARE_HERB, SurvivalItemType.MAGIC_ESSENCE)
-                }
-                BiomeType.CHERRY_BLOSSOM -> when {
-                    r2 < 0.62f -> ResourceNode(id, gx, gy, false, ResourceNodeType.FLOWER_PATCH, SurvivalItemType.FLOWER_DYE)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.BERRY_BUSH, SurvivalItemType.FOREST_FRUIT)
-                }
-                BiomeType.CORAL_REEF -> when {
-                    r2 < 0.60f -> ResourceNode(id, gx, gy, false, ResourceNodeType.SAND_MOUND, SurvivalItemType.SAND)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.ICE_SHARD, SurvivalItemType.CRYSTAL)
-                }
-                BiomeType.HONEY_HIVE -> when {
-                    r2 < 0.55f -> ResourceNode(id, gx, gy, false, ResourceNodeType.FLOWER_PATCH, SurvivalItemType.SOLAR_CRYSTAL)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.BERRY_BUSH, SurvivalItemType.FOREST_FRUIT)
-                }
-                BiomeType.GREEN_PLAINS -> when {
-                    r2 < 0.48f -> ResourceNode(id, gx, gy, false, ResourceNodeType.BERRY_BUSH, SurvivalItemType.BERRY)
-                    r2 < 0.70f -> ResourceNode(id, gx, gy, false, ResourceNodeType.FLOWER_PATCH, SurvivalItemType.FLOWER_DYE)
-                    r2 < 0.88f -> ResourceNode(id, gx, gy, false, ResourceNodeType.CARROT_PATCH, SurvivalItemType.CARROT)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.MUSHROOM_PICK, SurvivalItemType.MUSHROOM)
-                }
-            }
-        }
-        return null
     }
 
     fun ensureCreaturesAround(head: GridPos, isUnderground: Boolean, random: Random) {
@@ -1345,7 +1463,8 @@ class SurvivalWorldManager(
     companion object {
         const val DUNGEON_SECTOR_SIZE = 72
         const val SHRINE_SECTOR_SIZE = 56
-        const val CABIN_SECTOR_SIZE = 26
+        const val CABIN_SECTOR_SIZE = 40
+        const val CABIN_HALF_SECTOR = CABIN_SECTOR_SIZE / 2
 
         const val MAP_COLOR_DUNGEON_ENTRANCE = 0xFFB37FFF.toInt()
         const val MAP_COLOR_DUNGEON_EXIT = 0xFFFFB74D.toInt()

@@ -178,18 +178,12 @@ class WorldGenerator(private val seed: Long = FIXED_WORLD_SEED) {
         val scatterRoll = patchNoise * 0.38f + cellNoise * 0.62f
 
         val tileBiome = if (scatterRoll <= keepProb) bestBiome else secondBiome
-        val oppositeBiome = if (tileBiome == bestBiome) secondBiome else bestBiome
-
-        // Subtle color softening ONLY right at the seam (t < 0.36f) while keeping crisp checkerboard
-        val seamTint = if (t < 0.36f) (1f - t / 0.36f) * 0.22f else 0f
-        val lightColor = lerpColor(tileBiome.lightTile, oppositeBiome.lightTile, seamTint)
-        val darkColor = lerpColor(tileBiome.darkTile, oppositeBiome.darkTile, seamTint)
 
         return BiomeEval(
             dominantBiome = bestBiome,
             tileBiome = tileBiome,
-            lightArgb = lightColor.toArgb(),
-            darkArgb = darkColor.toArgb()
+            lightArgb = tileBiome.lightTile.toArgb(),
+            darkArgb = tileBiome.darkTile.toArgb()
         )
     }
 

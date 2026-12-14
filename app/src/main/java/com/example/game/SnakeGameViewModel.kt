@@ -11,12 +11,15 @@ import com.example.model.ActiveEffects
 import com.example.model.AppleItem
 import com.example.model.AppleType
 import com.example.model.AudioSettings
+import com.example.model.BarrierDestroyedShard
+import com.example.model.BarrierExplosionEvent
 import com.example.model.BiomeType
 import com.example.model.Direction
 import com.example.model.FloatingParticle
 import com.example.model.GameQuests
 import com.example.model.GameStatus
 import com.example.model.GridPos
+import com.example.model.ObstacleType
 import com.example.model.PlayerProgress
 import com.example.model.RunSummary
 import com.example.model.ScreenRoute
@@ -79,7 +82,13 @@ data class GameRenderState(
     val banner: WorldBannerEvent? = null,
     val runSummary: RunSummary = RunSummary(),
     val swallowedPulses: List<SwallowedFoodPulse> = emptyList(),
-    val crashElapsedSec: Float = 0f
+    val crashElapsedSec: Float = 0f,
+    val barrierActiveRemainingSec: Float = 0f,
+    val barrierMaxDurationSec: Float = 3.0f,
+    val barrierSpawnProgress: Float = 1f,
+    val barrierCooldownRemainingSec: Float = 0f,
+    val barrierMaxCooldownSec: Float = 6.5f,
+    val barrierExplosions: List<BarrierExplosionEvent> = emptyList()
 )
 
 class SnakeGameViewModel(
@@ -129,6 +138,12 @@ class SnakeGameViewModel(
     private var currentBanner: WorldBannerEvent? = null
     private var ambientSpawnTimer = 0f
     private var cachedMinimap = MinimapSnapshot()
+    private val barrierMaxDurationSec = 3.0f
+    private val barrierMaxCooldownSec = 6.5f
+    private var barrierActiveRemainingSec = 0f
+    private var barrierSpawnElapsedSec = 0f
+    private var barrierCooldownRemainingSec = 0f
+    private val barrierExplosions = ArrayList<BarrierExplosionEvent>(8)
 
     init {
         initDbJob = viewModelScope.launch {
@@ -219,26 +234,16 @@ class SnakeGameViewModel(
         swallowedPulses.clear()
         currentBanner = null
         bannerTimer = 0f
+        barrierActiveRemainingSec = 0f
+        barrierSpawnElapsedSec = 0f
+        barrierCooldownRemainingSec = 0f
+        barrierExplosions.clear()
 
         worldRepo.maintainApplesAround(snakeSegments.first(), snakeBodySet, random)
         cachedMinimap = buildMinimapSnapshot(snakeSegments.first())
 
         _currentScreen.value = ScreenRoute.GAME
-        _renderState.value = GameRenderState(
-            status = GameStatus.PLAYING,
-            snakeSegments = snakeSegments.toList(),
-            prevSnakeSegments = prevSegments.toList(),
-            direction = currentDir,
-            moveProgress = moveProgress,
-            cameraX = cameraX,
-            cameraY = cameraY,
-            score = 0,
-            length = snakeSegments.size,
-            applesInRun = 0,
-            currentBiome = currentBiome,
-            apples = worldRepo.getApplesSnapshot(),
-            minimap = cachedMinimap
-        )
+        emitPlayingRenderState()
         startLoop()
     }
 
@@ -270,6 +275,22 @@ class SnakeGameViewModel(
         if (turnQueue.size < 2) {
             turnQueue.addLast(newDir)
         }
+    }
+
+    fun activateBarrier() {
+        if (_renderState.value.status != GameStatus.PLAYING) return
+        if (barrierActiveRemainingSec > 0f || barrierCooldownRemainingSec > 0f) return
+        barrierActiveRemainingSec = barrierMaxDurationSec
+        barrierSpawnElapsedSec = 0f
+        soundEngine.playBarrierActivate()
+        val head = snakeSegments.firstOrNull() ?: GridPos(0, 0)
+        spawnBurstParticles(
+            wx = head.x + currentDir.dx * 0.55f,
+            wy = head.y + currentDir.dy * 0.55f,
+            color = Color(0xFF42F5FF),
+            count = 10
+        )
+        emitPlayingRenderState()
     }
 
     fun selectSkin(skin: SnakeSkin) {
@@ -378,6 +399,26 @@ class SnakeGameViewModel(
             }
         }
 
+        if (barrierActiveRemainingSec > 0f) {
+            barrierActiveRemainingSec = (barrierActiveRemainingSec - dt).coerceAtLeast(0f)
+            barrierSpawnElapsedSec = (barrierSpawnElapsedSec + dt).coerceAtMost(0.28f)
+            if (barrierActiveRemainingSec <= 0f) {
+                barrierCooldownRemainingSec = barrierMaxCooldownSec
+            }
+        } else if (barrierCooldownRemainingSec > 0f) {
+            barrierCooldownRemainingSec = (barrierCooldownRemainingSec - dt).coerceAtLeast(0f)
+        }
+
+        for (i in barrierExplosions.lastIndex downTo 0) {
+            val ev = barrierExplosions[i]
+            val nextAge = ev.ageSec + dt
+            if (nextAge >= ev.maxAgeSec) {
+                barrierExplosions.removeAt(i)
+            } else {
+                barrierExplosions[i] = ev.copy(ageSec = nextAge)
+            }
+        }
+
         val lengthBonus = ((snakeSegments.size - 4).coerceAtLeast(0) * 0.045f).coerceAtMost(1.5f)
         var cellsPerSec = 5.35f + lengthBonus
         cellsPerSec *= when (activeEffects.speedEffect) {
@@ -405,6 +446,15 @@ class SnakeGameViewModel(
         spawnAmbientParticles(dt)
         swallowedPulses.removeAll { (elapsedTime - it.eatenAtTime) > it.durationSec }
 
+        emitPlayingRenderState()
+    }
+
+    private fun emitPlayingRenderState() {
+        val spawnProgress = if (barrierActiveRemainingSec > 0f) {
+            (barrierSpawnElapsedSec / 0.28f).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
         _renderState.value = GameRenderState(
             status = GameStatus.PLAYING,
             snakeSegments = snakeSegments.toList(),
@@ -425,7 +475,13 @@ class SnakeGameViewModel(
             banner = currentBanner,
             runSummary = _renderState.value.runSummary,
             swallowedPulses = swallowedPulses.toList(),
-            crashElapsedSec = 0f
+            crashElapsedSec = 0f,
+            barrierActiveRemainingSec = barrierActiveRemainingSec,
+            barrierMaxDurationSec = barrierMaxDurationSec,
+            barrierSpawnProgress = spawnProgress,
+            barrierCooldownRemainingSec = barrierCooldownRemainingSec,
+            barrierMaxCooldownSec = barrierMaxCooldownSec,
+            barrierExplosions = barrierExplosions.toList()
         )
     }
 
@@ -440,15 +496,21 @@ class SnakeGameViewModel(
         val currentHead = snakeSegments.first()
         val nextHead = currentHead.move(currentDir)
 
-        if (worldRepo.isObstacleAt(nextHead.x, nextHead.y)) {
-            triggerGameOver("Столкновение с препятствием")
-            return false
-        }
-
+        // Self-body collision always remains lethal even when the Energy Barrier is active
         val checkLimit = if (pendingGrowth > 0) snakeSegments.size else snakeSegments.size - 1
         for (i in 0 until checkLimit) {
             if (snakeSegments[i] == nextHead) {
                 triggerGameOver("Столкновение со своим телом")
+                return false
+            }
+        }
+
+        val hitTile = worldRepo.getTile(nextHead.x, nextHead.y)
+        if (hitTile.obstacle != ObstacleType.NONE) {
+            if (barrierActiveRemainingSec > 0f && worldRepo.isDestructibleObstacle(hitTile.obstacle)) {
+                triggerBarrierImpactExplosion(nextHead)
+            } else {
+                triggerGameOver("Столкновение с препятствием")
                 return false
             }
         }
@@ -749,11 +811,95 @@ class SnakeGameViewModel(
         bannerTimer = 3.2f
     }
 
+    private fun triggerBarrierImpactExplosion(impact: GridPos) {
+        val shards = ArrayList<BarrierDestroyedShard>(9)
+        for (dy in -1..1) {
+            for (dx in -1..1) {
+                val tx = impact.x + dx
+                val ty = impact.y + dy
+                val removed = worldRepo.destroyObstacleAt(tx, ty)
+                if (removed != null) {
+                    val colArgb = obstacleShardColorArgb(removed)
+                    shards.add(BarrierDestroyedShard(gx = tx, gy = ty, colorArgb = colArgb))
+                    spawnBurstParticles(
+                        wx = tx.toFloat(),
+                        wy = ty.toFloat(),
+                        color = Color(colArgb.toInt()),
+                        count = 5
+                    )
+                }
+            }
+        }
+        barrierExplosions.add(
+            BarrierExplosionEvent(
+                id = System.nanoTime(),
+                centerGx = impact.x,
+                centerGy = impact.y,
+                ageSec = 0f,
+                maxAgeSec = 0.56f,
+                destroyedShards = shards
+            )
+        )
+        spawnBurstParticles(
+            wx = impact.x.toFloat(),
+            wy = impact.y.toFloat(),
+            color = Color(0xFF42F5FF),
+            count = 16
+        )
+        soundEngine.playBarrierExplosion()
+        if (shards.isNotEmpty()) {
+            score += shards.size * 15
+            val updatedHigh = maxOf(_playerProgress.value.highScore, score)
+            _playerProgress.update { it.copy(highScore = updatedHigh) }
+        }
+    }
+
+    private fun obstacleShardColorArgb(type: ObstacleType): Long = when (type) {
+        ObstacleType.PLAIN_TREE -> 0xFF5FA673L
+        ObstacleType.CACTUS -> 0xFF59A86AL
+        ObstacleType.DESERT_ROCK -> 0xFFC2905BL
+        ObstacleType.ENCHANTED_TREE -> 0xFF8E5CD9L
+        ObstacleType.ICE_CRYSTAL -> 0xFF54B5E6L
+        ObstacleType.VOLCANIC_ROCK -> 0xFFFF783BL
+        ObstacleType.SKY_PILLAR -> 0xFF66CCC6L
+        ObstacleType.GIANT_MUSHROOM -> 0xFFD94A94L
+        ObstacleType.HUGE_CRYSTAL -> 0xFF4BE6DCL
+        ObstacleType.CAVE_FORMATION -> 0xFF516E8AL
+        ObstacleType.AUTUMN_TREE -> 0xFFDE7021L
+        ObstacleType.SWAMP_WILLOW -> 0xFF5A8A3EL
+        ObstacleType.LAVENDER_CYPRESS -> 0xFF7B5EA6L
+        ObstacleType.DEAD_TREE -> 0xFF4B4F5CL
+        ObstacleType.RUINED_STONE -> 0xFF737E94L
+        ObstacleType.SAKURA_TREE -> 0xFFF279ADL
+        ObstacleType.TORII_LANTERN -> 0xFFFFD480L
+        ObstacleType.CORAL_BRANCH -> 0xFFFF7A6BL
+        ObstacleType.PEARL_SHELL -> 0xFF478F9EL
+        ObstacleType.HONEYCOMB_PILLAR -> 0xFFD98716L
+        ObstacleType.AMBER_TREE -> 0xFFE39E24L
+        ObstacleType.NONE -> 0xFF42F5FFL
+    }
+
     private fun syncSnakeBodySet() {
         snakeBodySet.clear()
         for (pos in snakeSegments) {
             snakeBodySet.add(packPos(pos.x, pos.y))
         }
+    }
+
+    internal fun tickSimulationForTest(dt: Float) {
+        tickSimulation(dt)
+    }
+
+    internal fun getWorldRepositoryForTest(): WorldRepository = worldRepo
+
+    internal fun setSnakeForTest(segments: List<GridPos>, dir: Direction) {
+        snakeSegments.clear()
+        snakeSegments.addAll(segments)
+        prevSegments = snakeSegments.toMutableList()
+        currentDir = dir
+        moveProgress = 0.99f
+        syncSnakeBodySet()
+        emitPlayingRenderState()
     }
 
     private fun spawnBurstParticles(wx: Float, wy: Float, color: Color, count: Int) {

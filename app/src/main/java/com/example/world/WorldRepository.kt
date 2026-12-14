@@ -32,6 +32,7 @@ class WorldRepository(
     private val visitedTrailCells = HashSet<Long>(2048)
     private val discoveredSecretPositions = HashSet<Long>()
     private val spawnedRewardGroves = HashSet<Long>()
+    private val destroyedObstacles = HashSet<Long>()
     private val activeApples = LinkedHashMap<Long, AppleItem>()
 
     fun resetForNewRun(seed: Long = FIXED_WORLD_SEED) {
@@ -41,12 +42,31 @@ class WorldRepository(
         visitedTrailCells.clear()
         discoveredSecretPositions.clear()
         spawnedRewardGroves.clear()
+        destroyedObstacles.clear()
         activeApples.clear()
     }
 
     fun getChunk(cx: Int, cy: Int): WorldChunk {
         val key = packPos(cx, cy)
-        return chunkCache[key] ?: generator.generateChunk(cx, cy).also { chunkCache[key] = it }
+        val existing = chunkCache[key]
+        if (existing != null) return existing
+        val created = generator.generateChunk(cx, cy)
+        if (destroyedObstacles.isNotEmpty()) {
+            val baseX = cx * CHUNK_SIZE
+            val baseY = cy * CHUNK_SIZE
+            for (ly in 0 until CHUNK_SIZE) {
+                for (lx in 0 until CHUNK_SIZE) {
+                    val idx = ly * CHUNK_SIZE + lx
+                    if (created.tiles[idx].obstacle != ObstacleType.NONE &&
+                        packPos(baseX + lx, baseY + ly) in destroyedObstacles
+                    ) {
+                        created.tiles[idx] = created.tiles[idx].copy(obstacle = ObstacleType.NONE)
+                    }
+                }
+            }
+        }
+        chunkCache[key] = created
+        return created
     }
 
     fun getTile(gx: Int, gy: Int): TileData {
@@ -60,6 +80,23 @@ class WorldRepository(
     fun getBiomeAt(gx: Int, gy: Int): BiomeType = getTile(gx, gy).dominantBiome
 
     fun isObstacleAt(gx: Int, gy: Int): Boolean = getTile(gx, gy).obstacle != ObstacleType.NONE
+
+    fun isDestructibleObstacle(type: ObstacleType): Boolean = type != ObstacleType.NONE
+
+    fun destroyObstacleAt(gx: Int, gy: Int): ObstacleType? {
+        val cx = Math.floorDiv(gx, CHUNK_SIZE)
+        val cy = Math.floorDiv(gy, CHUNK_SIZE)
+        val lx = Math.floorMod(gx, CHUNK_SIZE)
+        val ly = Math.floorMod(gy, CHUNK_SIZE)
+        val chunk = getChunk(cx, cy)
+        val idx = ly * CHUNK_SIZE + lx
+        val tile = chunk.tiles[idx]
+        if (!isDestructibleObstacle(tile.obstacle)) return null
+        val removed = tile.obstacle
+        chunk.tiles[idx] = tile.copy(obstacle = ObstacleType.NONE)
+        destroyedObstacles.add(packPos(gx, gy))
+        return removed
+    }
 
     fun ensureChunksAround(centerGx: Int, centerGy: Int, chunkRadius: Int = 2) {
         val ccx = Math.floorDiv(centerGx, CHUNK_SIZE)

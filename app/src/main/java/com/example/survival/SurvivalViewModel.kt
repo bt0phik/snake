@@ -18,6 +18,7 @@ import com.example.survival.engine.DungeonPuzzles
 import com.example.survival.engine.PersistedDungeonSummary
 import com.example.survival.engine.SurvivalCombatHelper
 import com.example.survival.engine.SurvivalInventoryHelper
+import com.example.survival.engine.SurvivalLootTables
 import com.example.survival.engine.SurvivalMovementEngine
 import com.example.survival.engine.SurvivalWorldManager
 import com.example.survival.model.BossAttackTelegraph
@@ -36,6 +37,8 @@ import com.example.survival.model.EvolutionBranch
 import com.example.survival.model.EvolutionTreeCatalog
 import com.example.survival.model.EvolutionTrialPrompt
 import com.example.survival.model.FoodEffectType
+import com.example.survival.model.FurnaceSmeltCatalog
+import com.example.survival.model.FurnaceState
 import com.example.survival.model.IncomingTradeInvite
 import com.example.survival.model.InventorySlot
 import com.example.survival.model.ItemCategory
@@ -89,6 +92,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.EnumMap
@@ -172,8 +178,15 @@ class SurvivalViewModel(
     private var loopCooldownSec = 0f
     private var activeChestNodeId: String? = null
     private var activeChestTitle: String = "Содержимое сундука"
+    private val furnaceStates = HashMap<String, FurnaceState>(16)
+    private var activeFurnaceId: String? = null
     private var cachedMapSnapshotTiles: List<MapSnapshotTile> = emptyList()
     private var mapSnapshotRefreshTimer = 0f
+    private var cachedMinimapPoints: List<SurvivalMinimapPoint> = emptyList()
+    private var minimapRefreshTimer = 99f
+    private var lastMinimapHead: GridPos? = null
+    private var lastMinimapUnderground: Boolean? = null
+    private val persistMutex = Mutex()
 
     // Survival Stats & Location-Gated Evolution
     private var hp = 100f
@@ -249,7 +262,7 @@ class SurvivalViewModel(
 
     init {
         viewModelScope.launch {
-            val initialSlots = survivalRepo.listSlots()
+            val initialSlots = withContext(Dispatchers.IO) { survivalRepo.listSlots() }
             _saveSlots.value = initialSlots
             val top = initialSlots.firstOrNull()
             if (top != null) {
@@ -257,7 +270,7 @@ class SurvivalViewModel(
                 activeSlotName = top.slotName
                 _hasSave.value = true
                 _savedLevel.value = top.level
-                survivalRepo.loadSlot(top.slotId)?.let { save ->
+                withContext(Dispatchers.IO) { survivalRepo.loadSlot(top.slotId) }?.let { save ->
                     _lobbyState.update {
                         it.copy(
                             playerName = save.mpName,
@@ -286,11 +299,12 @@ class SurvivalViewModel(
         stopMultiplayerSession(disconnectClients = true, keepProfile = true)
         multiplayerRole = MultiplayerRole.SOLO
         isOnlineSession = false
+        loopJob?.cancel()
         viewModelScope.launch {
-            val slots = survivalRepo.listSlots()
+            val slots = withContext(Dispatchers.IO) { survivalRepo.listSlots() }
             if (!forceNewWorld && slots.isNotEmpty()) {
                 val target = slots.first()
-                val save = survivalRepo.loadSlot(target.slotId)
+                val save = withContext(Dispatchers.IO) { survivalRepo.loadSlot(target.slotId) }
                 if (save != null) {
                     activeSlotId = target.slotId
                     activeSlotName = target.slotName
@@ -315,9 +329,10 @@ class SurvivalViewModel(
         stopMultiplayerSession(disconnectClients = true, keepProfile = true)
         multiplayerRole = MultiplayerRole.SOLO
         isOnlineSession = false
+        loopJob?.cancel()
         viewModelScope.launch {
             val summary = _saveSlots.value.firstOrNull { it.slotId == slotId }
-            val loaded = survivalRepo.loadSlot(slotId)
+            val loaded = withContext(Dispatchers.IO) { survivalRepo.loadSlot(slotId) }
             activeSlotId = slotId
             activeSlotName = summary?.slotName ?: "Мой мир"
             if (loaded != null) {
@@ -340,8 +355,9 @@ class SurvivalViewModel(
         stopMultiplayerSession(disconnectClients = true, keepProfile = true)
         multiplayerRole = MultiplayerRole.SOLO
         isOnlineSession = false
+        loopJob?.cancel()
         viewModelScope.launch {
-            val existingCount = survivalRepo.listSlots().size
+            val existingCount = withContext(Dispatchers.IO) { survivalRepo.listSlots().size }
             val cleanName = slotName.trim().take(24).ifEmpty { "Мир #${existingCount + 1}" }
             val cleanChar = characterNameInput.trim().take(20).ifEmpty { "Путник" }
             val parsedSeed = SurvivalSeedHelper.parseSeedInput(seedInput) ?: SurvivalSeedHelper.generateRandomSeed()
@@ -407,9 +423,13 @@ class SurvivalViewModel(
         chestReveal = null
         activeClueNote = null
         activeChestNodeId = null
+        activeFurnaceId = null
         incomingTrade = null
         activeTrade = null
         mpConnectionWarning = null
+        minimapRefreshTimer = 99f
+        lastMinimapHead = null
+        lastMinimapUnderground = null
         resetTouchInput()
         refreshInteractiveMapSnapshotNow()
     }
@@ -450,7 +470,13 @@ class SurvivalViewModel(
     fun openPanel(panel: SurvivalPanel) {
         soundEngine.playUiClick()
         resetTouchInput()
-        openPanel = if (openPanel == panel) SurvivalPanel.NONE else panel
+        if (openPanel == panel) {
+            openPanel = SurvivalPanel.NONE
+            if (panel == SurvivalPanel.FURNACE) activeFurnaceId = null
+        } else {
+            openPanel = panel
+            if (panel != SurvivalPanel.FURNACE) activeFurnaceId = null
+        }
         publishRenderState()
     }
 
@@ -528,6 +554,8 @@ class SurvivalViewModel(
         bossTelegraphs.clear()
         activeClueNote = null
         activeChestNodeId = null
+        furnaceStates.clear()
+        activeFurnaceId = null
         loopCooldownSec = 0f
 
         snakePoints.clear()
@@ -597,6 +625,8 @@ class SurvivalViewModel(
         bossTelegraphs.clear()
         activeClueNote = null
         activeChestNodeId = null
+        furnaceStates.clear()
+        activeFurnaceId = null
         activeTrialPrompt = null
         activeTrialShrinePos = null
         characterName = save.characterName.ifBlank { save.mpName }.ifBlank { "Путник" }
@@ -654,12 +684,23 @@ class SurvivalViewModel(
         baseStorage.addAll(save.baseStorage)
         SurvivalInventoryHelper.normalizeSlots(baseStorage, storageCapacity())
 
-        save.modifiedNodes.forEach { n -> world.nodeOverrides[n.id] = n }
-        save.dynamicNodes.forEach { n -> world.dynamicNodes[n.id] = n }
+        save.modifiedNodes.forEach { n ->
+            if (n.type != ResourceNodeType.EVOLUTION_SHRINE) {
+                world.nodeOverrides[n.id] = n
+            }
+        }
+        save.dynamicNodes.forEach { n ->
+            if (n.type != ResourceNodeType.EVOLUTION_SHRINE) {
+                world.dynamicNodes[n.id] = n
+            }
+        }
         save.tamedCreatures.forEach { cr -> world.creatures.add(SurvivalWorldManager.WorldCreatureWrapper(cr)) }
         worldDrops.addAll(save.worldDrops)
         save.chestInventories.forEach { (nodeId, slots) ->
             world.chestInventories[nodeId] = slots.map { it.copy() }.toMutableList()
+        }
+        save.furnaces.forEach { st ->
+            furnaceStates[st.id] = st
         }
         if (save.exploredSurfaceKeys.isNotEmpty()) {
             world.exploredSurface.addAll(save.exploredSurfaceKeys)
@@ -730,9 +771,25 @@ class SurvivalViewModel(
                 lastNs = now
                 if (!isPaused && (openPanel == SurvivalPanel.NONE || openPanel == SurvivalPanel.TRADE) && chestReveal == null) {
                     tickSimulation(dt)
+                } else if (!isPaused && openPanel == SurvivalPanel.FURNACE) {
+                    tickFurnaceModalStep(dt)
                 }
                 delay(16L)
             }
+        }
+    }
+
+    private fun tickFurnaceModalStep(dt: Float) {
+        elapsedTime += dt
+        if (activeNotice != null) {
+            noticeTimer -= dt
+            if (noticeTimer <= 0f) activeNotice = null
+        }
+        val activeBefore = activeFurnaceId?.let { furnaceStates[it] }
+        tickFurnaces(dt)
+        val activeAfter = activeFurnaceId?.let { furnaceStates[it] }
+        if (activeAfter != activeBefore || (activeAfter?.isBurning == true)) {
+            publishRenderState()
         }
     }
 
@@ -749,6 +806,7 @@ class SurvivalViewModel(
         if (shortTreeHintCooldown > 0f) shortTreeHintCooldown = (shortTreeHintCooldown - dt).coerceAtLeast(0f)
         if (playerAttackCooldownSec > 0f) playerAttackCooldownSec = (playerAttackCooldownSec - dt).coerceAtLeast(0f)
         if (loopCooldownSec > 0f) loopCooldownSec = (loopCooldownSec - dt).coerceAtLeast(0f)
+        tickFurnaces(dt)
 
         // Update visual closed-loop trail fade
         for (i in loopEffects.lastIndex downTo 0) {
@@ -891,8 +949,9 @@ class SurvivalViewModel(
         // Particles
         updateParticles(dt)
 
+        minimapRefreshTimer += dt
         mapSnapshotRefreshTimer += dt
-        if (mapSnapshotRefreshTimer >= 1.4f) {
+        if (mapSnapshotRefreshTimer >= 3.2f) {
             mapSnapshotRefreshTimer = 0f
             cachedMapSnapshotTiles = world.buildInteractiveMapSnapshot(gx, gy, isUnderground, activeDungeon)
         }
@@ -915,7 +974,9 @@ class SurvivalViewModel(
             val dr = worldDrops[i]
             if (dr.isUnderground != isUnderground || (isUnderground && dr.dungeonId != dId)) continue
             if (abs(elapsedTime - dr.spawnTime) < 1.15f) continue
-            if (hypot(dr.x - head.x, dr.y - head.y) <= pickupRadius) {
+            if (hypot(dr.x - head.x, dr.y - head.y) <= pickupRadius &&
+                world.hasLineOfSight(head.x, head.y, dr.x, dr.y, isUnderground, activeDungeon)
+            ) {
                 if (dr.item == SurvivalItemType.ENERGY_SHARD && activeTrialPrompt?.trialType == "collect_shards" && !activeTrialPrompt!!.completed) {
                     worldDrops.removeAt(i)
                     advanceActiveTrial(1)
@@ -962,7 +1023,9 @@ class SurvivalViewModel(
                         val ty = gridHead.y + dy
                         if (tx in 0 until d.width && ty in 0 until d.height) {
                             val idx = ty * d.width + tx
-                            if (d.tiles[idx] == DungeonTileKind.SECRET_WALL) {
+                            if (d.tiles[idx] == DungeonTileKind.SECRET_WALL &&
+                                world.hasLineOfSight(head.x, head.y, tx.toFloat(), ty.toFloat(), true, d)
+                            ) {
                                 d.tiles[idx] = DungeonTileKind.FLOOR
                                 d.openedSecretTiles.add(idx)
                                 showNotice("Тайный проход!", "Скрытая комната подземелья открыта", Color(0xFFFFD54F))
@@ -994,9 +1057,12 @@ class SurvivalViewModel(
             touchNode.type != ResourceNodeType.UNDERGROUND_EXIT &&
             touchNode.type.chestTier == null &&
             touchNode.type != ResourceNodeType.STUMP &&
-            touchNode.type != ResourceNodeType.MINECART_PROP
+            touchNode.type != ResourceNodeType.MINECART_PROP &&
+            touchNode.type != ResourceNodeType.EVOLUTION_SHRINE
         ) {
-            if (hypot(head.x - touchNode.gx, head.y - touchNode.gy) <= 0.72f) {
+            if (hypot(head.x - touchNode.gx, head.y - touchNode.gy) <= 0.72f &&
+                world.hasLineOfSight(head.x, head.y, touchNode.gx.toFloat(), touchNode.gy.toFloat(), isUnderground, activeDungeon)
+            ) {
                 collectTouchNode(touchNode)
             }
         }
@@ -1361,6 +1427,24 @@ class SurvivalViewModel(
 
         // Closed-loop polygon detection: harvest all enclosed nodes, drops & strike trapped dungeon enemies!
         if (loopCooldownSec <= 0f) {
+            val activeTrial = activeTrialPrompt
+            val shrinePos = activeTrialShrinePos
+            if (activeTrial != null && !activeTrial.completed && activeTrial.trialType == "coil_altar" && shrinePos != null) {
+                val poly = SurvivalMovementEngine.isPointInClosedLoop(snakePoints, shrinePos.x.toFloat(), shrinePos.y.toFloat())
+                if (poly != null) {
+                    loopCooldownSec = 0.85f
+                    loopEffects.add(
+                        LoopEffectEvent(
+                            id = System.nanoTime(),
+                            points = poly,
+                            accentHex = activeTrial.branch.color.toArgb().toLong() and 0xFFFFFFFFL
+                        )
+                    )
+                    soundEngine.playLoopCollect()
+                    advanceActiveTrial(1)
+                }
+            }
+
             val dId = activeDungeon?.id
             val layerDrops = worldDrops.filter { it.isUnderground == isUnderground && (!isUnderground || it.dungeonId == dId) }
             val dunEnemies = activeDungeon?.enemies?.toList() ?: emptyList()
@@ -1377,13 +1461,14 @@ class SurvivalViewModel(
                 soundEngine.playLoopCollect()
                 for (n in nearbyNodes) {
                     if (n.id in loopEval.enclosedNodeIds) {
-                        if (n.type == ResourceNodeType.EVOLUTION_SHRINE &&
-                            activeTrialPrompt != null &&
-                            !activeTrialPrompt!!.completed &&
-                            activeTrialPrompt!!.shrineId == n.id &&
-                            activeTrialPrompt!!.trialType == "coil_altar"
+                        if (n.type == ResourceNodeType.EVOLUTION_SHRINE ||
+                            n.type == ResourceNodeType.STUMP ||
+                            n.type == ResourceNodeType.UNDERGROUND_ENTRANCE ||
+                            n.type == ResourceNodeType.UNDERGROUND_EXIT ||
+                            n.type.chestTier != null ||
+                            n.type == ResourceNodeType.MINECART_PROP
                         ) {
-                            advanceActiveTrial(1)
+                            continue
                         } else if (n.type.requiresLoop) {
                             completeNodeHarvest(n)
                         } else {
@@ -1481,28 +1566,54 @@ class SurvivalViewModel(
         val bonuses = currentEquipBonuses()
         val gatherer = skillLevels[SkillBranch.GATHERER] ?: 0
         val bonus = if (gatherer > 0 && random.nextFloat() < gatherer * 0.25f) 1 else 0
-        val baseCount = when (node.type) {
-            ResourceNodeType.YOUNG_TREE -> 2
-            ResourceNodeType.TREE, ResourceNodeType.CACTUS_TREE, ResourceNodeType.MUSHROOM_TREE -> 4
-            ResourceNodeType.LARGE_TREE -> 8
-            ResourceNodeType.MAGIC_TREE -> 5
-            ResourceNodeType.METEORITE -> 4
+        val baseCount = when {
+            node.type == ResourceNodeType.YOUNG_TREE -> 3
+            node.type == ResourceNodeType.LARGE_TREE -> 8
+            node.type == ResourceNodeType.MAGIC_TREE -> 5
+            node.type == ResourceNodeType.HONEY_TREE || node.type == ResourceNodeType.DARK_TREE || node.type == ResourceNodeType.SAKURA_TREE -> 4
+            node.type.isTree -> 4
+            node.type == ResourceNodeType.METEORITE -> 4
+            node.type == ResourceNodeType.IRON_VEIN || node.type == ResourceNodeType.CRYSTAL_CLUSTER || node.type == ResourceNodeType.OBSIDIAN_NODE || node.type == ResourceNodeType.CORAL_CLUSTER -> 3
             else -> 2
         } + bonus
 
-        val rewardItem = node.subtypeItem ?: SurvivalItemType.WOOD
+        val fallbackItem = when (node.type) {
+            ResourceNodeType.CACTUS_TREE -> SurvivalItemType.CACTUS_WOOD
+            ResourceNodeType.MAGIC_TREE -> SurvivalItemType.MAGIC_WOOD
+            ResourceNodeType.MUSHROOM_TREE -> SurvivalItemType.MUSHROOM_WOOD
+            ResourceNodeType.HONEY_TREE -> SurvivalItemType.HONEY_WOOD
+            ResourceNodeType.SAKURA_TREE -> SurvivalItemType.SAKURA_WOOD
+            ResourceNodeType.AUTUMN_TREE -> SurvivalItemType.AUTUMN_WOOD
+            ResourceNodeType.FROST_PINE -> SurvivalItemType.FROST_WOOD
+            ResourceNodeType.DARK_TREE -> SurvivalItemType.DARK_WOOD
+            ResourceNodeType.CORAL_CLUSTER -> SurvivalItemType.CORAL_WOOD
+            ResourceNodeType.ASH_ROCK -> SurvivalItemType.ASH_WOOD
+            ResourceNodeType.ROCK -> SurvivalItemType.STONE
+            ResourceNodeType.IRON_VEIN -> SurvivalItemType.IRON_ORE
+            ResourceNodeType.COAL_VEIN -> SurvivalItemType.COAL
+            ResourceNodeType.CRYSTAL_CLUSTER -> SurvivalItemType.CRYSTAL
+            ResourceNodeType.OBSIDIAN_NODE -> SurvivalItemType.OBSIDIAN
+            else -> SurvivalItemType.WOOD
+        }
+        val rewardItem = node.subtypeItem ?: fallbackItem
         giveItemWithFeedback(rewardItem, baseCount)
 
         if (node.type == ResourceNodeType.LARGE_TREE) {
             giveItemWithFeedback(SurvivalItemType.RED_APPLE, 1)
             giveItemWithFeedback(SurvivalItemType.BERRY_SEEDS, 1)
-        } else if (node.type == ResourceNodeType.TREE || node.type == ResourceNodeType.MUSHROOM_TREE || node.type == ResourceNodeType.YOUNG_TREE) {
+        } else if (node.type.isTree) {
             val chance = 0.35f + bonuses.rareDropBonus
             if (random.nextFloat() < chance) {
                 giveItemWithFeedback(SurvivalItemType.BERRY_SEEDS, 1)
             }
             if (node.type == ResourceNodeType.MUSHROOM_TREE) {
                 giveItemWithFeedback(SurvivalItemType.MUSHROOM_FIBER, 1)
+            } else if (node.type == ResourceNodeType.HONEY_TREE && random.nextFloat() < 0.45f + bonuses.rareDropBonus) {
+                giveItemWithFeedback(SurvivalItemType.HONEYCOMB, 1)
+            } else if (node.type == ResourceNodeType.SAKURA_TREE && random.nextFloat() < 0.40f + bonuses.rareDropBonus) {
+                giveItemWithFeedback(SurvivalItemType.FLOWER_DYE, 1)
+            } else if (node.type == ResourceNodeType.AUTUMN_TREE && random.nextFloat() < 0.35f + bonuses.rareDropBonus) {
+                giveItemWithFeedback(SurvivalItemType.RED_APPLE, 1)
             }
         } else if (node.type == ResourceNodeType.ROCK && random.nextFloat() < 0.35f + bonuses.rareDropBonus) {
             giveItemWithFeedback(SurvivalItemType.COAL, 1)
@@ -1511,11 +1622,7 @@ class SurvivalViewModel(
             coins += 15
         }
 
-        val isTreeTier = node.type == ResourceNodeType.YOUNG_TREE ||
-            node.type == ResourceNodeType.TREE ||
-            node.type == ResourceNodeType.LARGE_TREE ||
-            node.type == ResourceNodeType.MAGIC_TREE ||
-            node.type == ResourceNodeType.MUSHROOM_TREE
+        val isTreeTier = node.type.isTree
 
         val regrowSec = when (node.type) {
             ResourceNodeType.YOUNG_TREE -> 55f
@@ -1533,12 +1640,13 @@ class SurvivalViewModel(
         soundEngine.playDiscovery()
         addXp(if (node.type == ResourceNodeType.LARGE_TREE) 24 else 14)
 
-        if (rewardItem == SurvivalItemType.WOOD) {
+        if (rewardItem.isWoodMaterial) {
             advanceQuest("gather_wood", baseCount)
         }
     }
 
     private fun applyNodeMutation(updated: ResourceNode) {
+        if (updated.type == ResourceNodeType.EVOLUTION_SHRINE) return
         if (updated.isUnderground && activeDungeon != null && (!isUnderground || activeDungeon != null)) {
             activeDungeon!!.nodes[updated.id] = updated
         } else {
@@ -1552,14 +1660,28 @@ class SurvivalViewModel(
     }
 
     private fun collectTouchNode(node: ResourceNode) {
+        if (node.type == ResourceNodeType.EVOLUTION_SHRINE ||
+            node.type == ResourceNodeType.STUMP ||
+            node.type == ResourceNodeType.UNDERGROUND_ENTRANCE ||
+            node.type == ResourceNodeType.UNDERGROUND_EXIT ||
+            node.type.chestTier != null ||
+            node.type == ResourceNodeType.MINECART_PROP
+        ) {
+            return
+        }
         val item = node.subtypeItem ?: when (node.type) {
             ResourceNodeType.PLANTED_CROP -> SurvivalItemType.BERRY
+            ResourceNodeType.BERRY_BUSH -> SurvivalItemType.BERRY
             ResourceNodeType.CARROT_PATCH -> SurvivalItemType.CARROT
             ResourceNodeType.SAND_MOUND -> SurvivalItemType.SAND
             ResourceNodeType.ICE_SHARD -> SurvivalItemType.ICE
             ResourceNodeType.FLOWER_PATCH -> SurvivalItemType.FLOWER_DYE
+            ResourceNodeType.SWAMP_REED -> SurvivalItemType.FLOWER_DYE
+            ResourceNodeType.NECTAR_FLOWER -> SurvivalItemType.ROYAL_NECTAR
+            ResourceNodeType.HONEY_HIVE_NODE -> SurvivalItemType.HONEYCOMB
             ResourceNodeType.MUSHROOM_PICK -> SurvivalItemType.MUSHROOM
             ResourceNodeType.GLOW_MUSHROOM_PICK -> SurvivalItemType.GLOW_MUSHROOM
+            ResourceNodeType.RARE_HERB -> SurvivalItemType.MAGIC_ESSENCE
             ResourceNodeType.APPLE_DROP -> SurvivalItemType.RED_APPLE
             else -> SurvivalItemType.BERRY
         }
@@ -1569,8 +1691,11 @@ class SurvivalViewModel(
         } else {
             val extra = if ((skillLevels[SkillBranch.MAGE] ?: 0) > 0 && item == SurvivalItemType.MAGIC_ESSENCE) 1 else 0
             giveItemWithFeedback(item, 1 + extra)
-            if (node.type == ResourceNodeType.FLOWER_PATCH && random.nextFloat() < 0.35f) {
+            if ((node.type == ResourceNodeType.FLOWER_PATCH || node.type == ResourceNodeType.NECTAR_FLOWER) && random.nextFloat() < 0.35f) {
                 giveItemWithFeedback(SurvivalItemType.FLOWER_SEEDS, 1)
+            }
+            if (node.type == ResourceNodeType.HONEY_HIVE_NODE && random.nextFloat() < 0.55f) {
+                giveItemWithFeedback(SurvivalItemType.BEESWAX, 1)
             }
             soundEngine.playAppleCollect(AppleType.RED)
         }
@@ -1643,115 +1768,51 @@ class SurvivalViewModel(
     fun performContextAction() {
         val head = snakePoints.first()
 
-        // 1. Multi-Hit Strike against nearest dungeon enemy within 2.55 tiles (gated by hit cooldowns!)
+        // 1. Multi-Hit Strike against nearest visible dungeon enemy within 2.55 tiles (gated by hit cooldowns!)
         if (isUnderground && activeDungeon != null) {
             val d = activeDungeon!!
-            val targetIdx = d.enemies.indexOfFirst { hypot(it.x - head.x, it.y - head.y) <= 2.55f }
+            val targetIdx = d.enemies.indexOfFirst {
+                hypot(it.x - head.x, it.y - head.y) <= 2.55f &&
+                    world.hasLineOfSight(head.x, head.y, it.x, it.y, true, d)
+            }
             if (targetIdx >= 0) {
-                if (playerAttackCooldownSec > 0f) return
-                val en = d.enemies[targetIdx]
-                if (en.hitCooldownSec > 0f) return
-
-                val bonuses = currentEquipBonuses()
-                val hit = SurvivalCombatHelper.calculateEnemyHit(
-                    attackerX = head.x,
-                    attackerY = head.y,
-                    enemyX = en.x,
-                    enemyY = en.y,
-                    enemyKind = en.kind,
-                    bonuses = bonuses,
-                    random = random
-                )
-                playerAttackCooldownSec = 0.42f
-
-                if (multiplayerRole == MultiplayerRole.CLIENT) {
-                    // Request authoritative hit on Host and preview local burst
-                    spawnBurst(en.x, en.y, if (hit.isCrit) Color(0xFFFFD54F) else en.kind.accentColor, 8)
-                    soundEngine.playUiClick()
-                    sendFromClientMsg(JSONObject().apply {
-                        put("type", "HIT_ENEMY")
-                        put("dunId", d.id)
-                        put("enemyId", en.id)
-                        put("dmg", hit.finalDamage.toDouble())
-                        put("kbX", hit.knockbackVx.toDouble())
-                        put("kbY", hit.knockbackVy.toDouble())
-                        put("lbl", hit.damageLabel)
-                    })
-                    publishRenderState()
-                    return
-                }
-
-                val remHp = en.hp - hit.finalDamage
-                spawnBurst(en.x, en.y, if (hit.isCrit) Color(0xFFFFD54F) else en.kind.accentColor, if (hit.isCrit) 14 else 9)
-                soundEngine.playUiClick()
-                if (remHp <= 0f) {
-                    onEnemyDefeated(en, d)
-                } else {
-                    d.enemies[targetIdx] = en.copy(
-                        hp = remHp,
-                        pulseAlpha = 0.85f,
-                        hitCooldownSec = 0.36f,
-                        hurtFlashSec = 0.28f,
-                        knockbackVx = hit.knockbackVx,
-                        knockbackVy = hit.knockbackVy,
-                        lastDamageText = hit.damageLabel
-                    )
-                    if (multiplayerRole == MultiplayerRole.HOST) {
-                        broadcastEnemiesSync(d)
-                    }
-                }
-                publishRenderState()
+                strikeDungeonEnemy(d, targetIdx)
                 return
             }
         }
 
-        // 2. Surface Creature tame / collect produce
+        // 2. Surface Creature tame / collect produce (requires LoS)
         if (!isUnderground) {
             val nearCreature = world.creatures.firstOrNull {
-                !it.data.isUnderground && hypot(it.data.x - head.x, it.data.y - head.y) <= 2.3f
+                !it.data.isUnderground &&
+                    hypot(it.data.x - head.x, it.data.y - head.y) <= 2.3f &&
+                    world.hasLineOfSight(head.x, head.y, it.data.x, it.data.y, false, null)
             }
             if (nearCreature != null) {
-                if (nearCreature.data.tamed && nearCreature.data.hasProduce) {
-                    nearCreature.data = nearCreature.data.copy(hasProduce = false, produceTimer = 25f)
-                    giveItemWithFeedback(nearCreature.data.kind.produceItem, 1)
-                    addXp(10)
-                    publishRenderState()
-                    return
-                }
-                if (!nearCreature.data.tamed) {
-                    val food = listOf(
-                        nearCreature.data.kind.tameFood,
-                        SurvivalItemType.BERRY,
-                        SurvivalItemType.CARROT,
-                        SurvivalItemType.RED_APPLE,
-                        SurvivalItemType.MUSHROOM
-                    ).firstOrNull { SurvivalInventoryHelper.countItem(inventory, it) > 0 }
-                    if (food != null) {
-                        SurvivalInventoryHelper.removeItem(inventory, food, 1)
-                        nearCreature.data = nearCreature.data.copy(tamed = true, hasProduce = true)
-                        showNotice("Питомец приручён!", "${nearCreature.data.kind.titleRu} теперь ваш друг", Color(0xFFFF85B3))
-                        soundEngine.playDiscovery()
-                        addXp(25)
-                        advanceQuest("tame_pet", 1)
-                        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
-                        publishRenderState()
-                        return
-                    }
-                }
+                interactWithCreature(nearCreature)
+                return
             }
         }
 
-        // 2b. Nearby Dungeon Clue Note or Interactive Puzzle Element
+        // 2b. Nearby Dungeon Clue Note or Interactive Puzzle Element (requires LoS)
         if (isUnderground && activeDungeon != null) {
             val d = activeDungeon!!
-            val note = DungeonPuzzles.nearbyClueNote(d, head.x, head.y)
+            val note = d.clueNotes
+                .filter { hypot(it.gx - head.x, it.gy - head.y) <= 1.75f && world.hasLineOfSight(head.x, head.y, it.gx.toFloat(), it.gy.toFloat(), true, d) }
+                .minByOrNull { hypot(it.gx - head.x, it.gy - head.y) }
             if (note != null) {
                 activeClueNote = note
                 soundEngine.playUiClick()
                 publishRenderState()
                 return
             }
-            val pEl = DungeonPuzzles.nearbyInteractiveElement(d, head.x, head.y)
+            val pEl = d.puzzleElements
+                .filter {
+                    it.kind in setOf("lever", "rail_switch", "mushroom_node", "mirror", "rune_plate", "valve") &&
+                        hypot(it.gx - head.x, it.gy - head.y) <= 1.75f &&
+                        world.hasLineOfSight(head.x, head.y, it.gx.toFloat(), it.gy.toFloat(), true, d)
+                }
+                .minByOrNull { hypot(it.gx - head.x, it.gy - head.y) }
             if (pEl != null) {
                 val res = DungeonPuzzles.interactWithElement(d, pEl.id)
                 handlePuzzleResult(d, res)
@@ -1759,7 +1820,7 @@ class SurvivalViewModel(
             }
         }
 
-        // 3. Nearby Merchant
+        // 3. Nearby Merchant (requires LoS)
         val npc = findNearestMerchant(head)
         if (npc != null) {
             openPanel = SurvivalPanel.MERCHANT
@@ -1767,14 +1828,15 @@ class SurvivalViewModel(
             return
         }
 
-        // 4. Nearby Chest or Dungeon Entrance / Exit
+        // 4. Nearby Chest, Shrine or Dungeon Entrance / Exit (requires LoS)
         val gx = head.x.roundToInt()
         val gy = head.y.roundToInt()
         val nearbyNodes = world.getNodesInArea(gx - 2, gx + 2, gy - 2, gy + 2, isUnderground, activeDungeon)
             .sortedBy { hypot(it.gx - head.x, it.gy - head.y) }
 
         for (node in nearbyNodes) {
-            if (hypot(node.gx - head.x, node.gy - head.y) > 2.1f) continue
+            if (hypot(node.gx - head.x, node.gy - head.y) > 2.15f) continue
+            if (!world.hasLineOfSight(head.x, head.y, node.gx.toFloat(), node.gy.toFloat(), isUnderground, activeDungeon)) continue
 
             if (node.type == ResourceNodeType.EVOLUTION_SHRINE) {
                 interactWithEvolutionShrine(node)
@@ -1797,27 +1859,310 @@ class SurvivalViewModel(
             }
         }
 
-        // 5. Base Structures
-        val gridHead = GridPos(gx, gy)
-        if (isNearStructureType(gridHead, SurvivalItemType.BED)) {
-            timeOfDaySec = 15f
-            hp = maxHpValue()
-            energy = 100f
-            hunger = (hunger - 5f).coerceAtLeast(15f)
-            showNotice("Доброе утро!", "Здоровье и энергия полностью восстановлены", Color(0xFFFFD580))
-            soundEngine.playNewBiome()
-            if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        // 5. Base Structures (requires LoS)
+        val nearBed = findNearestAccessibleStructure(head) { it.isBedTile }
+        if (nearBed != null) {
+            sleepInBed()
+            return
+        }
+        val nearFurnace = findNearestAccessibleStructure(head) { it == SurvivalItemType.FURNACE }
+        if (nearFurnace != null) {
+            openFurnaceById(nearFurnace.id)
+            return
+        }
+        val nearAnvil = findNearestAccessibleStructure(head) { it == SurvivalItemType.ANVIL }
+        if (nearAnvil != null) {
+            resetTouchInput()
+            openPanel = SurvivalPanel.ANVIL
             publishRenderState()
             return
         }
-        if (isNearStructureType(gridHead, SurvivalItemType.WORKBENCH) || isNearStructureType(gridHead, SurvivalItemType.CAMPFIRE)) {
+        val nearWbOrFire = findNearestAccessibleStructure(head) { it == SurvivalItemType.WORKBENCH || it == SurvivalItemType.CAMPFIRE }
+        if (nearWbOrFire != null) {
+            resetTouchInput()
             openPanel = SurvivalPanel.CRAFTING
             publishRenderState()
             return
         }
-        if (isNearStructureType(gridHead, SurvivalItemType.CHEST) || isNearStructureType(gridHead, SurvivalItemType.IMPROVED_CHEST)) {
+        val nearChest = findNearestAccessibleStructure(head) { it.isChestTile }
+        if (nearChest != null) {
+            resetTouchInput()
             openPanel = SurvivalPanel.INVENTORY
             publishRenderState()
+        }
+    }
+
+    private fun strikeDungeonEnemy(d: DungeonInstance, targetIdx: Int) {
+        if (playerAttackCooldownSec > 0f) return
+        val head = snakePoints.first()
+        val en = d.enemies[targetIdx]
+        if (en.hitCooldownSec > 0f) return
+
+        val bonuses = currentEquipBonuses()
+        val hit = SurvivalCombatHelper.calculateEnemyHit(
+            attackerX = head.x,
+            attackerY = head.y,
+            enemyX = en.x,
+            enemyY = en.y,
+            enemyKind = en.kind,
+            bonuses = bonuses,
+            random = random
+        )
+        playerAttackCooldownSec = 0.42f
+
+        if (multiplayerRole == MultiplayerRole.CLIENT) {
+            spawnBurst(en.x, en.y, if (hit.isCrit) Color(0xFFFFD54F) else en.kind.accentColor, 8)
+            soundEngine.playUiClick()
+            sendFromClientMsg(JSONObject().apply {
+                put("type", "HIT_ENEMY")
+                put("dunId", d.id)
+                put("enemyId", en.id)
+                put("dmg", hit.finalDamage.toDouble())
+                put("kbX", hit.knockbackVx.toDouble())
+                put("kbY", hit.knockbackVy.toDouble())
+                put("lbl", hit.damageLabel)
+            })
+            publishRenderState()
+            return
+        }
+
+        val remHp = en.hp - hit.finalDamage
+        spawnBurst(en.x, en.y, if (hit.isCrit) Color(0xFFFFD54F) else en.kind.accentColor, if (hit.isCrit) 14 else 9)
+        soundEngine.playUiClick()
+        if (remHp <= 0f) {
+            onEnemyDefeated(en, d)
+        } else {
+            d.enemies[targetIdx] = en.copy(
+                hp = remHp,
+                pulseAlpha = 0.85f,
+                hitCooldownSec = 0.36f,
+                hurtFlashSec = 0.28f,
+                knockbackVx = hit.knockbackVx,
+                knockbackVy = hit.knockbackVy,
+                lastDamageText = hit.damageLabel
+            )
+            if (multiplayerRole == MultiplayerRole.HOST) {
+                broadcastEnemiesSync(d)
+            }
+        }
+        publishRenderState()
+    }
+
+    private fun interactWithCreature(nearCreature: SurvivalWorldManager.WorldCreatureWrapper): Boolean {
+        if (nearCreature.data.tamed && nearCreature.data.hasProduce) {
+            nearCreature.data = nearCreature.data.copy(hasProduce = false, produceTimer = 25f)
+            giveItemWithFeedback(nearCreature.data.kind.produceItem, 1)
+            addXp(10)
+            publishRenderState()
+            return true
+        }
+        if (!nearCreature.data.tamed) {
+            val food = listOf(
+                nearCreature.data.kind.tameFood,
+                SurvivalItemType.BERRY,
+                SurvivalItemType.CARROT,
+                SurvivalItemType.RED_APPLE,
+                SurvivalItemType.MUSHROOM
+            ).firstOrNull { SurvivalInventoryHelper.countItem(inventory, it) > 0 }
+            if (food != null) {
+                SurvivalInventoryHelper.removeItem(inventory, food, 1)
+                nearCreature.data = nearCreature.data.copy(tamed = true, hasProduce = true)
+                showNotice("Питомец приручён!", "${nearCreature.data.kind.titleRu} теперь ваш друг", Color(0xFFFF85B3))
+                soundEngine.playDiscovery()
+                addXp(25)
+                advanceQuest("tame_pet", 1)
+                if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+                publishRenderState()
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun sleepInBed() {
+        timeOfDaySec = 15f
+        hp = maxHpValue()
+        energy = 100f
+        hunger = (hunger - 5f).coerceAtLeast(15f)
+        showNotice("Доброе утро!", "Здоровье и энергия полностью восстановлены", Color(0xFFFFD580))
+        soundEngine.playNewBiome()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
+    fun interactAtWorldPos(wx: Float, wy: Float) {
+        if (isPaused || openPanel != SurvivalPanel.NONE || chestReveal != null || activeChestNodeId != null) return
+        val head = snakePoints.firstOrNull() ?: return
+        val tx = wx.roundToInt()
+        val ty = wy.roundToInt()
+
+        // 1. Underground enemies
+        if (isUnderground && activeDungeon != null) {
+            val d = activeDungeon!!
+            val enemyIdx = d.enemies.indexOfFirst { hypot(it.x - wx, it.y - wy) <= 1.05f }
+            if (enemyIdx >= 0) {
+                val en = d.enemies[enemyIdx]
+                if (!world.hasLineOfSight(head.x, head.y, en.x, en.y, true, d)) {
+                    showNotice("Мешает стена", "Подойдите ближе без преград", Color(0xFFE86F52))
+                } else if (hypot(en.x - head.x, en.y - head.y) <= 2.65f) {
+                    strikeDungeonEnemy(d, enemyIdx)
+                } else {
+                    showNotice("Слишком далеко", "Подползите ближе к врагу", Color(0xFFE8A838))
+                }
+                return
+            }
+
+            // Dungeon Clue Notes & Puzzle Elements
+            val note = d.clueNotes.firstOrNull { hypot(it.gx - wx, it.gy - wy) <= 1.0f }
+            if (note != null) {
+                if (!world.hasLineOfSight(head.x, head.y, note.gx.toFloat(), note.gy.toFloat(), true, d)) {
+                    showNotice("Мешает стена", "Записка за преградой", Color(0xFFE86F52))
+                } else if (hypot(note.gx - head.x, note.gy - head.y) <= 2.3f) {
+                    activeClueNote = note
+                    soundEngine.playUiClick()
+                    resetTouchInput()
+                    publishRenderState()
+                } else {
+                    showNotice("Слишком далеко", "Подойдите к записке", Color(0xFFE8A838))
+                }
+                return
+            }
+
+            val pEl = d.puzzleElements.firstOrNull {
+                it.kind in setOf("lever", "rail_switch", "mushroom_node", "mirror", "rune_plate", "valve") &&
+                    hypot(it.gx - wx, it.gy - wy) <= 1.0f
+            }
+            if (pEl != null) {
+                if (!world.hasLineOfSight(head.x, head.y, pEl.gx.toFloat(), pEl.gy.toFloat(), true, d)) {
+                    showNotice("Мешает стена", "Механизм за стеной", Color(0xFFE86F52))
+                } else if (hypot(pEl.gx - head.x, pEl.gy - head.y) <= 2.3f) {
+                    val res = DungeonPuzzles.interactWithElement(d, pEl.id)
+                    handlePuzzleResult(d, res)
+                } else {
+                    showNotice("Слишком далеко", "Подойдите к механизму", Color(0xFFE8A838))
+                }
+                return
+            }
+        } else {
+            // 2. Surface creatures
+            val nearCr = world.creatures.firstOrNull { !it.data.isUnderground && hypot(it.data.x - wx, it.data.y - wy) <= 1.0f }
+            if (nearCr != null) {
+                if (!world.hasLineOfSight(head.x, head.y, nearCr.data.x, nearCr.data.y, false, null)) {
+                    showNotice("Мешает стена", "Подойдите с открытой стороны", Color(0xFFE86F52))
+                } else if (hypot(nearCr.data.x - head.x, nearCr.data.y - head.y) <= 2.6f) {
+                    if (!interactWithCreature(nearCr)) {
+                        showNotice("Нужно угощение", "Возьмите ягоды, морковь или яблоко", Color(0xFFE8A838))
+                    }
+                } else {
+                    showNotice("Слишком далеко", "Подползите к зверьку", Color(0xFFE8A838))
+                }
+                return
+            }
+
+            // 3. Surface Merchant
+            val npc = world.merchants.values.firstOrNull { hypot(it.gx - wx, it.gy - wy) <= 1.05f }
+            if (npc != null) {
+                if (!world.hasLineOfSight(head.x, head.y, npc.gx.toFloat(), npc.gy.toFloat(), false, null)) {
+                    showNotice("Мешает стена", "Обойдите преграду", Color(0xFFE86F52))
+                } else if (hypot(npc.gx - head.x, npc.gy - head.y) <= 2.6f) {
+                    resetTouchInput()
+                    openPanel = SurvivalPanel.MERCHANT
+                    publishRenderState()
+                } else {
+                    showNotice("Слишком далеко", "Подойдите ближе к торговцу", Color(0xFFE8A838))
+                }
+                return
+            }
+        }
+
+        // 4. Placed Structures (doors, furnace, anvil, workbench, campfire, chest, bed)
+        val st = world.getStructureAt(tx, ty, isUnderground, activeDungeon?.id)
+        if (st != null && (st.type.isDoorTile || st.type == SurvivalItemType.FURNACE || st.type == SurvivalItemType.ANVIL ||
+                st.type == SurvivalItemType.WORKBENCH || st.type == SurvivalItemType.CAMPFIRE || st.type.isChestTile || st.type.isBedTile)
+        ) {
+            if (!world.hasLineOfSight(head.x, head.y, st.gx.toFloat(), st.gy.toFloat(), isUnderground, activeDungeon)) {
+                showNotice("Мешает стена", "Подойдите с другой стороны", Color(0xFFE86F52))
+                return
+            }
+            if (hypot(st.gx - head.x, st.gy - head.y) > 2.65f) {
+                showNotice("Слишком далеко", "Подползите ближе к ${st.type.titleRu.lowercase()}", Color(0xFFE8A838))
+                return
+            }
+            when {
+                st.type.isDoorTile -> {
+                    val cur = world.doorOpenStates[st.id] ?: 0f
+                    world.doorOpenStates[st.id] = if (cur >= 0.45f) 0f else 1f
+                    soundEngine.playDoorToggle()
+                    publishRenderState()
+                }
+                st.type == SurvivalItemType.FURNACE -> openFurnaceById(st.id)
+                st.type == SurvivalItemType.ANVIL -> {
+                    resetTouchInput()
+                    openPanel = SurvivalPanel.ANVIL
+                    publishRenderState()
+                }
+                st.type == SurvivalItemType.WORKBENCH || st.type == SurvivalItemType.CAMPFIRE -> {
+                    resetTouchInput()
+                    openPanel = SurvivalPanel.CRAFTING
+                    publishRenderState()
+                }
+                st.type.isChestTile -> {
+                    resetTouchInput()
+                    openPanel = SurvivalPanel.INVENTORY
+                    publishRenderState()
+                }
+                st.type.isBedTile -> sleepInBed()
+            }
+            return
+        }
+
+        // 5. Resource Nodes (shrines, chests, dungeon entrances/exits, pickable plants)
+        val dId = activeDungeon?.id
+        val tappedNode = world.getNodesInArea(tx - 1, tx + 1, ty - 1, ty + 1, isUnderground, activeDungeon)
+            .filter { !it.looted && it.regrowthRemainingSec <= 0f || it.type == ResourceNodeType.EVOLUTION_SHRINE || it.type == ResourceNodeType.UNDERGROUND_ENTRANCE || it.type == ResourceNodeType.UNDERGROUND_EXIT || (it.type.chestTier != null && world.chestInventories.containsKey(it.id)) }
+            .firstOrNull { hypot(it.gx - wx, it.gy - wy) <= 0.92f }
+        if (tappedNode != null) {
+            if (!world.hasLineOfSight(head.x, head.y, tappedNode.gx.toFloat(), tappedNode.gy.toFloat(), isUnderground, activeDungeon)) {
+                showNotice("Мешает стена", "Объект находится за стеной", Color(0xFFE86F52))
+                return
+            }
+            if (hypot(tappedNode.gx - head.x, tappedNode.gy - head.y) > 2.5f) {
+                showNotice("Слишком далеко", "Подползите ближе: ${tappedNode.type.titleRu}", Color(0xFFE8A838))
+                return
+            }
+            when {
+                tappedNode.type == ResourceNodeType.EVOLUTION_SHRINE -> interactWithEvolutionShrine(tappedNode)
+                tappedNode.type.chestTier != null -> openChestNode(tappedNode)
+                tappedNode.type == ResourceNodeType.UNDERGROUND_ENTRANCE -> enterDungeonFromNode(tappedNode)
+                tappedNode.type == ResourceNodeType.UNDERGROUND_EXIT -> exitDungeonToSurface()
+                !tappedNode.type.requiresLoop && tappedNode.type != ResourceNodeType.STUMP && tappedNode.type != ResourceNodeType.MINECART_PROP -> {
+                    collectTouchNode(tappedNode)
+                    publishRenderState()
+                }
+                tappedNode.type.requiresLoop -> {
+                    showNotice("Окружите объект", "Обойдите телом, чтобы добыть: ${tappedNode.type.titleRu.lowercase()}", tappedNode.type.primaryColor)
+                }
+            }
+            return
+        }
+
+        // 6. Ground drop items
+        val dropIdx = worldDrops.indexOfFirst {
+            it.isUnderground == isUnderground && (!isUnderground || dId == null || it.dungeonId == dId) && hypot(it.x - wx, it.y - wy) <= 0.9f
+        }
+        if (dropIdx >= 0) {
+            val dr = worldDrops[dropIdx]
+            if (world.hasLineOfSight(head.x, head.y, dr.x, dr.y, isUnderground, activeDungeon) &&
+                hypot(dr.x - head.x, dr.y - head.y) <= 2.4f
+            ) {
+                val added = SurvivalInventoryHelper.addItem(inventory, currentInventoryCapacity(), dr.item, dr.count)
+                if (added > 0) {
+                    soundEngine.playAppleCollect(AppleType.RED)
+                    spawnBurst(dr.x, dr.y, dr.item.primaryColor, 6)
+                    if (added >= dr.count) worldDrops.removeAt(dropIdx) else worldDrops[dropIdx] = dr.copy(count = dr.count - added)
+                    publishRenderState()
+                }
+            }
         }
     }
 
@@ -1914,73 +2259,34 @@ class SurvivalViewModel(
         val tier = node.type.chestTier ?: ChestTier.WOODEN
         val chestList = world.chestInventories.getOrPut(node.id) {
             val generated = MutableList(12) { InventorySlot() }
-            val loot = ArrayList<Pair<SurvivalItemType, Int>>()
-            val coinsDrop = ((when (tier) {
-                ChestTier.WOODEN -> 12 + random.nextInt(10)
-                ChestTier.IRON -> 20 + random.nextInt(15)
-                ChestTier.GOLDEN -> 35 + random.nextInt(20)
-                ChestTier.MAGIC -> 30 + random.nextInt(22)
-                ChestTier.ANCIENT -> 45 + random.nextInt(30)
-            }) * worldDifficulty.lootMult * (1f + evoLvl("exp_treasure") * 0.12f)).roundToInt()
-            coins += coinsDrop
+            val cabin = if (!isUnderground) world.getSurfaceCabinForTile(node.gx, node.gy) else null
+            val chestBiome = if (isUnderground) currentBiomeAtHead() else world.surfaceBiomeAt(node.gx, node.gy)
+            val luckyBonus = currentEquipBonuses().rareDropBonus + (skillLevels[SkillBranch.EXPLORER] ?: 0) * 0.08f
+            val lootResult = SurvivalLootTables.generateChestLoot(
+                tier = tier,
+                isUnderground = isUnderground,
+                biome = chestBiome,
+                dungeonType = if (isUnderground) activeDungeon?.type else null,
+                cabinStyle = cabin?.styleType,
+                luckyBonus = luckyBonus,
+                seed = world.seed xor (node.gx.toLong() * 31337L) xor (node.gy.toLong() * 65537L),
+                lootMult = worldDifficulty.lootMult * (1f + evoLvl("exp_treasure") * 0.12f)
+            )
+            coins += lootResult.coins
 
-            when (tier) {
-                ChestTier.WOODEN -> {
-                    loot.add(SurvivalItemType.WOOD to 4)
-                    loot.add(SurvivalItemType.RED_APPLE to 1)
-                    if (random.nextBoolean()) loot.add(SurvivalItemType.TORCH to 2)
-                }
-                ChestTier.IRON -> {
-                    loot.add(SurvivalItemType.IRON_ORE to 3)
-                    loot.add(SurvivalItemType.HEALING_POTION to 1)
-                    loot.add(SurvivalItemType.GOLDEN_APPLE to 1)
-                    if (random.nextFloat() < 0.35f) loot.add(SurvivalItemType.MINER_CHARM to 1)
-                }
-                ChestTier.GOLDEN -> {
-                    loot.add(SurvivalItemType.IRON_INGOT to 2)
-                    loot.add(SurvivalItemType.CRYSTAL to 2)
-                    loot.add(SurvivalItemType.GOLDEN_APPLE to 1)
-                    if (random.nextFloat() < 0.45f) loot.add(SurvivalItemType.REGEN_RING to 1)
-                    if (random.nextFloat() < 0.55f) loot.add(SurvivalItemType.ANCIENT_KEY to 1)
-                }
-                ChestTier.MAGIC -> {
-                    loot.add(SurvivalItemType.MAGIC_ESSENCE to 2)
-                    loot.add(SurvivalItemType.MAGIC_APPLE to 1)
-                    loot.add(SurvivalItemType.LANTERN to 1)
-                    if (random.nextFloat() < 0.45f) loot.add(SurvivalItemType.SWIFTNESS_BOOTS to 1)
-                    if (random.nextFloat() < 0.50f) loot.add(SurvivalItemType.TELEPORT_CRYSTAL to 1)
-                }
-                ChestTier.ANCIENT -> {
-                    loot.add(SurvivalItemType.CRYSTAL to 3)
-                    loot.add(SurvivalItemType.RAINBOW_APPLE to 1)
-                    loot.add(SurvivalItemType.FURNITURE_TABLE to 1)
-                    if (SurvivalInventoryHelper.countItem(inventory, SurvivalItemType.PROTECTIVE_AMULET) == 0) {
-                        loot.add(SurvivalItemType.PROTECTIVE_AMULET to 1)
-                    } else {
-                        loot.add(SurvivalItemType.ANKH_SHIELD to 1)
+            lootResult.slots.forEach { slot ->
+                val itType = slot.item ?: return@forEach
+                SurvivalInventoryHelper.addItem(generated, 12, itType, slot.count)
+            }
+
+            lootResult.recipeUnlockId?.let { recipeId ->
+                if (recipeId !in unlockedRecipes) {
+                    val rec = SurvivalRecipes.all.firstOrNull { it.id == recipeId }
+                    if (rec != null) {
+                        unlockedRecipes.add(recipeId)
+                        showNotice("Новый чертёж!", rec.output.titleRu, tier.accentColor)
                     }
                 }
-            }
-
-            if (isUnderground && activeDungeon != null) {
-                val dunMat = when (activeDungeon!!.type) {
-                    com.example.survival.model.DungeonType.ABANDONED_MINE -> SurvivalItemType.MINERS_BRASS
-                    com.example.survival.model.DungeonType.MUSHROOM_DUNGEON -> SurvivalItemType.ABYSS_SPORE
-                    com.example.survival.model.DungeonType.CRYSTAL_LABYRINTH -> SurvivalItemType.PRISM_SHARD
-                    com.example.survival.model.DungeonType.ANCIENT_RUINS -> SurvivalItemType.RUNE_TABLET
-                    com.example.survival.model.DungeonType.FIRE_CATACOMBS -> SurvivalItemType.EMBER_CORE
-                }
-                loot.add(dunMat to 1)
-            }
-
-            val lockedRecipe = SurvivalRecipes.all.firstOrNull { it.unlockLevel > level && it.id !in unlockedRecipes }
-            if ((tier == ChestTier.MAGIC || tier == ChestTier.ANCIENT || tier == ChestTier.GOLDEN) && lockedRecipe != null && random.nextFloat() < 0.65f) {
-                unlockedRecipes.add(lockedRecipe.id)
-                showNotice("Новый чертёж!", lockedRecipe.output.titleRu, tier.accentColor)
-            }
-
-            loot.forEach { (itType, cnt) ->
-                SurvivalInventoryHelper.addItem(generated, 12, itType, cnt)
             }
 
             spawnBurst(node.gx.toFloat(), node.gy.toFloat(), tier.accentColor, 14)
@@ -2294,10 +2600,23 @@ class SurvivalViewModel(
             showNotice("Ячейка получения занята", "Сначала заберите предмет из ячейки получения", Color(0xFFE8A838))
             return
         }
-        val head = gridHeadPos()
-        val nearWb = isNearStructureType(head, SurvivalItemType.WORKBENCH)
-        val nearFire = isNearStructureType(head, SurvivalItemType.CAMPFIRE)
-        if (!SurvivalInventoryHelper.canCraft(recipe, inventory, nearWb, nearFire, level, unlockedRecipes, skillLevels)) {
+        val headPt = snakePoints.firstOrNull() ?: SnakePoint(0f, 0f)
+        val nearWb = findNearestAccessibleStructure(headPt) { it == SurvivalItemType.WORKBENCH } != null
+        val nearFire = findNearestAccessibleStructure(headPt) { it == SurvivalItemType.CAMPFIRE } != null
+        val nearFur = findNearestAccessibleStructure(headPt) { it == SurvivalItemType.FURNACE } != null
+        val nearAnv = findNearestAccessibleStructure(headPt) { it == SurvivalItemType.ANVIL } != null
+        if (!SurvivalInventoryHelper.canCraft(
+                recipe = recipe,
+                inventory = inventory,
+                nearWorkbench = nearWb,
+                nearCampfire = nearFire,
+                playerLevel = level,
+                unlockedRecipes = unlockedRecipes,
+                skillLevels = skillLevels,
+                nearFurnace = nearFur,
+                nearAnvil = nearAnv
+            )
+        ) {
             return
         }
 
@@ -2352,6 +2671,210 @@ class SurvivalViewModel(
         soundEngine.playUiClick()
         if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
         publishRenderState()
+    }
+
+    // ==================== FURNACE SMELTING ====================
+
+    fun openNearestFurnace() {
+        val head = snakePoints.firstOrNull() ?: return
+        val nearFur = findNearestAccessibleStructure(head) { it == SurvivalItemType.FURNACE }
+        if (nearFur != null) {
+            openFurnaceById(nearFur.id)
+        } else {
+            showNotice("Печь далеко", "Подойдите к установленной печи", Color(0xFFE8A838))
+        }
+    }
+
+    private fun openFurnaceById(furnaceId: String) {
+        resetTouchInput()
+        activeFurnaceId = furnaceId
+        furnaceStates.getOrPut(furnaceId) { FurnaceState(id = furnaceId) }
+        openPanel = SurvivalPanel.FURNACE
+        soundEngine.playUiClick()
+        publishRenderState()
+    }
+
+    fun depositFurnaceInput(slotIndex: Int, count: Int) {
+        val fId = activeFurnaceId ?: return
+        if (slotIndex !in inventory.indices) return
+        val sl = inventory[slotIndex]
+        val item = sl.item ?: return
+        if (sl.count <= 0 || FurnaceSmeltCatalog.findSmeltRecipe(item) == null) return
+
+        val cur = furnaceStates[fId] ?: FurnaceState(id = fId)
+        if (cur.inputItem != null && cur.inputCount > 0 && cur.inputItem != item) {
+            showNotice("Занято", "Сначала заберите ${cur.inputItem.titleRu} из печи", Color(0xFFE8A838))
+            return
+        }
+        val room = item.maxStack - (if (cur.inputItem == item) cur.inputCount else 0)
+        val move = count.coerceIn(1, minOf(sl.count, room))
+        if (move <= 0) return
+
+        consumeAtSlot(slotIndex, move)
+        val rec = FurnaceSmeltCatalog.findSmeltRecipe(item)
+        furnaceStates[fId] = cur.copy(
+            inputItem = item,
+            inputCount = (if (cur.inputItem == item) cur.inputCount else 0) + move,
+            smeltDurationSec = rec?.smeltDurationSec ?: 3.0f
+        )
+        soundEngine.playUiClick()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
+    fun depositFurnaceFuel(slotIndex: Int, count: Int) {
+        val fId = activeFurnaceId ?: return
+        if (slotIndex !in inventory.indices) return
+        val sl = inventory[slotIndex]
+        val item = sl.item ?: return
+        if (sl.count <= 0 || FurnaceSmeltCatalog.fuelBurnDurationSec(item) <= 0f) return
+
+        val cur = furnaceStates[fId] ?: FurnaceState(id = fId)
+        if (cur.fuelItem != null && cur.fuelCount > 0 && cur.fuelItem != item) {
+            showNotice("Занято", "Сначала заберите ${cur.fuelItem.titleRu} из топки", Color(0xFFE8A838))
+            return
+        }
+        val room = item.maxStack - (if (cur.fuelItem == item) cur.fuelCount else 0)
+        val move = count.coerceIn(1, minOf(sl.count, room))
+        if (move <= 0) return
+
+        consumeAtSlot(slotIndex, move)
+        furnaceStates[fId] = cur.copy(
+            fuelItem = item,
+            fuelCount = (if (cur.fuelItem == item) cur.fuelCount else 0) + move
+        )
+        soundEngine.playUiClick()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
+    fun withdrawFurnaceInput() {
+        val fId = activeFurnaceId ?: return
+        val cur = furnaceStates[fId] ?: return
+        val item = cur.inputItem ?: return
+        if (cur.inputCount <= 0) return
+        val added = SurvivalInventoryHelper.addItem(inventory, currentInventoryCapacity(), item, cur.inputCount)
+        if (added <= 0) {
+            showNotice("Рюкзак полон", "Освободите слот для ${item.titleRu}", Color(0xFFE86F52))
+            return
+        }
+        val rem = cur.inputCount - added
+        furnaceStates[fId] = cur.copy(
+            inputItem = if (rem > 0) item else null,
+            inputCount = rem,
+            smeltProgress = if (rem <= 0) 0f else cur.smeltProgress
+        )
+        soundEngine.playUiClick()
+        publishRenderState()
+    }
+
+    fun withdrawFurnaceFuel() {
+        val fId = activeFurnaceId ?: return
+        val cur = furnaceStates[fId] ?: return
+        val item = cur.fuelItem ?: return
+        if (cur.fuelCount <= 0) return
+        val added = SurvivalInventoryHelper.addItem(inventory, currentInventoryCapacity(), item, cur.fuelCount)
+        if (added <= 0) {
+            showNotice("Рюкзак полон", "Освободите слот для ${item.titleRu}", Color(0xFFE86F52))
+            return
+        }
+        val rem = cur.fuelCount - added
+        furnaceStates[fId] = cur.copy(
+            fuelItem = if (rem > 0) item else null,
+            fuelCount = rem
+        )
+        soundEngine.playUiClick()
+        publishRenderState()
+    }
+
+    fun takeFurnaceOutput() {
+        val fId = activeFurnaceId ?: return
+        val cur = furnaceStates[fId] ?: return
+        val item = cur.outputItem ?: return
+        if (cur.outputCount <= 0) return
+        val added = SurvivalInventoryHelper.addItem(inventory, currentInventoryCapacity(), item, cur.outputCount)
+        if (added <= 0) {
+            showNotice("Рюкзак полон", "Освободите слот для ${item.titleRu}", Color(0xFFE86F52))
+            return
+        }
+        val rem = cur.outputCount - added
+        furnaceStates[fId] = cur.copy(
+            outputItem = if (rem > 0) item else null,
+            outputCount = rem
+        )
+        addXp(6 * added)
+        soundEngine.playDiscovery()
+        if (multiplayerRole != MultiplayerRole.CLIENT) persistNow()
+        publishRenderState()
+    }
+
+    private fun tickFurnaces(dt: Float) {
+        if (furnaceStates.isEmpty()) return
+        for ((id, st) in furnaceStates.entries.toList()) {
+            val recipe = FurnaceSmeltCatalog.findSmeltRecipe(st.inputItem)
+            val canOutputFit = recipe != null && (
+                (st.outputItem == null || st.outputCount <= 0) ||
+                    (st.outputItem == recipe.output && st.outputCount + recipe.outputCount <= recipe.output.maxStack)
+                )
+            val canSmelt = recipe != null && st.inputCount >= recipe.inputCount && canOutputFit
+
+            var burnRem = st.burnRemainingSec
+            var burnTotal = st.burnTotalSec
+            var fuelItem = st.fuelItem
+            var fuelCount = st.fuelCount
+            var inputItem = st.inputItem
+            var inputCount = st.inputCount
+            var outputItem = st.outputItem
+            var outputCount = st.outputCount
+            var prog = st.smeltProgress
+            val dur = recipe?.smeltDurationSec ?: st.smeltDurationSec
+
+            if (canSmelt && burnRem <= 0f && fuelItem != null && fuelCount > 0) {
+                val fuelDur = FurnaceSmeltCatalog.fuelBurnDurationSec(fuelItem)
+                if (fuelDur > 0f) {
+                    fuelCount -= 1
+                    if (fuelCount <= 0) fuelItem = null
+                    burnRem = fuelDur
+                    burnTotal = fuelDur
+                }
+            }
+
+            if (burnRem > 0f) {
+                burnRem = (burnRem - dt).coerceAtLeast(0f)
+                if (canSmelt && recipe != null) {
+                    prog += dt / dur
+                    while (prog >= 1f &&
+                        inputCount >= recipe.inputCount &&
+                        ((outputItem == null || outputCount <= 0) ||
+                            (outputItem == recipe.output && outputCount + recipe.outputCount <= recipe.output.maxStack))
+                    ) {
+                        prog -= 1f
+                        inputCount -= recipe.inputCount
+                        if (inputCount <= 0) inputItem = null
+                        outputItem = recipe.output
+                        outputCount += recipe.outputCount
+                    }
+                } else {
+                    prog = 0f
+                }
+            } else {
+                prog = (prog - dt * 0.5f).coerceAtLeast(0f)
+            }
+
+            val updated = st.copy(
+                inputItem = inputItem,
+                inputCount = inputCount,
+                fuelItem = fuelItem,
+                fuelCount = fuelCount,
+                outputItem = outputItem,
+                outputCount = outputCount,
+                burnRemainingSec = burnRem,
+                burnTotalSec = burnTotal,
+                smeltProgress = prog.coerceIn(0f, 1f),
+                smeltDurationSec = dur
+            )
+            furnaceStates[id] = updated
+        }
     }
 
     // ==================== BUILDING & SKILLS & MERCHANT ====================
@@ -2412,6 +2935,16 @@ class SurvivalViewModel(
         val existing = world.structures.remove(key)?.also {
             world.doorOpenStates.remove(key)
         } ?: world.floorStructures.remove(key) ?: return
+
+        furnaceStates.remove(key)?.let { fs ->
+            fs.inputItem?.takeIf { fs.inputCount > 0 }?.let { spawnGroundDrop(it, fs.inputCount, target.x.toFloat(), target.y.toFloat()) }
+            fs.fuelItem?.takeIf { fs.fuelCount > 0 }?.let { spawnGroundDrop(it, fs.fuelCount, target.x.toFloat(), target.y.toFloat()) }
+            fs.outputItem?.takeIf { fs.outputCount > 0 }?.let { spawnGroundDrop(it, fs.outputCount, target.x.toFloat(), target.y.toFloat()) }
+            if (activeFurnaceId == key) {
+                activeFurnaceId = null
+                if (openPanel == SurvivalPanel.FURNACE) openPanel = SurvivalPanel.NONE
+            }
+        }
 
         // If dismantling a storage chest shrinks baseStorage capacity, safely eject overflow onto ground
         val newStorageCap = storageCapacity()
@@ -2487,12 +3020,22 @@ class SurvivalViewModel(
         }
 
         val prompt = if (useShards) {
-            // Spawn 3 resonant essence shards around the shrine to collect!
-            val offsets = listOf(-3 to -2, 3 to -2, 0 to 3)
-            offsets.forEach { (ox, oy) ->
+            // Spawn 3 resonant essence shards strictly on walkable floor tiles around the shrine
+            val candidates = listOf(-2 to -2, 2 to -2, 0 to 2, -2 to 0, 2 to 0, 0 to -2, -1 to 2, 1 to 2)
+            var spawned = 0
+            for ((ox, oy) in candidates) {
+                if (spawned >= 3) break
                 val sx = node.gx + ox
                 val sy = node.gy + oy
-                spawnGroundDrop(SurvivalItemType.ENERGY_SHARD, 1, sx.toFloat(), sy.toFloat())
+                if (!world.isMovementBlocked(sx, sy, isUnderground, activeDungeon) &&
+                    world.hasLineOfSight(node.gx.toFloat(), node.gy.toFloat(), sx.toFloat(), sy.toFloat(), isUnderground, activeDungeon)
+                ) {
+                    spawnGroundDrop(SurvivalItemType.ENERGY_SHARD, 1, sx.toFloat(), sy.toFloat())
+                    spawned++
+                }
+            }
+            if (spawned == 0) {
+                repeat(3) { spawnGroundDrop(SurvivalItemType.ENERGY_SHARD, 1, node.gx.toFloat(), node.gy.toFloat()) }
             }
             EvolutionTrialPrompt(
                 shrineId = node.id,
@@ -4634,8 +5177,13 @@ class SurvivalViewModel(
         SurvivalInventoryHelper.effectiveCapacity(inventory, evoLvl("exp_delver"), 20)
 
     private fun storageCapacity(): Int {
-        val extraChests = world.structures.values.count { it.type == SurvivalItemType.IMPROVED_CHEST } * 8 +
-            world.structures.values.count { it.type == SurvivalItemType.CHEST } * 4
+        val extraChests = world.structures.values.sumOf {
+            when {
+                it.type == SurvivalItemType.IMPROVED_CHEST -> 8
+                it.type.isChestTile -> 4
+                else -> 0
+            }
+        }
         return (24 + extraChests).coerceAtMost(64)
     }
 
@@ -4647,33 +5195,67 @@ class SurvivalViewModel(
     private fun hasHeatProtection(): Boolean =
         currentEquipBonuses().hasHeatShield || hasColdProtection()
 
-    private fun isNearStructureType(head: GridPos, type: SurvivalItemType): Boolean {
+    private fun findNearestAccessibleStructure(
+        head: SnakePoint,
+        predicate: (SurvivalItemType) -> Boolean
+    ): PlacedStructure? {
+        val gx = head.x.roundToInt()
+        val gy = head.y.roundToInt()
+        var best: PlacedStructure? = null
+        var bestDist = Float.MAX_VALUE
         for (dy in -2..2) {
             for (dx in -2..2) {
-                if (world.getStructureAt(head.x + dx, head.y + dy, isUnderground, activeDungeon?.id)?.type == type) return true
+                val st = world.getStructureAt(gx + dx, gy + dy, isUnderground, activeDungeon?.id) ?: continue
+                if (!predicate(st.type)) continue
+                val d = hypot(st.gx - head.x, st.gy - head.y)
+                if (d <= 2.45f && d < bestDist &&
+                    world.hasLineOfSight(head.x, head.y, st.gx.toFloat(), st.gy.toFloat(), isUnderground, activeDungeon)
+                ) {
+                    best = st
+                    bestDist = d
+                }
             }
         }
-        return false
+        return best
     }
+
+    private fun isNearStructureType(head: GridPos, type: SurvivalItemType): Boolean =
+        findNearestAccessibleStructure(SnakePoint(head.x.toFloat(), head.y.toFloat())) { it == type } != null
 
     private fun findNearestMerchant(head: SnakePoint): MerchantNpc? {
         if (isUnderground) return null
-        return world.merchants.values.firstOrNull { hypot(it.gx - head.x, it.gy - head.y) <= 2.3f }
+        return world.merchants.values.firstOrNull {
+            hypot(it.gx - head.x, it.gy - head.y) <= 2.3f &&
+                world.hasLineOfSight(head.x, head.y, it.gx.toFloat(), it.gy.toFloat(), false, null)
+        }
     }
 
     private fun computeContextActionLabel(head: SnakePoint): String? {
         if (isUnderground && activeDungeon != null) {
             val d = activeDungeon!!
-            val nearEnemy = d.enemies.firstOrNull { hypot(it.x - head.x, it.y - head.y) <= 2.55f }
+            val nearEnemy = d.enemies.firstOrNull {
+                hypot(it.x - head.x, it.y - head.y) <= 2.55f &&
+                    world.hasLineOfSight(head.x, head.y, it.x, it.y, true, d)
+            }
             if (nearEnemy != null) return "Ударить (${nearEnemy.kind.titleRu})"
-            val note = DungeonPuzzles.nearbyClueNote(d, head.x, head.y)
+            val note = d.clueNotes
+                .filter { hypot(it.gx - head.x, it.gy - head.y) <= 1.75f && world.hasLineOfSight(head.x, head.y, it.gx.toFloat(), it.gy.toFloat(), true, d) }
+                .minByOrNull { hypot(it.gx - head.x, it.gy - head.y) }
             if (note != null) return "Прочитать: ${note.titleRu}"
-            val pEl = DungeonPuzzles.nearbyInteractiveElement(d, head.x, head.y)
+            val pEl = d.puzzleElements
+                .filter {
+                    it.kind in setOf("lever", "rail_switch", "mushroom_node", "mirror", "rune_plate", "valve") &&
+                        hypot(it.gx - head.x, it.gy - head.y) <= 1.75f &&
+                        world.hasLineOfSight(head.x, head.y, it.gx.toFloat(), it.gy.toFloat(), true, d)
+                }
+                .minByOrNull { hypot(it.gx - head.x, it.gy - head.y) }
             if (pEl != null) return if (pEl.label.isNotEmpty()) pEl.label else "Механизм"
         }
         if (!isUnderground) {
             val nearCr = world.creatures.firstOrNull {
-                !it.data.isUnderground && hypot(it.data.x - head.x, it.data.y - head.y) <= 2.3f
+                !it.data.isUnderground &&
+                    hypot(it.data.x - head.x, it.data.y - head.y) <= 2.3f &&
+                    world.hasLineOfSight(head.x, head.y, it.data.x, it.data.y, false, null)
             }
             if (nearCr != null) {
                 if (nearCr.data.tamed && nearCr.data.hasProduce) return "Собрать у питомца"
@@ -4687,7 +5269,8 @@ class SurvivalViewModel(
         val nearNodes = world.getNodesInArea(gx - 2, gx + 2, gy - 2, gy + 2, isUnderground, activeDungeon)
             .sortedBy { hypot(it.gx - head.x, it.gy - head.y) }
         for (n in nearNodes) {
-            if (hypot(n.gx - head.x, n.gy - head.y) > 2.1f) continue
+            if (hypot(n.gx - head.x, n.gy - head.y) > 2.15f) continue
+            if (!world.hasLineOfSight(head.x, head.y, n.gx.toFloat(), n.gy.toFloat(), isUnderground, activeDungeon)) continue
             if (n.type == ResourceNodeType.EVOLUTION_SHRINE) {
                 val bTitle = when (n.evolutionBranch) {
                     EvolutionBranch.PHYSICAL -> "Бастион силы"
@@ -4712,11 +5295,12 @@ class SurvivalViewModel(
             if (n.type == ResourceNodeType.UNDERGROUND_EXIT) return "Выйти на поверхность"
         }
 
-        val gHead = GridPos(gx, gy)
-        if (isNearStructureType(gHead, SurvivalItemType.BED)) return "Спать до утра"
-        if (isNearStructureType(gHead, SurvivalItemType.WORKBENCH)) return "Верстак"
-        if (isNearStructureType(gHead, SurvivalItemType.CAMPFIRE)) return "Костёр"
-        if (isNearStructureType(gHead, SurvivalItemType.CHEST) || isNearStructureType(gHead, SurvivalItemType.IMPROVED_CHEST)) return "Склад базы"
+        if (findNearestAccessibleStructure(head) { it.isBedTile } != null) return "Спать до утра"
+        if (findNearestAccessibleStructure(head) { it == SurvivalItemType.FURNACE } != null) return "Печь"
+        if (findNearestAccessibleStructure(head) { it == SurvivalItemType.ANVIL } != null) return "Наковальня"
+        if (findNearestAccessibleStructure(head) { it == SurvivalItemType.WORKBENCH } != null) return "Верстак"
+        if (findNearestAccessibleStructure(head) { it == SurvivalItemType.CAMPFIRE } != null) return "Костёр"
+        if (findNearestAccessibleStructure(head) { it.isChestTile } != null) return "Склад базы"
         return null
     }
 
@@ -4797,6 +5381,25 @@ class SurvivalViewModel(
             world.getVisibleCabinsInArea(gHead.x - 14, gHead.x + 14, gHead.y - 16, gHead.y + 16)
         }
 
+        val minimapNeedsRefresh = lastMinimapHead != gHead ||
+            lastMinimapUnderground != isUnderground ||
+            minimapRefreshTimer >= 0.30f ||
+            cachedMinimapPoints.isEmpty()
+        if (minimapNeedsRefresh) {
+            minimapRefreshTimer = 0f
+            lastMinimapHead = gHead
+            lastMinimapUnderground = isUnderground
+            cachedMinimapPoints = world.buildMinimapSnapshot(
+                centerGx = gHead.x,
+                centerGy = gHead.y,
+                isUnderground = isUnderground,
+                activeDungeon = dun,
+                radiusTiles = 28,
+                remotePlayers = remotePlayersMap.values.filter { it.dungeonId == dun?.id },
+                enemies = enemies
+            )
+        }
+
         _renderState.value = SurvivalRenderState(
             isActive = true,
             isPaused = isPaused,
@@ -4856,25 +5459,22 @@ class SurvivalViewModel(
             buildPreviewPos = previewPos,
             buildPreviewValid = buildModeItem != null && canPlaceAt(previewPos, buildModeItem),
             openPanel = openPanel,
-            nearWorkbench = isNearStructureType(gHead, SurvivalItemType.WORKBENCH),
-            nearCampfire = isNearStructureType(gHead, SurvivalItemType.CAMPFIRE),
-            nearChest = isNearStructureType(gHead, SurvivalItemType.CHEST) || isNearStructureType(gHead, SurvivalItemType.IMPROVED_CHEST),
-            nearBed = isNearStructureType(gHead, SurvivalItemType.BED),
+            nearWorkbench = findNearestAccessibleStructure(head) { it == SurvivalItemType.WORKBENCH } != null,
+            nearCampfire = findNearestAccessibleStructure(head) { it == SurvivalItemType.CAMPFIRE } != null,
+            nearFurnace = findNearestAccessibleStructure(head) { it == SurvivalItemType.FURNACE } != null,
+            nearAnvil = findNearestAccessibleStructure(head) { it == SurvivalItemType.ANVIL } != null,
+            nearChest = findNearestAccessibleStructure(head) { it.isChestTile } != null,
+            nearBed = findNearestAccessibleStructure(head) { it.isBedTile } != null,
             nearMerchant = findNearestMerchant(head),
+            activeFurnaceId = activeFurnaceId,
+            activeFurnaceState = activeFurnaceId?.let { furnaceStates[it] },
+            burningFurnaceIds = furnaceStates.values.filter { it.isBurning }.map { it.id }.toSet(),
             contextActionLabel = computeContextActionLabel(head),
             attackCooldownRatio = (playerAttackCooldownSec / 0.42f).coerceIn(0f, 1f),
             activeNotice = activeNotice,
             chestReveal = chestReveal,
             compassBearing = compass,
-            minimapPoints = world.buildMinimapSnapshot(
-                centerGx = gHead.x,
-                centerGy = gHead.y,
-                isUnderground = isUnderground,
-                activeDungeon = dun,
-                radiusTiles = 28,
-                remotePlayers = remotePlayersMap.values.filter { it.dungeonId == dun?.id },
-                enemies = enemies
-            ),
+            minimapPoints = cachedMinimapPoints,
             multiplayerRole = multiplayerRole,
             multiplayerRoomLabel = roomLabel,
             connectionWarning = mpConnectionWarning,
@@ -4935,6 +5535,10 @@ class SurvivalViewModel(
                 puzzleSolved = sum.puzzleSolved
             )
         }
+        val persistedModifiedNodes = world.nodeOverrides.values.filter {
+            (it.looted || it.type == ResourceNodeType.STUMP || it.regrowthRemainingSec > 0f) &&
+                it.type != ResourceNodeType.EVOLUTION_SHRINE
+        }
         val save = SurvivalSaveData(
             seed = world.seed,
             segments = snakePoints.map { GridPos(it.x.roundToInt(), it.y.roundToInt()) },
@@ -4959,7 +5563,7 @@ class SurvivalViewModel(
             mpName = prof.playerName,
             mpColorArgb = prof.selectedColorArgb,
             structures = world.exportAllPlacedStructures(),
-            modifiedNodes = world.nodeOverrides.values.toList(),
+            modifiedNodes = persistedModifiedNodes,
             dynamicNodes = world.dynamicNodes.values.toList(),
             tamedCreatures = world.creatures.map { it.data }.filter { it.tamed },
             unlockedBiomes = unlockedBiomes.toSet(),
@@ -4977,13 +5581,21 @@ class SurvivalViewModel(
             weatherIntensity = weatherIntensity,
             exploredSurfaceKeys = world.exploredSurface.toList(),
             exploredUndergroundKeys = world.exploredUnderground.toList(),
-            mapPins = world.mapPins.toList()
+            mapPins = world.mapPins.toList(),
+            furnaces = furnaceStates.values.toList()
         )
+        val slotIdSnapshot = activeSlotId
+        val slotNameSnapshot = activeSlotName
+        val levelSnapshot = level
         viewModelScope.launch {
-            val savedId = survivalRepo.saveToSlot(activeSlotId, activeSlotName, save)
-            activeSlotId = savedId
-            _hasSave.value = true
-            _savedLevel.value = level
+            persistMutex.withLock {
+                val savedId = withContext(Dispatchers.IO) {
+                    survivalRepo.saveToSlot(slotIdSnapshot, slotNameSnapshot, save)
+                }
+                activeSlotId = savedId
+                _hasSave.value = true
+                _savedLevel.value = levelSnapshot
+            }
         }
     }
 

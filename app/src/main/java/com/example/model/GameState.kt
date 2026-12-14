@@ -38,6 +38,21 @@ data class SwallowedFoodPulse(
     val foodColor: Color
 )
 
+data class BarrierDestroyedShard(
+    val gx: Int,
+    val gy: Int,
+    val colorArgb: Long
+)
+
+data class BarrierExplosionEvent(
+    val id: Long,
+    val centerGx: Int,
+    val centerGy: Int,
+    val ageSec: Float = 0f,
+    val maxAgeSec: Float = 0.55f,
+    val destroyedShards: List<BarrierDestroyedShard> = emptyList()
+)
+
 data class WorldBannerEvent(
     val id: Long,
     val title: String,

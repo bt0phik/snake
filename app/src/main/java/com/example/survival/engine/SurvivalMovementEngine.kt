@@ -337,6 +337,11 @@ object SurvivalMovementEngine {
         return null
     }
 
+    fun isPointInClosedLoop(points: List<SnakePoint>, px: Float, py: Float): List<SnakePoint>? {
+        val poly = detectClosedLoopPolygon(points) ?: return null
+        return if (pointInPolygon(poly, poly.size, px, py)) poly else null
+    }
+
     fun evaluateClosedLoopEffects(
         points: List<SnakePoint>,
         nodes: List<ResourceNode>,
@@ -351,7 +356,9 @@ object SurvivalMovementEngine {
             if (n.type == ResourceNodeType.UNDERGROUND_ENTRANCE ||
                 n.type == ResourceNodeType.UNDERGROUND_EXIT ||
                 n.type.chestTier != null ||
-                n.type == ResourceNodeType.MINECART_PROP
+                n.type == ResourceNodeType.MINECART_PROP ||
+                n.type == ResourceNodeType.STUMP ||
+                n.type == ResourceNodeType.EVOLUTION_SHRINE
             ) continue
             if (n.type.requiresLoop && points.size < n.type.requiredSnakeLength) continue
             if (pointInPolygon(poly, count, n.gx.toFloat(), n.gy.toFloat())) {

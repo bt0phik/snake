@@ -132,6 +132,15 @@ data class SurvivalSlotEntity(
     val stateJson: String = ""
 )
 
+data class SurvivalSlotHeaderTuple(
+    val slotId: Int,
+    val slotName: String,
+    val seed: Long,
+    val level: Int,
+    val updatedAtMs: Long,
+    val headJson: String
+)
+
 @Dao
 interface ProgressDao {
     @Query("SELECT * FROM player_progress WHERE id = 1")
@@ -155,11 +164,11 @@ interface SurvivalDao {
     @Query("DELETE FROM survival_state")
     suspend fun clearSurvival()
 
-    @Query("SELECT * FROM survival_slots ORDER BY updatedAtMs DESC, slotId DESC")
-    fun observeSlots(): Flow<List<SurvivalSlotEntity>>
+    @Query("SELECT slotId, slotName, seed, level, updatedAtMs, substr(stateJson, 1, 512) AS headJson FROM survival_slots ORDER BY updatedAtMs DESC, slotId DESC")
+    fun observeSlotHeaders(): Flow<List<SurvivalSlotHeaderTuple>>
 
-    @Query("SELECT * FROM survival_slots ORDER BY updatedAtMs DESC, slotId DESC")
-    suspend fun getSlotsOnce(): List<SurvivalSlotEntity>
+    @Query("SELECT slotId, slotName, seed, level, updatedAtMs, substr(stateJson, 1, 512) AS headJson FROM survival_slots ORDER BY updatedAtMs DESC, slotId DESC")
+    suspend fun getSlotHeadersOnce(): List<SurvivalSlotHeaderTuple>
 
     @Query("SELECT * FROM survival_slots WHERE slotId = :slotId")
     suspend fun getSlotById(slotId: Int): SurvivalSlotEntity?

@@ -193,7 +193,8 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
         }
 
         // Rings
-        SurvivalItemType.IRON_RING, SurvivalItemType.MAGIC_RING, SurvivalItemType.REGEN_RING -> {
+        SurvivalItemType.IRON_RING, SurvivalItemType.MAGIC_RING,
+        SurvivalItemType.REGEN_RING, SurvivalItemType.AMBER_RING -> {
             drawCircle(p, m * 0.28f, Offset(cx, cy + m * 0.05f), style = Stroke(width = m * 0.11f))
             drawCircle(a, m * 0.12f, Offset(cx, cy - m * 0.23f))
             drawCircle(Color.White.copy(alpha = 0.8f), m * 0.045f, Offset(cx - m * 0.03f, cy - m * 0.25f))
@@ -212,7 +213,8 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
         SurvivalItemType.FOREST_TALISMAN, SurvivalItemType.ICE_STONE,
         SurvivalItemType.WARRIOR_EMBLEM, SurvivalItemType.MINER_CHARM,
         SurvivalItemType.LAVA_CHARM, SurvivalItemType.SPORE_CHARM,
-        SurvivalItemType.CRYSTAL_CORE, SurvivalItemType.ANKH_SHIELD -> {
+        SurvivalItemType.CRYSTAL_CORE, SurvivalItemType.ANKH_SHIELD,
+        SurvivalItemType.SWAMP_TALISMAN, SurvivalItemType.SHADOW_CLOAK_CHARM -> {
             drawCircle(Color(0xFFD9C788), m * 0.24f, Offset(cx, h * 0.34f), style = Stroke(width = m * 0.055f))
             val gem = Path().apply {
                 moveTo(cx, h * 0.32f)
@@ -261,21 +263,27 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
             drawCircle(Color(0xFFFFD54F), m * 0.07f, Offset(cx, h * 0.46f))
         }
 
-        // Potions & Soups
-        SurvivalItemType.HEALING_POTION -> {
+        // Potions, Nectar & Soups
+        SurvivalItemType.HEALING_POTION, SurvivalItemType.ROYAL_NECTAR -> {
             drawRoundRect(Color(0xFFD4A054), Offset(w * 0.40f, h * 0.14f), Size(w * 0.20f, h * 0.14f), CornerRadius(m * 0.04f))
             drawRoundRect(Color(0xFFD6E6F2), Offset(w * 0.36f, h * 0.26f), Size(w * 0.28f, h * 0.16f), CornerRadius(m * 0.04f))
             drawCircle(p, m * 0.28f, Offset(cx, h * 0.62f))
-            drawCircle(a.copy(alpha = 0.7f), m * 0.10f, Offset(cx - m * 0.09f, h * 0.55f))
+            drawCircle(a.copy(alpha = 0.8f), m * 0.10f, Offset(cx - m * 0.09f, h * 0.55f))
         }
         SurvivalItemType.MUSHROOM_SOUP, SurvivalItemType.FRUIT_SALAD -> {
             drawArc(p, 0f, 180f, true, Offset(w * 0.16f, h * 0.36f), Size(w * 0.68f, h * 0.48f))
             drawOval(a, Offset(w * 0.18f, h * 0.42f), Size(w * 0.64f, h * 0.18f))
         }
-        SurvivalItemType.BERRY_PIE -> {
+        SurvivalItemType.BERRY_PIE, SurvivalItemType.HONEY_TREAT -> {
             drawCircle(Color(0xFFE0A958), m * 0.36f, Offset(cx, cy))
             drawCircle(p, m * 0.26f, Offset(cx, cy))
             drawCircle(a, m * 0.08f, Offset(cx - m * 0.08f, cy - m * 0.04f))
+        }
+        SurvivalItemType.HONEYCOMB, SurvivalItemType.BEESWAX -> {
+            drawRoundRect(p, Offset(w * 0.16f, h * 0.20f), Size(w * 0.68f, h * 0.60f), CornerRadius(m * 0.18f))
+            drawCircle(a, m * 0.11f, Offset(w * 0.36f, h * 0.40f))
+            drawCircle(a, m * 0.11f, Offset(w * 0.62f, h * 0.40f))
+            drawCircle(a, m * 0.11f, Offset(cx, h * 0.62f))
         }
 
         // Apples & Fruits
@@ -309,14 +317,7 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
             drawCircle(a, m * 0.06f, Offset(w * 0.60f, h * 0.38f))
         }
 
-        // Wood & Planks & Ingots
-        SurvivalItemType.WOOD, SurvivalItemType.CACTUS_WOOD,
-        SurvivalItemType.MAGIC_WOOD, SurvivalItemType.MUSHROOM_WOOD -> {
-            rotate(-25f, Offset(cx, cy)) {
-                drawRoundRect(p, Offset(w * 0.14f, h * 0.34f), Size(w * 0.72f, h * 0.32f), CornerRadius(m * 0.12f))
-                drawCircle(a, m * 0.12f, Offset(w * 0.76f, cy))
-            }
-        }
+        // Ingots & Forged Plates
         SurvivalItemType.IRON_INGOT, SurvivalItemType.MINERS_BRASS, SurvivalItemType.HEAT_MATERIAL -> {
             val ingot = Path().apply {
                 moveTo(w * 0.24f, h * 0.30f)
@@ -327,6 +328,11 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
             }
             drawPath(ingot, p)
             drawRoundRect(a, Offset(w * 0.28f, h * 0.36f), Size(w * 0.44f, h * 0.14f), CornerRadius(m * 0.04f))
+        }
+        SurvivalItemType.IRON_PLATES -> {
+            drawRoundRect(p, Offset(w * 0.16f, h * 0.22f), Size(w * 0.62f, h * 0.46f), CornerRadius(m * 0.08f))
+            drawRoundRect(a.copy(alpha = 0.85f), Offset(w * 0.26f, h * 0.34f), Size(w * 0.60f, h * 0.44f), CornerRadius(m * 0.08f))
+            drawRoundRect(p, Offset(w * 0.30f, h * 0.38f), Size(w * 0.52f, h * 0.36f), CornerRadius(m * 0.06f))
         }
 
         // Crystals & Shards & Cores
@@ -356,41 +362,11 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
             drawLine(a, Offset(cx, h * 0.28f), Offset(cx, h * 0.72f), strokeWidth = m * 0.06f, cap = StrokeCap.Round)
         }
 
-        // Building: Doors & Gates
-        SurvivalItemType.WOOD_DOOR, SurvivalItemType.GATE -> {
-            drawRoundRect(p, Offset(w * 0.24f, h * 0.14f), Size(w * 0.52f, h * 0.72f), CornerRadius(m * 0.10f))
-            drawRoundRect(a, Offset(w * 0.32f, h * 0.22f), Size(w * 0.36f, h * 0.22f), CornerRadius(m * 0.05f))
-            drawCircle(Color(0xFFFFD54F), m * 0.065f, Offset(w * 0.64f, h * 0.54f))
-        }
-
-        // Building: Floors & Bridges
-        SurvivalItemType.WOOD_FLOOR, SurvivalItemType.WOOD_BRIDGE,
-        SurvivalItemType.MUSHROOM_PLANK, SurvivalItemType.GOLD_HIVE_BLOCK,
-        SurvivalItemType.SAKURA_PLANK -> {
-            drawRoundRect(p, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.64f), CornerRadius(m * 0.10f))
-            drawLine(a, Offset(w * 0.16f, h * 0.40f), Offset(w * 0.84f, h * 0.40f), strokeWidth = m * 0.06f)
-            drawLine(a, Offset(w * 0.16f, h * 0.62f), Offset(w * 0.84f, h * 0.62f), strokeWidth = m * 0.06f)
-        }
-
-        // Building: Walls & Fences
-        SurvivalItemType.WOOD_WALL, SurvivalItemType.STONE_WALL,
-        SurvivalItemType.CACTUS_BLOCK, SurvivalItemType.CRYSTAL_BRICK,
-        SurvivalItemType.OBSIDIAN_WALL, SurvivalItemType.ICE_BRICK -> {
-            drawRoundRect(p, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.64f), CornerRadius(m * 0.12f))
-            drawRoundRect(a.copy(alpha = 0.7f), Offset(w * 0.20f, h * 0.24f), Size(w * 0.28f, h * 0.20f), CornerRadius(m * 0.04f))
-            drawRoundRect(a.copy(alpha = 0.7f), Offset(w * 0.52f, h * 0.50f), Size(w * 0.28f, h * 0.20f), CornerRadius(m * 0.04f))
-        }
+        // Building & Stations
         SurvivalItemType.FENCE -> {
             drawRoundRect(p, Offset(w * 0.22f, h * 0.20f), Size(w * 0.16f, h * 0.62f), CornerRadius(m * 0.05f))
             drawRoundRect(p, Offset(w * 0.62f, h * 0.20f), Size(w * 0.16f, h * 0.62f), CornerRadius(m * 0.05f))
             drawRoundRect(a, Offset(w * 0.14f, h * 0.42f), Size(w * 0.72f, h * 0.16f), CornerRadius(m * 0.04f))
-        }
-
-        // Furniture & Stations
-        SurvivalItemType.CHEST, SurvivalItemType.IMPROVED_CHEST -> {
-            drawRoundRect(p, Offset(w * 0.16f, h * 0.26f), Size(w * 0.68f, h * 0.50f), CornerRadius(m * 0.12f))
-            drawRoundRect(a, Offset(w * 0.16f, h * 0.44f), Size(w * 0.68f, h * 0.11f), CornerRadius(m * 0.03f))
-            drawCircle(Color.White, m * 0.07f, Offset(cx, h * 0.50f))
         }
         SurvivalItemType.CAMPFIRE -> {
             drawLine(Color(0xFF7D5333), Offset(w * 0.22f, h * 0.74f), Offset(w * 0.78f, h * 0.64f), strokeWidth = m * 0.12f, cap = StrokeCap.Round)
@@ -402,29 +378,72 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
             drawRoundRect(p, Offset(w * 0.16f, h * 0.28f), Size(w * 0.68f, h * 0.46f), CornerRadius(m * 0.10f))
             drawRoundRect(a, Offset(w * 0.24f, h * 0.36f), Size(w * 0.32f, h * 0.16f), CornerRadius(m * 0.04f))
         }
+        SurvivalItemType.FURNACE -> {
+            drawRoundRect(p, Offset(w * 0.16f, h * 0.18f), Size(w * 0.68f, h * 0.66f), CornerRadius(m * 0.14f))
+            drawRoundRect(Color(0xFF232730), Offset(w * 0.30f, h * 0.46f), Size(w * 0.40f, h * 0.34f), CornerRadius(m * 0.10f))
+            drawCircle(a, m * 0.12f, Offset(cx, h * 0.64f))
+            drawRoundRect(Color(0xFF3E4550), Offset(w * 0.24f, h * 0.24f), Size(w * 0.52f, h * 0.12f), CornerRadius(m * 0.04f))
+        }
+        SurvivalItemType.ANVIL -> {
+            drawRoundRect(p, Offset(w * 0.14f, h * 0.26f), Size(w * 0.72f, h * 0.22f), CornerRadius(m * 0.08f))
+            drawRoundRect(a, Offset(w * 0.20f, h * 0.28f), Size(w * 0.60f, h * 0.08f), CornerRadius(m * 0.04f))
+            drawRoundRect(p, Offset(w * 0.34f, h * 0.46f), Size(w * 0.32f, h * 0.22f), CornerRadius(m * 0.04f))
+            drawRoundRect(p, Offset(w * 0.22f, h * 0.66f), Size(w * 0.56f, h * 0.16f), CornerRadius(m * 0.06f))
+        }
         SurvivalItemType.TORCH, SurvivalItemType.LANTERN -> {
             drawLine(Color(0xFF7D5432), Offset(cx, h * 0.84f), Offset(cx, h * 0.44f), strokeWidth = m * 0.12f, cap = StrokeCap.Round)
             drawCircle(a.copy(alpha = 0.45f), m * 0.28f, Offset(cx, h * 0.32f))
             drawCircle(p, m * 0.17f, Offset(cx, h * 0.32f))
         }
-        SurvivalItemType.BED -> {
-            drawRoundRect(Color(0xFF8F5F38), Offset(w * 0.18f, h * 0.18f), Size(w * 0.64f, h * 0.64f), CornerRadius(m * 0.10f))
-            drawRoundRect(a, Offset(w * 0.26f, h * 0.24f), Size(w * 0.48f, h * 0.16f), CornerRadius(m * 0.06f))
-            drawRoundRect(p, Offset(w * 0.24f, h * 0.42f), Size(w * 0.52f, h * 0.32f), CornerRadius(m * 0.06f))
-        }
 
-        // Seeds & Ore & Default
+        // Seeds
         SurvivalItemType.BERRY_SEEDS, SurvivalItemType.FLOWER_SEEDS, SurvivalItemType.GLOW_SEEDS -> {
             drawCircle(p, m * 0.13f, Offset(w * 0.38f, h * 0.56f))
             drawCircle(a, m * 0.13f, Offset(w * 0.62f, h * 0.58f))
             drawCircle(p, m * 0.12f, Offset(w * 0.50f, h * 0.36f))
         }
-        else -> {
-            if (item.category == ItemCategory.RESOURCES || item.category == ItemCategory.MATERIALS) {
+        else -> when {
+            item.isWoodMaterial -> {
+                rotate(-25f, Offset(cx, cy)) {
+                    drawRoundRect(p, Offset(w * 0.14f, h * 0.34f), Size(w * 0.72f, h * 0.32f), CornerRadius(m * 0.12f))
+                    drawCircle(a, m * 0.12f, Offset(w * 0.76f, cy))
+                }
+            }
+            item.isDoorTile -> {
+                drawRoundRect(p, Offset(w * 0.24f, h * 0.14f), Size(w * 0.52f, h * 0.72f), CornerRadius(m * 0.10f))
+                drawRoundRect(a, Offset(w * 0.32f, h * 0.22f), Size(w * 0.36f, h * 0.22f), CornerRadius(m * 0.05f))
+                drawCircle(Color(0xFFFFD54F), m * 0.065f, Offset(w * 0.64f, h * 0.54f))
+            }
+            item.isFloorTile -> {
+                drawRoundRect(p, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.64f), CornerRadius(m * 0.10f))
+                drawLine(a, Offset(w * 0.16f, h * 0.40f), Offset(w * 0.84f, h * 0.40f), strokeWidth = m * 0.06f)
+                drawLine(a, Offset(w * 0.16f, h * 0.62f), Offset(w * 0.84f, h * 0.62f), strokeWidth = m * 0.06f)
+            }
+            item.isWallTile -> {
+                drawRoundRect(p, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.64f), CornerRadius(m * 0.12f))
+                drawRoundRect(a.copy(alpha = 0.7f), Offset(w * 0.20f, h * 0.24f), Size(w * 0.28f, h * 0.20f), CornerRadius(m * 0.04f))
+                drawRoundRect(a.copy(alpha = 0.7f), Offset(w * 0.52f, h * 0.50f), Size(w * 0.28f, h * 0.20f), CornerRadius(m * 0.04f))
+            }
+            item.isChestTile -> {
+                drawRoundRect(p, Offset(w * 0.16f, h * 0.26f), Size(w * 0.68f, h * 0.50f), CornerRadius(m * 0.12f))
+                drawRoundRect(a, Offset(w * 0.16f, h * 0.44f), Size(w * 0.68f, h * 0.11f), CornerRadius(m * 0.03f))
+                drawCircle(Color.White, m * 0.07f, Offset(cx, h * 0.50f))
+            }
+            item.isBedTile -> {
+                drawRoundRect(p, Offset(w * 0.18f, h * 0.18f), Size(w * 0.64f, h * 0.64f), CornerRadius(m * 0.10f))
+                drawRoundRect(a, Offset(w * 0.26f, h * 0.24f), Size(w * 0.48f, h * 0.16f), CornerRadius(m * 0.06f))
+                drawRoundRect(Color(0xFFFFF5EB), Offset(w * 0.24f, h * 0.42f), Size(w * 0.52f, h * 0.22f), CornerRadius(m * 0.06f))
+            }
+            item.isTableTile -> {
+                drawRoundRect(p, Offset(w * 0.16f, h * 0.26f), Size(w * 0.68f, h * 0.46f), CornerRadius(m * 0.10f))
+                drawCircle(a, m * 0.12f, Offset(cx, cy))
+            }
+            item.category == ItemCategory.RESOURCES || item.category == ItemCategory.MATERIALS -> {
                 drawRoundRect(p, Offset(w * 0.18f, h * 0.22f), Size(w * 0.64f, h * 0.56f), CornerRadius(m * 0.20f))
                 drawCircle(a, m * 0.12f, Offset(w * 0.38f, h * 0.42f))
                 drawCircle(a, m * 0.08f, Offset(w * 0.60f, h * 0.58f))
-            } else {
+            }
+            else -> {
                 drawRoundRect(p, Offset(w * 0.20f, h * 0.20f), Size(w * 0.60f, h * 0.60f), CornerRadius(m * 0.16f))
                 drawCircle(a, m * 0.14f, Offset(cx, cy))
             }

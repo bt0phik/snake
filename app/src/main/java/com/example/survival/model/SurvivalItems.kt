@@ -28,6 +28,14 @@ enum class ItemCategory(val titleRu: String) {
     DECOR("Строительство")
 }
 
+enum class WorkstationType(val titleRu: String) {
+    HAND("Вручную"),
+    WORKBENCH("Верстак"),
+    CAMPFIRE("Костёр"),
+    FURNACE("Печь"),
+    ANVIL("Наковальня")
+}
+
 enum class FoodEffectType {
     NONE,
     HASTE_MINING,
@@ -147,6 +155,15 @@ enum class SurvivalItemType(
     CACTUS_WOOD("cactus_wood", "Кактусовая древесина", "Плотная пустынная древесина.", ItemCategory.RESOURCES, Color(0xFF58A666), Color(0xFF8CD498), coinValue = 5),
     MAGIC_WOOD("magic_wood", "Магическая древесина", "Сияющее дерево из Зачарованного леса.", ItemCategory.RESOURCES, Color(0xFF8A54D6), Color(0xFFCDA8FF), coinValue = 9),
     MUSHROOM_WOOD("mushroom_wood", "Грибная древесина", "Губчатая лёгкая древесина гигантских грибов.", ItemCategory.RESOURCES, Color(0xFFDF68AB), Color(0xFFFFB8E2), coinValue = 6),
+    SWAMP_WOOD("swamp_wood", "Болотная древесина", "Вязкое тёмно-зелёное дерево с болот.", ItemCategory.RESOURCES, Color(0xFF4C7350), Color(0xFF84AD77), coinValue = 5),
+    DARK_WOOD("dark_wood", "Тёмная древесина", "Жёсткое сумрачное дерево тёмных пустошей.", ItemCategory.RESOURCES, Color(0xFF3E3152), Color(0xFF7B6799), coinValue = 8),
+    LAVENDER_WOOD("lavender_wood", "Лавандовая древесина", "Ароматная сиреневая древесина лавандовых полей.", ItemCategory.RESOURCES, Color(0xFF8D68B8), Color(0xFFD6BFFF), coinValue = 6),
+    SAKURA_WOOD("sakura_wood", "Древесина сакуры", "Нежная розовая древесина цветущей вишни.", ItemCategory.RESOURCES, Color(0xFFD9789E), Color(0xFFFFC7DF), coinValue = 7),
+    HONEY_WOOD("honey_wood", "Медовая древесина", "Золотистая смолистая древесина из медовых рощ.", ItemCategory.RESOURCES, Color(0xFFE09F34), Color(0xFFFFDE7D), coinValue = 7),
+    CORAL_WOOD("coral_wood", "Коралловое дерево", "Закалённый морской коралл для ярких построек.", ItemCategory.RESOURCES, Color(0xFFE86684), Color(0xFF8AEFFF), coinValue = 8),
+    FROST_WOOD("frost_wood", "Морозная древесина", "Крепкая хвойная древесина ледяных равнин.", ItemCategory.RESOURCES, Color(0xFF5C899C), Color(0xFFC4EEFF), coinValue = 6),
+    ASH_WOOD("ash_wood", "Пепельная древесина", "Обугленная, но огнеупорная древесина вулканов.", ItemCategory.RESOURCES, Color(0xFF524448), Color(0xFFFF8F52), coinValue = 8),
+    AUTUMN_WOOD("autumn_wood", "Осенняя древесина", "Тёплая багряно-золотая древесина клёна.", ItemCategory.RESOURCES, Color(0xFFC25C36), Color(0xFFF2AA5E), coinValue = 5),
     OBSIDIAN("obsidian", "Обсидиан", "Чёрный вулканический камень исключительной прочности.", ItemCategory.RESOURCES, Color(0xFF33293F), Color(0xFF6B5685), coinValue = 14),
     FIRE_CRYSTAL("fire_crystal", "Огненный кристалл", "Пылающий кристалл из Огненных земель и катакомб.", ItemCategory.RESOURCES, Color(0xFFFF6833), Color(0xFFFFBE78), coinValue = 14),
     SOLAR_CRYSTAL("solar_crystal", "Солнечный кристалл", "Тёплый светящийся минерал пустынь и сот.", ItemCategory.RESOURCES, Color(0xFFF7B928), Color(0xFFFFF0A1), coinValue = 13),
@@ -154,9 +171,13 @@ enum class SurvivalItemType(
     GLOW_SPORE("glow_spore", "Светящиеся споры", "Мягко светящиеся споры грибных пустошей и подземелий.", ItemCategory.RESOURCES, Color(0xFFF285D0), Color(0xFFFFD6F4), coinValue = 8),
     MUSHROOM_FIBER("mushroom_fiber", "Грибные волокна", "Гибкие волокна для тёплых блюд и тканей.", ItemCategory.RESOURCES, Color(0xFFC98FD6), Color(0xFFF0D4F7), coinValue = 6),
     ANIMAL_WOOL("animal_wool", "Пушистая шерсть", "Мягкий ресурс от приручённых зверьков базы.", ItemCategory.RESOURCES, Color(0xFFF7F2E8), Color(0xFFFFFFFF), coinValue = 10),
+    HONEYCOMB("honeycomb", "Медовые соты", "Золотистые соты, собранные в медовых полях (+14 голод, +12 HP).", ItemCategory.FOOD, Color(0xFFF2AE2E), Color(0xFFFFF099), hungerRestore = 14f, energyRestore = 16f, hpRestore = 12f, obtainHintRu = "Медовые поля (ульи и соты)", coinValue = 11),
+    BEESWAX("beeswax", "Пчелиный воск", "Плотный золотистый воск для свечей, янтарных полов и ремесла.", ItemCategory.MATERIALS, Color(0xFFE8A42A), Color(0xFFFFE58F), obtainHintRu = "Медовые поля", coinValue = 9),
+    ROYAL_NECTAR("royal_nectar", "Маточный нектар", "Драгоценный эликсир цветов (+28 HP, +35 эн., ускорение).", ItemCategory.FOOD, Color(0xFFFFC145), Color(0xFFFF8AA8), hungerRestore = 22f, energyRestore = 35f, hpRestore = 28f, foodEffect = FoodEffectType.SPEED_BOOST, effectDurationSec = 20f, rarity = ItemRarity.UNCOMMON, obtainHintRu = "Нектарные цветы Медовых полей", coinValue = 18),
 
     // --- Materials (Материалы) ---
     IRON_INGOT("iron_ingot", "Железный слиток", "Выплавленное железо для прочных сундуков, кирок и брони.", ItemCategory.MATERIALS, Color(0xFF9EB0C4), Color(0xFFDDE7F2), coinValue = 14),
+    IRON_PLATES("iron_plates", "Кованые пластины", "Прочные металлические пластины, откованные на наковальне.", ItemCategory.MATERIALS, Color(0xFF7D90A8), Color(0xFFD4E2F0), coinValue = 20),
     MAGIC_ESSENCE("magic_essence", "Эссенция магии", "Концентрированная магия леса и подземелий.", ItemCategory.MATERIALS, Color(0xFFB36BFF), Color(0xFFEBD4FF), coinValue = 16),
     ENERGY_SHARD("energy_shard", "Энергетический осколок", "Искрящийся осколок из глубин подземелий.", ItemCategory.MATERIALS, Color(0xFF36F2D6), Color(0xFFC2FFF5), coinValue = 18),
     HEAT_MATERIAL("heat_material", "Жаростойкий сплав", "Редкий термостойкий материал катакомб.", ItemCategory.MATERIALS, Color(0xFFE05936), Color(0xFFFFA87D), coinValue = 15),
@@ -178,6 +199,7 @@ enum class SurvivalItemType(
     BERRY_PIE("berry_pie", "Ягодный пирог", "Тёплый сладкий пирог с костра (+45 голод, +35 энергия, ускорение).", ItemCategory.FOOD, Color(0xFFD96452), Color(0xFFFFD580), hungerRestore = 45f, energyRestore = 35f, hpRestore = 25f, foodEffect = FoodEffectType.SPEED_BOOST, effectDurationSec = 30f, coinValue = 18, equipStats = ItemEquipStats(EquipmentSlot.QUICK_ITEM, bonusStatSummaryRu = "Быстрый слот: +45 голод, +25 HP")),
     MUSHROOM_SOUP("mushroom_soup", "Грибной суп", "Согревающий суп (+40 голод, +40 энергия, защита от холода).", ItemCategory.FOOD, Color(0xFFE09F4B), Color(0xFFFFE7AD), hungerRestore = 40f, energyRestore = 40f, hpRestore = 25f, foodEffect = FoodEffectType.COLD_SHIELD, effectDurationSec = 45f, coinValue = 18),
     FRUIT_SALAD("fruit_salad", "Фруктовый салат", "Витаминное блюдо (+36 голод, +45 энергия, быстрая добыча).", ItemCategory.FOOD, Color(0xFF5CE092), Color(0xFFFF8AA8), hungerRestore = 36f, energyRestore = 45f, hpRestore = 22f, foodEffect = FoodEffectType.HASTE_MINING, effectDurationSec = 35f, coinValue = 16),
+    HONEY_TREAT("honey_treat", "Медовый пирожок", "Ароматное угощение из сот и ягод (+42 HP, +48 голод, +8% урон/скорость).", ItemCategory.FOOD, Color(0xFFF5B82E), Color(0xFFFFF3B0), hungerRestore = 48f, energyRestore = 42f, hpRestore = 42f, foodEffect = FoodEffectType.SPEED_BOOST, effectDurationSec = 36f, rarity = ItemRarity.UNCOMMON, coinValue = 22, equipStats = ItemEquipStats(EquipmentSlot.QUICK_ITEM, bonusStatSummaryRu = "Быстрый слот: +42 HP, рывок")),
     HEALING_POTION("healing_potion", "Зелье восстановления", "Мгновенно лечит +60 здоровья и +35 энергии в бою и подземельях.", ItemCategory.FOOD, Color(0xFFE84F74), Color(0xFFFFCFE0), maxStack = 16, energyRestore = 35f, hpRestore = 60f, coinValue = 22, equipStats = ItemEquipStats(EquipmentSlot.QUICK_ITEM, bonusStatSummaryRu = "Быстрый слот: +60 HP, +35 эн.")),
 
     // --- Tools (Инструменты) ---
@@ -246,6 +268,9 @@ enum class SurvivalItemType(
     SPORE_CHARM("spore_charm", "Сердце споры", "Ускоряет регенерацию (+1.2 HP/сек), защищает в болотах и ускоряет добычу.", ItemCategory.ACCESSORIES, Color(0xFFF279C8), Color(0xFF9BE34B), maxStack = 1, rarity = ItemRarity.RARE, obtainHintRu = "Грибное подземелье / глубинная спора", coinValue = 52, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, hpRegenPerSec = 1.2f, miningSpeedBonus = 0.25f, magicDefense = 0.12f, bonusStatSummaryRu = "+1.2 HP/сек, защита от токсинов")),
     CRYSTAL_CORE("crystal_core", "Сердце кристалла", "Увеличивает макс. здоровье (+35 HP), +14 магии и обзор (+4).", ItemCategory.AMULETS, Color(0xFF39E6DC), Color(0xFFE6FFF9), maxStack = 1, rarity = ItemRarity.EPIC, obtainHintRu = "Кристальный лабиринт / призмат. осколок", coinValue = 68, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, magicDamageBonus = 14f, maxHpBonus = 35f, magicDefense = 0.14f, bonusStatSummaryRu = "+35 HP, +14 маг., +4 обзор")),
     ANKH_SHIELD("ankh_shield", "Щит Анкх", "Легендарная защита от холода, лавы и токсинов: +24% броня, +40 HP.", ItemCategory.AMULETS, Color(0xFFFFC145), Color(0xFF4BE6DC), maxStack = 1, rarity = ItemRarity.LEGENDARY, obtainHintRu = "Древние руины (босс и скрижали)", coinValue = 95, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, physicalDefense = 0.24f, magicDefense = 0.26f, maxHpBonus = 40f, hpRegenPerSec = 1.0f, bonusStatSummaryRu = "Иммунитет ко всем стихиям, +24% защ.")),
+    AMBER_RING("amber_ring", "Янтарное кольцо", "Дарит тёплую регенерацию (+1.1 HP/сек), +6% скорость и +25% редкие находки.", ItemCategory.ACCESSORIES, Color(0xFFF5B82E), Color(0xFFFFE57F), maxStack = 1, rarity = ItemRarity.RARE, obtainHintRu = "Медовые поля / дома / крафт", coinValue = 54, equipStats = ItemEquipStats(EquipmentSlot.RING, EquipmentSlot.AMULET_1, hpRegenPerSec = 1.1f, speedBonus = 0.06f, bonusStatSummaryRu = "+1.1 HP/с, +6% скор., редкие находки")),
+    SWAMP_TALISMAN("swamp_talisman", "Болотный оберег", "Защита от токсинов болот, +14% маг. защиты и +15 HP.", ItemCategory.AMULETS, Color(0xFF5EB870), Color(0xFF9DF24B), maxStack = 1, rarity = ItemRarity.RARE, obtainHintRu = "Дома на болотах / Грибное подземелье", coinValue = 48, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, magicDefense = 0.14f, maxHpBonus = 15f, hpRegenPerSec = 0.6f, bonusStatSummaryRu = "Защита от болот, +14% маг. защ.")),
+    SHADOW_CLOAK_CHARM("shadow_cloak_charm", "Талисман сумрака", "Усиливает крит (+11%), +12 урона и +10% уклонения/защиты в руинах.", ItemCategory.AMULETS, Color(0xFF6B42B0), Color(0xFFD6B8FF), maxStack = 1, rarity = ItemRarity.EPIC, obtainHintRu = "Сундуки тёмных пустошей и данжей", coinValue = 64, equipStats = ItemEquipStats(EquipmentSlot.AMULET_1, EquipmentSlot.AMULET_2, attackBonus = 12f, critBonus = 0.11f, physicalDefense = 0.10f, bonusStatSummaryRu = "+12 урон, +11% крит, +10% защ.")),
 
     SPEED_CRYSTAL("speed_crystal", "Кристалл скорости", "Нажмите «Применить» для рывка скорости на 25с.", ItemCategory.RARE, Color(0xFF6B9EFF), Color(0xFFD6E6FF), maxStack = 16, foodEffect = FoodEffectType.SPEED_BOOST, effectDurationSec = 25f, rarity = ItemRarity.UNCOMMON, coinValue = 25, equipStats = ItemEquipStats(EquipmentSlot.QUICK_ITEM, bonusStatSummaryRu = "Быстрый слот: рывок 25с")),
     TELEPORT_CRYSTAL("teleport_crystal", "Кристалл телепортации", "Мгновенно возвращает на поверхность в безопасный лагерь (0, 0).", ItemCategory.RARE, Color(0xFFB36BFF), Color(0xFF70F5FF), maxStack = 8, rarity = ItemRarity.RARE, coinValue = 32, equipStats = ItemEquipStats(EquipmentSlot.QUICK_ITEM, bonusStatSummaryRu = "Быстрый слот: телепорт в лагерь")),
@@ -282,8 +307,63 @@ enum class SurvivalItemType(
     DECOR_PLANT("decor_plant", "Декоративный куст", "Уютное цветущее растение для украшения базы.", ItemCategory.DECOR, Color(0xFF56B373), Color(0xFFFFA8CC), isPlaceable = true, blocksMovement = false, coinValue = 6),
     FURNITURE_TABLE("furniture_table", "Уютный стол", "Деревянная мебель для обустройства домика.", ItemCategory.DECOR, Color(0xFFA16F47), Color(0xFFE6C59E), isPlaceable = true, blocksMovement = false, coinValue = 9),
     BED("bed", "Кровать", "Позволяет поспать ночью, восстановить здоровье, энергию и встретить утро.", ItemCategory.DECOR, Color(0xFFD95B66), Color(0xFFFFF5EB), isPlaceable = true, blocksMovement = false, coinValue = 18),
+    FURNACE("furnace", "Печь", "Плавка руды в слитки, песка в кристаллы и угля из дерева.", ItemCategory.DECOR, Color(0xFF5C6470), Color(0xFFFF8C38), isPlaceable = true, blocksMovement = false, coinValue = 20),
+    ANVIL("anvil", "Наковальня", "Ковка оружия, брони, пластин и редкого снаряжения из слитков.", ItemCategory.DECOR, Color(0xFF45505E), Color(0xFFD0DCE8), isPlaceable = true, blocksMovement = false, rarity = ItemRarity.UNCOMMON, coinValue = 28),
     LANTERN("lantern", "Фонарь", "Яркий свет для базы или в слоте доп. инструмента.", ItemCategory.DECOR, Color(0xFF455466), Color(0xFFFFE57F), isPlaceable = true, blocksMovement = false, coinValue = 12, equipStats = ItemEquipStats(EquipmentSlot.OFF_TOOL, EquipmentSlot.MAIN_TOOL, bonusStatSummaryRu = "Яркий свет в темноте")),
-    ANIMAL_PEN("animal_pen", "Уголок питомца", "Привлекает приручённых зверьков и приносит пушистые ресурсы.", ItemCategory.DECOR, Color(0xFF9C7A54), Color(0xFFFFD873), isPlaceable = true, blocksMovement = false, coinValue = 14);
+    ANIMAL_PEN("animal_pen", "Уголок питомца", "Привлекает приручённых зверьков и приносит пушистые ресурсы.", ItemCategory.DECOR, Color(0xFF9C7A54), Color(0xFFFFD873), isPlaceable = true, blocksMovement = false, coinValue = 14),
+
+    // --- Biome Wood Building Sets & Furniture ---
+    SWAMP_WOOD_WALL("swamp_wood_wall", "Болотная стена", "Вязкие брёвна болот для прочных стен.", ItemCategory.DECOR, Color(0xFF466B4A), Color(0xFF81AA74), isPlaceable = true, blocksMovement = true, isWallTile = true, coinValue = 6),
+    SWAMP_WOOD_FLOOR("swamp_wood_floor", "Болотный пол", "Прочный тёмно-зелёный настил.", ItemCategory.DECOR, Color(0xFF3E5E42), Color(0xFF6E9468), isPlaceable = true, blocksMovement = false, isFloorTile = true, coinValue = 5),
+    SWAMP_WOOD_DOOR("swamp_wood_door", "Болотная дверь", "Автоматически распахивается перед змейкой.", ItemCategory.DECOR, Color(0xFF426646), Color(0xFF9ED48E), isPlaceable = true, blocksMovement = true, isDoorTile = true, coinValue = 10),
+    SWAMP_WOOD_TABLE("swamp_wood_table", "Болотный стол", "Уютный стол из болотного дерева.", ItemCategory.DECOR, Color(0xFF4A704E), Color(0xFF98C988), isPlaceable = true, blocksMovement = false, coinValue = 9),
+
+    DARK_WOOD_WALL("dark_wood_wall", "Тёмная стена", "Монументальная стена из сумрачного дерева.", ItemCategory.DECOR, Color(0xFF362A4A), Color(0xFF7B6799), isPlaceable = true, blocksMovement = true, isWallTile = true, coinValue = 8),
+    DARK_WOOD_FLOOR("dark_wood_floor", "Тёмный пол", "Полированный пол из тёмной древесины.", ItemCategory.DECOR, Color(0xFF2D233D), Color(0xFF635280), isPlaceable = true, blocksMovement = false, isFloorTile = true, coinValue = 6),
+    DARK_WOOD_DOOR("dark_wood_door", "Тёмная дверь", "Изящная сумрачная дверь.", ItemCategory.DECOR, Color(0xFF3A2D4F), Color(0xFF9D85C4), isPlaceable = true, blocksMovement = true, isDoorTile = true, coinValue = 12),
+    DARK_WOOD_TABLE("dark_wood_table", "Тёмный стол", "Резной стол из тёмной древесины.", ItemCategory.DECOR, Color(0xFF3F3157), Color(0xFF8D76B5), isPlaceable = true, blocksMovement = false, coinValue = 10),
+    DARK_WOOD_BED("dark_wood_bed", "Тёмная кровать", "Сон до рассвета с бархатным покрывалом.", ItemCategory.DECOR, Color(0xFF5D4288), Color(0xFFD6B8FF), isPlaceable = true, blocksMovement = false, coinValue = 20),
+    DARK_WOOD_CHEST("dark_wood_chest", "Тёмный сундук", "Стильный склад для базы в стиле пустошей.", ItemCategory.DECOR, Color(0xFF3E3152), Color(0xFFB399DB), isPlaceable = true, blocksMovement = false, coinValue = 14),
+
+    SAKURA_WALL("sakura_wall", "Стена из сакуры", "Нежные светло-розовые брёвна цветущей вишни.", ItemCategory.DECOR, Color(0xFFC9688D), Color(0xFFFFC7DF), isPlaceable = true, blocksMovement = true, isWallTile = true, coinValue = 8),
+    SAKURA_DOOR("sakura_door", "Дверь из сакуры", "Лёгкая декоративная дверь сакуры.", ItemCategory.DECOR, Color(0xFFD47498), Color(0xFFFFE0EE), isPlaceable = true, blocksMovement = true, isDoorTile = true, coinValue = 11),
+    SAKURA_TABLE("sakura_table", "Стол сакуры", "Чайный столик из древесины сакуры.", ItemCategory.DECOR, Color(0xFFD9789E), Color(0xFFFFD4E8), isPlaceable = true, blocksMovement = false, coinValue = 10),
+    SAKURA_BED("sakura_bed", "Кровать сакуры", "Нежная кровать с розовым балдахином.", ItemCategory.DECOR, Color(0xFFE87EA8), Color(0xFFFFEFF7), isPlaceable = true, blocksMovement = false, coinValue = 20),
+    SAKURA_CHEST("sakura_chest", "Сундук сакуры", "Склад базы с узорами лепестков.", ItemCategory.DECOR, Color(0xFFD16D93), Color(0xFFFFD9EA), isPlaceable = true, blocksMovement = false, coinValue = 14),
+
+    HONEY_WALL("honey_wall", "Медовая стена", "Тёплая золотистая стена из медовых рощ.", ItemCategory.DECOR, Color(0xFFD49226), Color(0xFFFFE082), isPlaceable = true, blocksMovement = true, isWallTile = true, coinValue = 8),
+    HONEY_DOOR("honey_door", "Медовая дверь", "Янтарная дверь с золотой ручкой.", ItemCategory.DECOR, Color(0xFFDE9B2B), Color(0xFFFFEEAA), isPlaceable = true, blocksMovement = true, isDoorTile = true, coinValue = 11),
+    HONEY_TABLE("honey_table", "Медовый стол", "Тёплый золотистый стол.", ItemCategory.DECOR, Color(0xFFE09F34), Color(0xFFFFE799), isPlaceable = true, blocksMovement = false, coinValue = 10),
+    HONEY_BED("honey_bed", "Медовая кровать", "Согревающая кровать для отдыха ночью.", ItemCategory.DECOR, Color(0xFFE6A12E), Color(0xFFFFF5CC), isPlaceable = true, blocksMovement = false, coinValue = 20),
+    HONEY_CHEST("honey_chest", "Медовый сундук", "Сундук из золотистой древесины.", ItemCategory.DECOR, Color(0xFFCF8C20), Color(0xFFFFE57F), isPlaceable = true, blocksMovement = false, coinValue = 14),
+
+    FROST_WALL("frost_wall", "Северная стена", "Плотная стена из морозной хвои.", ItemCategory.DECOR, Color(0xFF527D8F), Color(0xFFC4EEFF), isPlaceable = true, blocksMovement = true, isWallTile = true, coinValue = 7),
+    FROST_FLOOR("frost_floor", "Северный пол", "Утеплённый северный настил.", ItemCategory.DECOR, Color(0xFF476D7D), Color(0xFFADDCEB), isPlaceable = true, blocksMovement = false, isFloorTile = true, coinValue = 5),
+    FROST_DOOR("frost_door", "Северная дверь", "Крепкая дверь из северной ели.", ItemCategory.DECOR, Color(0xFF5C899C), Color(0xFFDDF5FF), isPlaceable = true, blocksMovement = true, isDoorTile = true, coinValue = 10),
+    FROST_TABLE("frost_table", "Северный стол", "Резной северный стол.", ItemCategory.DECOR, Color(0xFF568396), Color(0xFFCDEEFF), isPlaceable = true, blocksMovement = false, coinValue = 9),
+
+    MAGIC_WALL("magic_wall", "Магическая стена", "Светящаяся стена из зачарованного леса.", ItemCategory.DECOR, Color(0xFF7D48C7), Color(0xFFD5B5FF), isPlaceable = true, blocksMovement = true, isWallTile = true, rarity = ItemRarity.UNCOMMON, coinValue = 10),
+    MAGIC_FLOOR("magic_floor", "Магический пол", "Паркет из сияющей древесины.", ItemCategory.DECOR, Color(0xFF6A3BAB), Color(0xFFC7A1FF), isPlaceable = true, blocksMovement = false, isFloorTile = true, rarity = ItemRarity.UNCOMMON, coinValue = 8),
+    MAGIC_DOOR("magic_door", "Магическая дверь", "Дверь с чародейской печатью.", ItemCategory.DECOR, Color(0xFF8A54D6), Color(0xFFEBDCFF), isPlaceable = true, blocksMovement = true, isDoorTile = true, rarity = ItemRarity.UNCOMMON, coinValue = 14),
+    MAGIC_TABLE("magic_table", "Магический стол", "Стол алхимика из зачарованного дерева.", ItemCategory.DECOR, Color(0xFF814EC9), Color(0xFFE0C7FF), isPlaceable = true, blocksMovement = false, rarity = ItemRarity.UNCOMMON, coinValue = 12),
+    MAGIC_BED("magic_bed", "Магическая кровать", "Волшебная кровать, возвращающая силы к утру.", ItemCategory.DECOR, Color(0xFF9159DE), Color(0xFFF3E6FF), isPlaceable = true, blocksMovement = false, rarity = ItemRarity.UNCOMMON, coinValue = 24),
+    MAGIC_CHEST("magic_chest", "Магический сундук", "Хранилище базы с чародейской отделкой.", ItemCategory.DECOR, Color(0xFF7743BF), Color(0xFFE6CFFF), isPlaceable = true, blocksMovement = false, rarity = ItemRarity.UNCOMMON, coinValue = 16),
+
+    MUSHROOM_WALL("mushroom_wall", "Грибная стена", "Яркая стена из гигантских грибов.", ItemCategory.DECOR, Color(0xFFCE589B), Color(0xFFFFB8E2), isPlaceable = true, blocksMovement = true, isWallTile = true, coinValue = 7),
+    MUSHROOM_DOOR("mushroom_door", "Грибная дверь", "Лёгкая дверь для грибного домика.", ItemCategory.DECOR, Color(0xFFD964A6), Color(0xFFFFDDF2), isPlaceable = true, blocksMovement = true, isDoorTile = true, coinValue = 10),
+    MUSHROOM_TABLE("mushroom_table", "Грибной стол", "Стол в форме шляпки гриба.", ItemCategory.DECOR, Color(0xFFDF68AB), Color(0xFFFFE6F5), isPlaceable = true, blocksMovement = false, coinValue = 9),
+
+    AUTUMN_WALL("autumn_wall", "Кленовая стена", "Тёплая стена из осеннего клёна.", ItemCategory.DECOR, Color(0xFFB85430), Color(0xFFF2AA5E), isPlaceable = true, blocksMovement = true, isWallTile = true, coinValue = 6),
+    AUTUMN_FLOOR("autumn_floor", "Кленовый пол", "Багряно-золотистый паркет.", ItemCategory.DECOR, Color(0xFFA34929), Color(0xFFE89B54), isPlaceable = true, blocksMovement = false, isFloorTile = true, coinValue = 5),
+
+    CORAL_WALL("coral_wall", "Коралловая стена", "Яркая стена из морского коралла.", ItemCategory.DECOR, Color(0xFFD95A78), Color(0xFF8AEFFF), isPlaceable = true, blocksMovement = true, isWallTile = true, coinValue = 8),
+    CORAL_FLOOR("coral_floor", "Коралловый пол", "Гладкий перламутровый настил.", ItemCategory.DECOR, Color(0xFF3E8C9E), Color(0xFFFF9BB2), isPlaceable = true, blocksMovement = false, isFloorTile = true, coinValue = 6),
+
+    ASH_WALL("ash_wall", "Пепельная стена", "Огнеупорная стена из пепельных рощ.", ItemCategory.DECOR, Color(0xFF4D3E42), Color(0xFFFF8F52), isPlaceable = true, blocksMovement = true, isWallTile = true, coinValue = 8),
+    ASH_FLOOR("ash_floor", "Пепельный пол", "Тёмный жаростойкий настил.", ItemCategory.DECOR, Color(0xFF3B3033), Color(0xFFCC7245), isPlaceable = true, blocksMovement = false, isFloorTile = true, coinValue = 6),
+
+    LAVENDER_WALL("lavender_wall", "Лавандовая стена", "Ароматная сиреневая стена.", ItemCategory.DECOR, Color(0xFF835FAD), Color(0xFFD6BFFF), isPlaceable = true, blocksMovement = true, isWallTile = true, coinValue = 7),
+    LAVENDER_FLOOR("lavender_floor", "Лавандовый пол", "Нежный сиреневый пол.", ItemCategory.DECOR, Color(0xFF704E99), Color(0xFFC4A8F0), isPlaceable = true, blocksMovement = false, isFloorTile = true, coinValue = 5);
 
     val effectiveRarity: ItemRarity
         get() = when {
@@ -304,6 +384,21 @@ enum class SurvivalItemType(
             ) -> ItemRarity.EPIC
             else -> ItemRarity.COMMON
         }
+
+    val isWoodMaterial: Boolean
+        get() = this == WOOD || this == CACTUS_WOOD || this == MAGIC_WOOD || this == MUSHROOM_WOOD ||
+            this == SWAMP_WOOD || this == DARK_WOOD || this == LAVENDER_WOOD || this == SAKURA_WOOD ||
+            this == HONEY_WOOD || this == CORAL_WOOD || this == FROST_WOOD || this == ASH_WOOD ||
+            this == AUTUMN_WOOD
+
+    val isBedTile: Boolean
+        get() = this == BED || id.endsWith("_bed")
+
+    val isChestTile: Boolean
+        get() = this == CHEST || this == IMPROVED_CHEST || id.endsWith("_chest")
+
+    val isTableTile: Boolean
+        get() = this == FURNITURE_TABLE || id.endsWith("_table")
 
     companion object {
         private val MAGIC_SPEAR_CHECK_PLACEHOLDER: SurvivalItemType? = null
@@ -327,109 +422,155 @@ data class CraftRecipe(
     val requiresCampfire: Boolean = false,
     val unlockLevel: Int = 1,
     val builderDiscountEligible: Boolean = true,
-    val isCooking: Boolean = false
+    val isCooking: Boolean = false,
+    val workstation: WorkstationType = when {
+        requiresCampfire -> WorkstationType.CAMPFIRE
+        requiresWorkbench -> WorkstationType.WORKBENCH
+        else -> WorkstationType.HAND
+    }
 )
 
 object SurvivalRecipes {
     val all: List<CraftRecipe> = listOf(
-        // Base Crafting
-        CraftRecipe("wood_wall", SurvivalItemType.WOOD_WALL, 1, listOf(SurvivalItemType.WOOD to 5)),
-        CraftRecipe("wood_floor", SurvivalItemType.WOOD_FLOOR, 2, listOf(SurvivalItemType.WOOD to 3)),
-        CraftRecipe("fence", SurvivalItemType.FENCE, 2, listOf(SurvivalItemType.WOOD to 4)),
-        CraftRecipe("gate", SurvivalItemType.GATE, 1, listOf(SurvivalItemType.WOOD to 5)),
-        CraftRecipe("chest", SurvivalItemType.CHEST, 1, listOf(SurvivalItemType.WOOD to 8)),
-        CraftRecipe("stone_wall", SurvivalItemType.STONE_WALL, 1, listOf(SurvivalItemType.STONE to 4)),
-        CraftRecipe("campfire", SurvivalItemType.CAMPFIRE, 1, listOf(SurvivalItemType.WOOD to 6, SurvivalItemType.STONE to 3)),
-        CraftRecipe("wood_bridge", SurvivalItemType.WOOD_BRIDGE, 2, listOf(SurvivalItemType.WOOD to 10)),
-        CraftRecipe("workbench", SurvivalItemType.WORKBENCH, 1, listOf(SurvivalItemType.WOOD to 12)),
-        CraftRecipe("torch", SurvivalItemType.TORCH, 2, listOf(SurvivalItemType.WOOD to 2, SurvivalItemType.COAL to 1)),
-        CraftRecipe("wood_spear", SurvivalItemType.WOOD_SPEAR, 1, listOf(SurvivalItemType.WOOD to 5)),
-        CraftRecipe("resource_trap", SurvivalItemType.RESOURCE_TRAP, 1, listOf(SurvivalItemType.WOOD to 6, SurvivalItemType.STONE to 3), unlockLevel = 2),
+        // --- 1. HAND CRAFTING (Вручную — только базовые постройки и старт) ---
+        CraftRecipe("wood_wall", SurvivalItemType.WOOD_WALL, 2, listOf(SurvivalItemType.WOOD to 4), workstation = WorkstationType.HAND),
+        CraftRecipe("wood_floor", SurvivalItemType.WOOD_FLOOR, 2, listOf(SurvivalItemType.WOOD to 3), workstation = WorkstationType.HAND),
+        CraftRecipe("fence", SurvivalItemType.FENCE, 2, listOf(SurvivalItemType.WOOD to 4), workstation = WorkstationType.HAND),
+        CraftRecipe("gate", SurvivalItemType.GATE, 1, listOf(SurvivalItemType.WOOD to 5), workstation = WorkstationType.HAND),
+        CraftRecipe("chest", SurvivalItemType.CHEST, 1, listOf(SurvivalItemType.WOOD to 8), workstation = WorkstationType.HAND),
+        CraftRecipe("stone_wall", SurvivalItemType.STONE_WALL, 2, listOf(SurvivalItemType.STONE to 4), workstation = WorkstationType.HAND),
+        CraftRecipe("campfire", SurvivalItemType.CAMPFIRE, 1, listOf(SurvivalItemType.WOOD to 6, SurvivalItemType.STONE to 3), workstation = WorkstationType.HAND),
+        CraftRecipe("workbench", SurvivalItemType.WORKBENCH, 1, listOf(SurvivalItemType.WOOD to 10), workstation = WorkstationType.HAND),
+        CraftRecipe("torch", SurvivalItemType.TORCH, 2, listOf(SurvivalItemType.WOOD to 2, SurvivalItemType.COAL to 1), workstation = WorkstationType.HAND),
+        CraftRecipe("wood_spear", SurvivalItemType.WOOD_SPEAR, 1, listOf(SurvivalItemType.WOOD to 5), workstation = WorkstationType.HAND),
+        CraftRecipe("wood_helmet", SurvivalItemType.WOOD_HELMET, 1, listOf(SurvivalItemType.WOOD to 6), workstation = WorkstationType.HAND),
+        CraftRecipe("wood_chestplate", SurvivalItemType.WOOD_CHESTPLATE, 1, listOf(SurvivalItemType.WOOD to 9), workstation = WorkstationType.HAND),
+        CraftRecipe("wood_body_guard", SurvivalItemType.WOOD_BODY_GUARD, 1, listOf(SurvivalItemType.WOOD to 7), workstation = WorkstationType.HAND),
+        CraftRecipe("wood_tail_guard", SurvivalItemType.WOOD_TAIL_GUARD, 1, listOf(SurvivalItemType.WOOD to 5), workstation = WorkstationType.HAND),
+        CraftRecipe("stone_helmet", SurvivalItemType.STONE_HELMET, 1, listOf(SurvivalItemType.STONE to 7, SurvivalItemType.WOOD to 2), workstation = WorkstationType.HAND),
+        CraftRecipe("stone_chestplate", SurvivalItemType.STONE_CHESTPLATE, 1, listOf(SurvivalItemType.STONE to 10, SurvivalItemType.WOOD to 3), workstation = WorkstationType.HAND),
+        CraftRecipe("stone_body_guard", SurvivalItemType.STONE_BODY_GUARD, 1, listOf(SurvivalItemType.STONE to 8), workstation = WorkstationType.HAND),
+        CraftRecipe("stone_tail_guard", SurvivalItemType.STONE_TAIL_GUARD, 1, listOf(SurvivalItemType.STONE to 6), workstation = WorkstationType.HAND),
+        CraftRecipe("cactus_block", SurvivalItemType.CACTUS_BLOCK, 2, listOf(SurvivalItemType.CACTUS_WOOD to 3), workstation = WorkstationType.HAND),
+        CraftRecipe("mushroom_plank", SurvivalItemType.MUSHROOM_PLANK, 2, listOf(SurvivalItemType.MUSHROOM_WOOD to 3), workstation = WorkstationType.HAND),
+        CraftRecipe("ice_brick", SurvivalItemType.ICE_BRICK, 2, listOf(SurvivalItemType.ICE to 4), workstation = WorkstationType.HAND),
 
-        // Wooden Armor (Base / Early Game)
-        CraftRecipe("wood_helmet", SurvivalItemType.WOOD_HELMET, 1, listOf(SurvivalItemType.WOOD to 6)),
-        CraftRecipe("wood_chestplate", SurvivalItemType.WOOD_CHESTPLATE, 1, listOf(SurvivalItemType.WOOD to 9)),
-        CraftRecipe("wood_body_guard", SurvivalItemType.WOOD_BODY_GUARD, 1, listOf(SurvivalItemType.WOOD to 7)),
-        CraftRecipe("wood_tail_guard", SurvivalItemType.WOOD_TAIL_GUARD, 1, listOf(SurvivalItemType.WOOD to 5)),
+        // --- 2. WORKBENCH (Верстак — станции, дерево, мебель, магия, амулеты) ---
+        CraftRecipe("furnace", SurvivalItemType.FURNACE, 1, listOf(SurvivalItemType.STONE to 8, SurvivalItemType.COAL to 2), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("anvil", SurvivalItemType.ANVIL, 1, listOf(SurvivalItemType.IRON_INGOT to 4, SurvivalItemType.STONE to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("wood_pick", SurvivalItemType.WOOD_PICK, 1, listOf(SurvivalItemType.WOOD to 6, SurvivalItemType.STONE to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("wood_bridge", SurvivalItemType.WOOD_BRIDGE, 2, listOf(SurvivalItemType.WOOD to 8), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("wood_door", SurvivalItemType.WOOD_DOOR, 1, listOf(SurvivalItemType.WOOD to 4, SurvivalItemType.IRON_INGOT to 1), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("resource_trap", SurvivalItemType.RESOURCE_TRAP, 1, listOf(SurvivalItemType.WOOD to 6, SurvivalItemType.STONE to 3), requiresWorkbench = true, unlockLevel = 2, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("bed", SurvivalItemType.BED, 1, listOf(SurvivalItemType.WOOD to 8, SurvivalItemType.ANIMAL_WOOL to 2), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("furniture_table", SurvivalItemType.FURNITURE_TABLE, 1, listOf(SurvivalItemType.WOOD to 5), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("decor_plant", SurvivalItemType.DECOR_PLANT, 1, listOf(SurvivalItemType.WOOD to 2, SurvivalItemType.FLOWER_DYE to 2), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("animal_pen", SurvivalItemType.ANIMAL_PEN, 1, listOf(SurvivalItemType.WOOD to 8, SurvivalItemType.BERRY to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("crystal_brick", SurvivalItemType.CRYSTAL_BRICK, 2, listOf(SurvivalItemType.CRYSTAL to 2, SurvivalItemType.STONE to 2), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("obsidian_wall", SurvivalItemType.OBSIDIAN_WALL, 2, listOf(SurvivalItemType.OBSIDIAN to 3, SurvivalItemType.FIRE_CRYSTAL to 1), requiresWorkbench = true, unlockLevel = 2, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("gold_hive_block", SurvivalItemType.GOLD_HIVE_BLOCK, 2, listOf(SurvivalItemType.HONEY_WOOD to 2, SurvivalItemType.BEESWAX to 2), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("sakura_plank", SurvivalItemType.SAKURA_PLANK, 2, listOf(SurvivalItemType.SAKURA_WOOD to 3), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
 
-        // Stone Armor
-        CraftRecipe("stone_helmet", SurvivalItemType.STONE_HELMET, 1, listOf(SurvivalItemType.STONE to 7, SurvivalItemType.WOOD to 2)),
-        CraftRecipe("stone_chestplate", SurvivalItemType.STONE_CHESTPLATE, 1, listOf(SurvivalItemType.STONE to 10, SurvivalItemType.WOOD to 3)),
-        CraftRecipe("stone_body_guard", SurvivalItemType.STONE_BODY_GUARD, 1, listOf(SurvivalItemType.STONE to 8)),
-        CraftRecipe("stone_tail_guard", SurvivalItemType.STONE_TAIL_GUARD, 1, listOf(SurvivalItemType.STONE to 6)),
+        // Biome Wood Sets (Workbench)
+        CraftRecipe("swamp_wood_wall", SurvivalItemType.SWAMP_WOOD_WALL, 2, listOf(SurvivalItemType.SWAMP_WOOD to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("swamp_wood_floor", SurvivalItemType.SWAMP_WOOD_FLOOR, 2, listOf(SurvivalItemType.SWAMP_WOOD to 3), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("swamp_wood_door", SurvivalItemType.SWAMP_WOOD_DOOR, 1, listOf(SurvivalItemType.SWAMP_WOOD to 4, SurvivalItemType.STONE to 1), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("swamp_wood_table", SurvivalItemType.SWAMP_WOOD_TABLE, 1, listOf(SurvivalItemType.SWAMP_WOOD to 5), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
 
-        // Workbench Recipes — Smelting, Tools & Weapons
-        CraftRecipe("iron_ingot", SurvivalItemType.IRON_INGOT, 1, listOf(SurvivalItemType.IRON_ORE to 2, SurvivalItemType.COAL to 1), requiresWorkbench = true, builderDiscountEligible = false),
-        CraftRecipe("improved_chest", SurvivalItemType.IMPROVED_CHEST, 1, listOf(SurvivalItemType.WOOD to 10, SurvivalItemType.IRON_INGOT to 5), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("wood_pick", SurvivalItemType.WOOD_PICK, 1, listOf(SurvivalItemType.WOOD to 6, SurvivalItemType.STONE to 4), requiresWorkbench = true),
-        CraftRecipe("advanced_pickaxe", SurvivalItemType.ADVANCED_PICKAXE, 1, listOf(SurvivalItemType.IRON_INGOT to 3, SurvivalItemType.CRYSTAL to 2), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("iron_spear", SurvivalItemType.IRON_SPEAR, 1, listOf(SurvivalItemType.WOOD to 4, SurvivalItemType.IRON_INGOT to 3), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("crystal_blade", SurvivalItemType.CRYSTAL_BLADE, 1, listOf(SurvivalItemType.IRON_INGOT to 3, SurvivalItemType.CRYSTAL to 3, SurvivalItemType.MAGIC_ESSENCE to 1), requiresWorkbench = true, unlockLevel = 3),
-        CraftRecipe("iron_ring", SurvivalItemType.IRON_RING, 1, listOf(SurvivalItemType.IRON_INGOT to 2, SurvivalItemType.SOLAR_CRYSTAL to 1), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("magic_ring", SurvivalItemType.MAGIC_RING, 1, listOf(SurvivalItemType.CRYSTAL to 2, SurvivalItemType.MAGIC_ESSENCE to 2), requiresWorkbench = true, unlockLevel = 3),
+        CraftRecipe("dark_wood_wall", SurvivalItemType.DARK_WOOD_WALL, 2, listOf(SurvivalItemType.DARK_WOOD to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("dark_wood_floor", SurvivalItemType.DARK_WOOD_FLOOR, 2, listOf(SurvivalItemType.DARK_WOOD to 3), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("dark_wood_door", SurvivalItemType.DARK_WOOD_DOOR, 1, listOf(SurvivalItemType.DARK_WOOD to 4, SurvivalItemType.IRON_INGOT to 1), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("dark_wood_table", SurvivalItemType.DARK_WOOD_TABLE, 1, listOf(SurvivalItemType.DARK_WOOD to 5), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("dark_wood_bed", SurvivalItemType.DARK_WOOD_BED, 1, listOf(SurvivalItemType.DARK_WOOD to 7, SurvivalItemType.MUSHROOM_FIBER to 2), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("dark_wood_chest", SurvivalItemType.DARK_WOOD_CHEST, 1, listOf(SurvivalItemType.DARK_WOOD to 7), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
 
-        // Iron Armor (Workbench)
-        CraftRecipe("iron_helmet", SurvivalItemType.IRON_HELMET, 1, listOf(SurvivalItemType.IRON_INGOT to 4), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("iron_chestplate", SurvivalItemType.IRON_CHESTPLATE, 1, listOf(SurvivalItemType.IRON_INGOT to 6), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("iron_body_guard", SurvivalItemType.IRON_BODY_GUARD, 1, listOf(SurvivalItemType.IRON_INGOT to 5), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("iron_tail_guard", SurvivalItemType.IRON_TAIL_GUARD, 1, listOf(SurvivalItemType.IRON_INGOT to 3), requiresWorkbench = true, unlockLevel = 2),
+        CraftRecipe("sakura_wall", SurvivalItemType.SAKURA_WALL, 2, listOf(SurvivalItemType.SAKURA_WOOD to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("sakura_door", SurvivalItemType.SAKURA_DOOR, 1, listOf(SurvivalItemType.SAKURA_WOOD to 4, SurvivalItemType.FLOWER_DYE to 1), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("sakura_table", SurvivalItemType.SAKURA_TABLE, 1, listOf(SurvivalItemType.SAKURA_WOOD to 5), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("sakura_bed", SurvivalItemType.SAKURA_BED, 1, listOf(SurvivalItemType.SAKURA_WOOD to 7, SurvivalItemType.ANIMAL_WOOL to 2), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("sakura_chest", SurvivalItemType.SAKURA_CHEST, 1, listOf(SurvivalItemType.SAKURA_WOOD to 7), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
 
-        // Crystal Armor (Workbench)
-        CraftRecipe("crystal_helmet", SurvivalItemType.CRYSTAL_HELMET, 1, listOf(SurvivalItemType.CRYSTAL to 3, SurvivalItemType.IRON_INGOT to 2), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("crystal_chestplate", SurvivalItemType.CRYSTAL_CHESTPLATE, 1, listOf(SurvivalItemType.CRYSTAL to 5, SurvivalItemType.IRON_INGOT to 3), requiresWorkbench = true, unlockLevel = 3),
-        CraftRecipe("crystal_body_guard", SurvivalItemType.CRYSTAL_BODY_GUARD, 1, listOf(SurvivalItemType.CRYSTAL to 4, SurvivalItemType.IRON_INGOT to 2), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("crystal_tail_guard", SurvivalItemType.CRYSTAL_TAIL_GUARD, 1, listOf(SurvivalItemType.CRYSTAL to 3, SurvivalItemType.IRON_INGOT to 1), requiresWorkbench = true, unlockLevel = 2),
+        CraftRecipe("honey_wall", SurvivalItemType.HONEY_WALL, 2, listOf(SurvivalItemType.HONEY_WOOD to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("honey_door", SurvivalItemType.HONEY_DOOR, 1, listOf(SurvivalItemType.HONEY_WOOD to 4, SurvivalItemType.BEESWAX to 1), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("honey_table", SurvivalItemType.HONEY_TABLE, 1, listOf(SurvivalItemType.HONEY_WOOD to 5), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("honey_bed", SurvivalItemType.HONEY_BED, 1, listOf(SurvivalItemType.HONEY_WOOD to 7, SurvivalItemType.ANIMAL_WOOL to 2), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("honey_chest", SurvivalItemType.HONEY_CHEST, 1, listOf(SurvivalItemType.HONEY_WOOD to 7, SurvivalItemType.BEESWAX to 1), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
 
-        // Magic Armor (Workbench)
-        CraftRecipe("magic_helmet", SurvivalItemType.MAGIC_HELMET, 1, listOf(SurvivalItemType.MAGIC_WOOD to 4, SurvivalItemType.MAGIC_ESSENCE to 2), requiresWorkbench = true, unlockLevel = 3),
-        CraftRecipe("magic_chestplate", SurvivalItemType.MAGIC_CHESTPLATE, 1, listOf(SurvivalItemType.MAGIC_WOOD to 6, SurvivalItemType.MAGIC_ESSENCE to 3, SurvivalItemType.GLOW_SPORE to 2), requiresWorkbench = true, unlockLevel = 3),
-        CraftRecipe("magic_body_guard", SurvivalItemType.MAGIC_BODY_GUARD, 1, listOf(SurvivalItemType.MAGIC_WOOD to 5, SurvivalItemType.MAGIC_ESSENCE to 2), requiresWorkbench = true, unlockLevel = 3),
-        CraftRecipe("magic_tail_guard", SurvivalItemType.MAGIC_TAIL_GUARD, 1, listOf(SurvivalItemType.MAGIC_WOOD to 4, SurvivalItemType.MAGIC_ESSENCE to 1, SurvivalItemType.GLOW_SPORE to 1), requiresWorkbench = true, unlockLevel = 3),
+        CraftRecipe("frost_wall", SurvivalItemType.FROST_WALL, 2, listOf(SurvivalItemType.FROST_WOOD to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("frost_floor", SurvivalItemType.FROST_FLOOR, 2, listOf(SurvivalItemType.FROST_WOOD to 3), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("frost_door", SurvivalItemType.FROST_DOOR, 1, listOf(SurvivalItemType.FROST_WOOD to 4, SurvivalItemType.ICE to 1), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("frost_table", SurvivalItemType.FROST_TABLE, 1, listOf(SurvivalItemType.FROST_WOOD to 5), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
 
-        // Base Furniture & Utilities (Workbench)
-        CraftRecipe("bed", SurvivalItemType.BED, 1, listOf(SurvivalItemType.WOOD to 8, SurvivalItemType.MUSHROOM_FIBER to 2), requiresWorkbench = true),
-        CraftRecipe("bed_wool", SurvivalItemType.BED, 1, listOf(SurvivalItemType.WOOD to 8, SurvivalItemType.ANIMAL_WOOL to 2), requiresWorkbench = true),
-        CraftRecipe("furniture_table", SurvivalItemType.FURNITURE_TABLE, 1, listOf(SurvivalItemType.WOOD to 6), requiresWorkbench = true),
-        CraftRecipe("decor_plant", SurvivalItemType.DECOR_PLANT, 1, listOf(SurvivalItemType.WOOD to 2, SurvivalItemType.FLOWER_DYE to 2), requiresWorkbench = true),
-        CraftRecipe("lantern", SurvivalItemType.LANTERN, 1, listOf(SurvivalItemType.IRON_INGOT to 2, SurvivalItemType.CRYSTAL to 1), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("animal_pen", SurvivalItemType.ANIMAL_PEN, 1, listOf(SurvivalItemType.WOOD to 8, SurvivalItemType.BERRY to 4), requiresWorkbench = true),
+        CraftRecipe("magic_wall", SurvivalItemType.MAGIC_WALL, 2, listOf(SurvivalItemType.MAGIC_WOOD to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("magic_floor", SurvivalItemType.MAGIC_FLOOR, 2, listOf(SurvivalItemType.MAGIC_WOOD to 3), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("magic_door", SurvivalItemType.MAGIC_DOOR, 1, listOf(SurvivalItemType.MAGIC_WOOD to 4, SurvivalItemType.MAGIC_ESSENCE to 1), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("magic_table", SurvivalItemType.MAGIC_TABLE, 1, listOf(SurvivalItemType.MAGIC_WOOD to 5), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("magic_bed", SurvivalItemType.MAGIC_BED, 1, listOf(SurvivalItemType.MAGIC_WOOD to 7, SurvivalItemType.GLOW_SPORE to 2), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("magic_chest", SurvivalItemType.MAGIC_CHEST, 1, listOf(SurvivalItemType.MAGIC_WOOD to 7, SurvivalItemType.MAGIC_ESSENCE to 1), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
 
-        // Campfire Cooking & Potions
-        CraftRecipe("cook_dried_mushrooms", SurvivalItemType.DRIED_MUSHROOMS, 2, listOf(SurvivalItemType.MUSHROOM to 2), requiresCampfire = true, builderDiscountEligible = false, isCooking = true),
-        CraftRecipe("cook_berry_pie", SurvivalItemType.BERRY_PIE, 1, listOf(SurvivalItemType.BERRY to 3, SurvivalItemType.BLUEBERRY to 1), requiresCampfire = true, builderDiscountEligible = false, isCooking = true),
-        CraftRecipe("cook_mushroom_soup", SurvivalItemType.MUSHROOM_SOUP, 1, listOf(SurvivalItemType.MUSHROOM to 2, SurvivalItemType.GLOW_MUSHROOM to 1, SurvivalItemType.CARROT to 1), requiresCampfire = true, builderDiscountEligible = false, isCooking = true),
-        CraftRecipe("cook_fruit_salad", SurvivalItemType.FRUIT_SALAD, 1, listOf(SurvivalItemType.RED_APPLE to 2, SurvivalItemType.FOREST_FRUIT to 1, SurvivalItemType.BERRY to 2), requiresCampfire = true, builderDiscountEligible = false, isCooking = true),
-        CraftRecipe("craft_healing_potion", SurvivalItemType.HEALING_POTION, 1, listOf(SurvivalItemType.BERRY to 3, SurvivalItemType.GLOW_MUSHROOM to 1), requiresCampfire = true, builderDiscountEligible = false, isCooking = true),
+        CraftRecipe("mushroom_wall", SurvivalItemType.MUSHROOM_WALL, 2, listOf(SurvivalItemType.MUSHROOM_WOOD to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("mushroom_door", SurvivalItemType.MUSHROOM_DOOR, 1, listOf(SurvivalItemType.MUSHROOM_WOOD to 4, SurvivalItemType.GLOW_SPORE to 1), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("mushroom_table", SurvivalItemType.MUSHROOM_TABLE, 1, listOf(SurvivalItemType.MUSHROOM_WOOD to 5), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
 
-        // Magic & Exploration Gear
-        CraftRecipe("craft_speed_crystal", SurvivalItemType.SPEED_CRYSTAL, 1, listOf(SurvivalItemType.CRYSTAL to 2, SurvivalItemType.MAGIC_ESSENCE to 1), requiresWorkbench = true, unlockLevel = 2, builderDiscountEligible = false),
-        CraftRecipe("craft_teleport_crystal", SurvivalItemType.TELEPORT_CRYSTAL, 1, listOf(SurvivalItemType.CRYSTAL to 2, SurvivalItemType.ENERGY_SHARD to 1), requiresWorkbench = true, unlockLevel = 2, builderDiscountEligible = false),
-        CraftRecipe("craft_protective_amulet", SurvivalItemType.PROTECTIVE_AMULET, 1, listOf(SurvivalItemType.IRON_INGOT to 3, SurvivalItemType.CRYSTAL to 2), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("craft_explorer_amulet", SurvivalItemType.EXPLORER_AMULET, 1, listOf(SurvivalItemType.IRON_INGOT to 3, SurvivalItemType.SOLAR_CRYSTAL to 2), requiresWorkbench = true, unlockLevel = 3),
-        CraftRecipe("craft_collector_bag", SurvivalItemType.COLLECTOR_BAG, 1, listOf(SurvivalItemType.MUSHROOM_FIBER to 4, SurvivalItemType.ANIMAL_WOOL to 2), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("craft_magic_compass", SurvivalItemType.MAGIC_COMPASS, 1, listOf(SurvivalItemType.IRON_INGOT to 2, SurvivalItemType.CRYSTAL to 2, SurvivalItemType.MAGIC_ESSENCE to 1), requiresWorkbench = true, unlockLevel = 3),
+        CraftRecipe("autumn_wall", SurvivalItemType.AUTUMN_WALL, 2, listOf(SurvivalItemType.AUTUMN_WOOD to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("autumn_floor", SurvivalItemType.AUTUMN_FLOOR, 2, listOf(SurvivalItemType.AUTUMN_WOOD to 3), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("coral_wall", SurvivalItemType.CORAL_WALL, 2, listOf(SurvivalItemType.CORAL_WOOD to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("coral_floor", SurvivalItemType.CORAL_FLOOR, 2, listOf(SurvivalItemType.CORAL_WOOD to 3), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("ash_wall", SurvivalItemType.ASH_WALL, 2, listOf(SurvivalItemType.ASH_WOOD to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("ash_floor", SurvivalItemType.ASH_FLOOR, 2, listOf(SurvivalItemType.ASH_WOOD to 3), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("lavender_wall", SurvivalItemType.LAVENDER_WALL, 2, listOf(SurvivalItemType.LAVENDER_WOOD to 4), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("lavender_floor", SurvivalItemType.LAVENDER_FLOOR, 2, listOf(SurvivalItemType.LAVENDER_WOOD to 3), requiresWorkbench = true, workstation = WorkstationType.WORKBENCH),
 
-        // Doors & Biome Building Blocks
-        CraftRecipe("wood_door", SurvivalItemType.WOOD_DOOR, 1, listOf(SurvivalItemType.WOOD to 4, SurvivalItemType.IRON_INGOT to 1)),
-        CraftRecipe("cactus_block", SurvivalItemType.CACTUS_BLOCK, 2, listOf(SurvivalItemType.CACTUS_WOOD to 4)),
-        CraftRecipe("mushroom_plank", SurvivalItemType.MUSHROOM_PLANK, 2, listOf(SurvivalItemType.MUSHROOM_WOOD to 4)),
-        CraftRecipe("crystal_brick", SurvivalItemType.CRYSTAL_BRICK, 2, listOf(SurvivalItemType.CRYSTAL to 2, SurvivalItemType.STONE to 2), requiresWorkbench = true),
-        CraftRecipe("obsidian_wall", SurvivalItemType.OBSIDIAN_WALL, 2, listOf(SurvivalItemType.OBSIDIAN to 3, SurvivalItemType.FIRE_CRYSTAL to 1), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("ice_brick", SurvivalItemType.ICE_BRICK, 2, listOf(SurvivalItemType.ICE to 4)),
-        CraftRecipe("gold_hive_block", SurvivalItemType.GOLD_HIVE_BLOCK, 2, listOf(SurvivalItemType.SOLAR_CRYSTAL to 2, SurvivalItemType.WOOD to 2)),
-        CraftRecipe("sakura_plank", SurvivalItemType.SAKURA_PLANK, 2, listOf(SurvivalItemType.WOOD to 3, SurvivalItemType.FLOWER_DYE to 1)),
+        // Magic Armor & Amulets (Workbench)
+        CraftRecipe("magic_helmet", SurvivalItemType.MAGIC_HELMET, 1, listOf(SurvivalItemType.MAGIC_WOOD to 4, SurvivalItemType.MAGIC_ESSENCE to 2), requiresWorkbench = true, unlockLevel = 3, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("magic_chestplate", SurvivalItemType.MAGIC_CHESTPLATE, 1, listOf(SurvivalItemType.MAGIC_WOOD to 6, SurvivalItemType.MAGIC_ESSENCE to 3, SurvivalItemType.GLOW_SPORE to 2), requiresWorkbench = true, unlockLevel = 3, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("magic_body_guard", SurvivalItemType.MAGIC_BODY_GUARD, 1, listOf(SurvivalItemType.MAGIC_WOOD to 5, SurvivalItemType.MAGIC_ESSENCE to 2), requiresWorkbench = true, unlockLevel = 3, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("magic_tail_guard", SurvivalItemType.MAGIC_TAIL_GUARD, 1, listOf(SurvivalItemType.MAGIC_WOOD to 4, SurvivalItemType.MAGIC_ESSENCE to 1, SurvivalItemType.GLOW_SPORE to 1), requiresWorkbench = true, unlockLevel = 3, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("magic_ring", SurvivalItemType.MAGIC_RING, 1, listOf(SurvivalItemType.CRYSTAL to 2, SurvivalItemType.MAGIC_ESSENCE to 2), requiresWorkbench = true, unlockLevel = 3, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("craft_speed_crystal", SurvivalItemType.SPEED_CRYSTAL, 1, listOf(SurvivalItemType.CRYSTAL to 2, SurvivalItemType.MAGIC_ESSENCE to 1), requiresWorkbench = true, unlockLevel = 2, builderDiscountEligible = false, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("craft_teleport_crystal", SurvivalItemType.TELEPORT_CRYSTAL, 1, listOf(SurvivalItemType.CRYSTAL to 2, SurvivalItemType.ENERGY_SHARD to 1), requiresWorkbench = true, unlockLevel = 2, builderDiscountEligible = false, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("craft_protective_amulet", SurvivalItemType.PROTECTIVE_AMULET, 1, listOf(SurvivalItemType.IRON_INGOT to 3, SurvivalItemType.CRYSTAL to 2), requiresWorkbench = true, unlockLevel = 2, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("craft_explorer_amulet", SurvivalItemType.EXPLORER_AMULET, 1, listOf(SurvivalItemType.IRON_INGOT to 3, SurvivalItemType.SOLAR_CRYSTAL to 2), requiresWorkbench = true, unlockLevel = 3, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("craft_collector_bag", SurvivalItemType.COLLECTOR_BAG, 1, listOf(SurvivalItemType.MUSHROOM_FIBER to 4, SurvivalItemType.ANIMAL_WOOL to 2), requiresWorkbench = true, unlockLevel = 2, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("craft_magic_compass", SurvivalItemType.MAGIC_COMPASS, 1, listOf(SurvivalItemType.IRON_INGOT to 2, SurvivalItemType.CRYSTAL to 2, SurvivalItemType.MAGIC_ESSENCE to 1), requiresWorkbench = true, unlockLevel = 3, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("craft_spore_staff", SurvivalItemType.SPORE_STAFF, 1, listOf(SurvivalItemType.ABYSS_SPORE to 3, SurvivalItemType.MAGIC_WOOD to 3), requiresWorkbench = true, unlockLevel = 3, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("craft_spore_charm", SurvivalItemType.SPORE_CHARM, 1, listOf(SurvivalItemType.ABYSS_SPORE to 2, SurvivalItemType.GLOW_MUSHROOM to 2), requiresWorkbench = true, unlockLevel = 2, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("craft_crystal_core", SurvivalItemType.CRYSTAL_CORE, 1, listOf(SurvivalItemType.PRISM_SHARD to 2, SurvivalItemType.CRYSTAL to 3, SurvivalItemType.ENERGY_SHARD to 1), requiresWorkbench = true, unlockLevel = 3, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("craft_amber_ring", SurvivalItemType.AMBER_RING, 1, listOf(SurvivalItemType.BEESWAX to 2, SurvivalItemType.HONEYCOMB to 2, SurvivalItemType.SOLAR_CRYSTAL to 1), requiresWorkbench = true, unlockLevel = 2, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("craft_swamp_talisman", SurvivalItemType.SWAMP_TALISMAN, 1, listOf(SurvivalItemType.SWAMP_WOOD to 3, SurvivalItemType.GLOW_SPORE to 2), requiresWorkbench = true, unlockLevel = 2, workstation = WorkstationType.WORKBENCH),
+        CraftRecipe("craft_shadow_cloak_charm", SurvivalItemType.SHADOW_CLOAK_CHARM, 1, listOf(SurvivalItemType.DARK_WOOD to 4, SurvivalItemType.ENERGY_SHARD to 1), requiresWorkbench = true, unlockLevel = 3, workstation = WorkstationType.WORKBENCH),
 
-        // Dungeon-Exclusive Weapons & Terraria Accessories
-        CraftRecipe("craft_miner_hammer", SurvivalItemType.MINER_HAMMER, 1, listOf(SurvivalItemType.MINERS_BRASS to 3, SurvivalItemType.IRON_INGOT to 2), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("craft_spore_staff", SurvivalItemType.SPORE_STAFF, 1, listOf(SurvivalItemType.ABYSS_SPORE to 3, SurvivalItemType.MAGIC_WOOD to 3), requiresWorkbench = true, unlockLevel = 3),
-        CraftRecipe("craft_inferno_blade", SurvivalItemType.INFERNO_BLADE, 1, listOf(SurvivalItemType.EMBER_CORE to 2, SurvivalItemType.OBSIDIAN to 4, SurvivalItemType.FIRE_CRYSTAL to 2), requiresWorkbench = true, unlockLevel = 4),
-        CraftRecipe("craft_swiftness_boots", SurvivalItemType.SWIFTNESS_BOOTS, 1, listOf(SurvivalItemType.ANIMAL_WOOL to 2, SurvivalItemType.SOLAR_CRYSTAL to 2, SurvivalItemType.IRON_INGOT to 1), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("craft_regen_ring", SurvivalItemType.REGEN_RING, 1, listOf(SurvivalItemType.IRON_INGOT to 2, SurvivalItemType.HEALING_POTION to 2, SurvivalItemType.GLOW_SPORE to 2), requiresWorkbench = true, unlockLevel = 3),
-        CraftRecipe("craft_warrior_emblem", SurvivalItemType.WARRIOR_EMBLEM, 1, listOf(SurvivalItemType.MINERS_BRASS to 2, SurvivalItemType.IRON_INGOT to 3, SurvivalItemType.FIRE_CRYSTAL to 1), requiresWorkbench = true, unlockLevel = 3),
-        CraftRecipe("craft_miner_charm", SurvivalItemType.MINER_CHARM, 1, listOf(SurvivalItemType.MINERS_BRASS to 2, SurvivalItemType.COAL to 3, SurvivalItemType.TORCH to 2), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("craft_lava_charm", SurvivalItemType.LAVA_CHARM, 1, listOf(SurvivalItemType.EMBER_CORE to 1, SurvivalItemType.OBSIDIAN to 3, SurvivalItemType.HEAT_MATERIAL to 2), requiresWorkbench = true, unlockLevel = 3),
-        CraftRecipe("craft_spore_charm", SurvivalItemType.SPORE_CHARM, 1, listOf(SurvivalItemType.ABYSS_SPORE to 2, SurvivalItemType.GLOW_MUSHROOM to 2), requiresWorkbench = true, unlockLevel = 2),
-        CraftRecipe("craft_crystal_core", SurvivalItemType.CRYSTAL_CORE, 1, listOf(SurvivalItemType.PRISM_SHARD to 2, SurvivalItemType.CRYSTAL to 3, SurvivalItemType.ENERGY_SHARD to 1), requiresWorkbench = true, unlockLevel = 3),
-        CraftRecipe("craft_ankh_shield", SurvivalItemType.ANKH_SHIELD, 1, listOf(SurvivalItemType.RUNE_TABLET to 2, SurvivalItemType.PROTECTIVE_AMULET to 1, SurvivalItemType.ICE_STONE to 1), requiresWorkbench = true, unlockLevel = 4)
+        // --- 3. ANVIL (Наковальня — ковка пластин, брони, инструментов и клинков) ---
+        CraftRecipe("iron_plates", SurvivalItemType.IRON_PLATES, 2, listOf(SurvivalItemType.IRON_INGOT to 3), unlockLevel = 1, builderDiscountEligible = false, workstation = WorkstationType.ANVIL),
+        CraftRecipe("improved_chest", SurvivalItemType.IMPROVED_CHEST, 1, listOf(SurvivalItemType.WOOD to 8, SurvivalItemType.IRON_PLATES to 2), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("lantern", SurvivalItemType.LANTERN, 1, listOf(SurvivalItemType.IRON_INGOT to 2, SurvivalItemType.CRYSTAL to 1), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("advanced_pickaxe", SurvivalItemType.ADVANCED_PICKAXE, 1, listOf(SurvivalItemType.IRON_INGOT to 3, SurvivalItemType.CRYSTAL to 2), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("iron_spear", SurvivalItemType.IRON_SPEAR, 1, listOf(SurvivalItemType.WOOD to 4, SurvivalItemType.IRON_INGOT to 3), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("crystal_blade", SurvivalItemType.CRYSTAL_BLADE, 1, listOf(SurvivalItemType.IRON_INGOT to 3, SurvivalItemType.CRYSTAL to 3, SurvivalItemType.MAGIC_ESSENCE to 1), unlockLevel = 3, workstation = WorkstationType.ANVIL),
+        CraftRecipe("iron_helmet", SurvivalItemType.IRON_HELMET, 1, listOf(SurvivalItemType.IRON_INGOT to 4), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("iron_chestplate", SurvivalItemType.IRON_CHESTPLATE, 1, listOf(SurvivalItemType.IRON_INGOT to 6), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("iron_body_guard", SurvivalItemType.IRON_BODY_GUARD, 1, listOf(SurvivalItemType.IRON_INGOT to 5), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("iron_tail_guard", SurvivalItemType.IRON_TAIL_GUARD, 1, listOf(SurvivalItemType.IRON_INGOT to 3), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("crystal_helmet", SurvivalItemType.CRYSTAL_HELMET, 1, listOf(SurvivalItemType.CRYSTAL to 3, SurvivalItemType.IRON_INGOT to 2), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("crystal_chestplate", SurvivalItemType.CRYSTAL_CHESTPLATE, 1, listOf(SurvivalItemType.CRYSTAL to 5, SurvivalItemType.IRON_INGOT to 3), unlockLevel = 3, workstation = WorkstationType.ANVIL),
+        CraftRecipe("crystal_body_guard", SurvivalItemType.CRYSTAL_BODY_GUARD, 1, listOf(SurvivalItemType.CRYSTAL to 4, SurvivalItemType.IRON_INGOT to 2), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("crystal_tail_guard", SurvivalItemType.CRYSTAL_TAIL_GUARD, 1, listOf(SurvivalItemType.CRYSTAL to 3, SurvivalItemType.IRON_INGOT to 1), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("iron_ring", SurvivalItemType.IRON_RING, 1, listOf(SurvivalItemType.IRON_INGOT to 2, SurvivalItemType.SOLAR_CRYSTAL to 1), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("craft_miner_hammer", SurvivalItemType.MINER_HAMMER, 1, listOf(SurvivalItemType.MINERS_BRASS to 3, SurvivalItemType.IRON_INGOT to 2), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("craft_inferno_blade", SurvivalItemType.INFERNO_BLADE, 1, listOf(SurvivalItemType.EMBER_CORE to 2, SurvivalItemType.OBSIDIAN to 4, SurvivalItemType.FIRE_CRYSTAL to 2), unlockLevel = 4, workstation = WorkstationType.ANVIL),
+        CraftRecipe("craft_swiftness_boots", SurvivalItemType.SWIFTNESS_BOOTS, 1, listOf(SurvivalItemType.ANIMAL_WOOL to 2, SurvivalItemType.SOLAR_CRYSTAL to 2, SurvivalItemType.IRON_INGOT to 1), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("craft_regen_ring", SurvivalItemType.REGEN_RING, 1, listOf(SurvivalItemType.IRON_INGOT to 2, SurvivalItemType.HEALING_POTION to 2, SurvivalItemType.GLOW_SPORE to 2), unlockLevel = 3, workstation = WorkstationType.ANVIL),
+        CraftRecipe("craft_warrior_emblem", SurvivalItemType.WARRIOR_EMBLEM, 1, listOf(SurvivalItemType.MINERS_BRASS to 2, SurvivalItemType.IRON_INGOT to 3, SurvivalItemType.FIRE_CRYSTAL to 1), unlockLevel = 3, workstation = WorkstationType.ANVIL),
+        CraftRecipe("craft_miner_charm", SurvivalItemType.MINER_CHARM, 1, listOf(SurvivalItemType.MINERS_BRASS to 2, SurvivalItemType.COAL to 3, SurvivalItemType.TORCH to 2), unlockLevel = 2, workstation = WorkstationType.ANVIL),
+        CraftRecipe("craft_lava_charm", SurvivalItemType.LAVA_CHARM, 1, listOf(SurvivalItemType.EMBER_CORE to 1, SurvivalItemType.OBSIDIAN to 3, SurvivalItemType.HEAT_MATERIAL to 2), unlockLevel = 3, workstation = WorkstationType.ANVIL),
+        CraftRecipe("craft_ankh_shield", SurvivalItemType.ANKH_SHIELD, 1, listOf(SurvivalItemType.RUNE_TABLET to 2, SurvivalItemType.PROTECTIVE_AMULET to 1, SurvivalItemType.ICE_STONE to 1), unlockLevel = 4, workstation = WorkstationType.ANVIL),
+
+        // --- 4. CAMPFIRE (Костёр — готовка и зелья) ---
+        CraftRecipe("cook_dried_mushrooms", SurvivalItemType.DRIED_MUSHROOMS, 2, listOf(SurvivalItemType.MUSHROOM to 2), requiresCampfire = true, builderDiscountEligible = false, isCooking = true, workstation = WorkstationType.CAMPFIRE),
+        CraftRecipe("cook_berry_pie", SurvivalItemType.BERRY_PIE, 1, listOf(SurvivalItemType.BERRY to 3, SurvivalItemType.BLUEBERRY to 1), requiresCampfire = true, builderDiscountEligible = false, isCooking = true, workstation = WorkstationType.CAMPFIRE),
+        CraftRecipe("cook_mushroom_soup", SurvivalItemType.MUSHROOM_SOUP, 1, listOf(SurvivalItemType.MUSHROOM to 2, SurvivalItemType.GLOW_MUSHROOM to 1, SurvivalItemType.CARROT to 1), requiresCampfire = true, builderDiscountEligible = false, isCooking = true, workstation = WorkstationType.CAMPFIRE),
+        CraftRecipe("cook_fruit_salad", SurvivalItemType.FRUIT_SALAD, 1, listOf(SurvivalItemType.RED_APPLE to 2, SurvivalItemType.FOREST_FRUIT to 1, SurvivalItemType.BERRY to 2), requiresCampfire = true, builderDiscountEligible = false, isCooking = true, workstation = WorkstationType.CAMPFIRE),
+        CraftRecipe("cook_honey_treat", SurvivalItemType.HONEY_TREAT, 1, listOf(SurvivalItemType.HONEYCOMB to 2, SurvivalItemType.BERRY to 2, SurvivalItemType.ROYAL_NECTAR to 1), requiresCampfire = true, builderDiscountEligible = false, isCooking = true, workstation = WorkstationType.CAMPFIRE),
+        CraftRecipe("craft_healing_potion", SurvivalItemType.HEALING_POTION, 1, listOf(SurvivalItemType.BERRY to 3, SurvivalItemType.GLOW_MUSHROOM to 1), requiresCampfire = true, builderDiscountEligible = false, isCooking = true, workstation = WorkstationType.CAMPFIRE)
     )
 }

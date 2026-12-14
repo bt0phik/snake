@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -138,33 +139,34 @@ fun HudOverlay(
                 }
             }
 
-            // Active Buff Chips (Speed / Slow / Rainbow)
+            // Subtle Barrier readiness pill + Active Buff Chips
             val effects = renderState.activeEffects
-            if (effects.speedEffect != SpeedEffectType.NONE || effects.rainbowRemainingSec > 0f) {
-                Row(
-                    modifier = Modifier.padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (effects.speedEffect == SpeedEffectType.SPEED_BOOST) {
-                        EffectChip(
-                            icon = Icons.Rounded.Bolt,
-                            text = "Ускорение ${ceil(effects.speedRemainingSec).toInt()}с",
-                            tint = Color(0xFFA26BFF)
-                        )
-                    } else if (effects.speedEffect == SpeedEffectType.SLOW_DOWN) {
-                        EffectChip(
-                            icon = Icons.Rounded.AcUnit,
-                            text = "Замедление ${ceil(effects.speedRemainingSec).toInt()}с",
-                            tint = Color(0xFF53BCEB)
-                        )
-                    }
-                    if (effects.rainbowRemainingSec > 0f) {
-                        EffectChip(
-                            icon = Icons.Rounded.AutoAwesome,
-                            text = "Сияние ${ceil(effects.rainbowRemainingSec).toInt()}с",
-                            tint = Color(0xFFFF74C6)
-                        )
-                    }
+            Row(
+                modifier = Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BarrierStatusPill(renderState = renderState)
+
+                if (effects.speedEffect == SpeedEffectType.SPEED_BOOST) {
+                    EffectChip(
+                        icon = Icons.Rounded.Bolt,
+                        text = "Ускорение ${ceil(effects.speedRemainingSec).toInt()}с",
+                        tint = Color(0xFFA26BFF)
+                    )
+                } else if (effects.speedEffect == SpeedEffectType.SLOW_DOWN) {
+                    EffectChip(
+                        icon = Icons.Rounded.AcUnit,
+                        text = "Замедление ${ceil(effects.speedRemainingSec).toInt()}с",
+                        tint = Color(0xFF53BCEB)
+                    )
+                }
+                if (effects.rainbowRemainingSec > 0f) {
+                    EffectChip(
+                        icon = Icons.Rounded.AutoAwesome,
+                        text = "Сияние ${ceil(effects.rainbowRemainingSec).toInt()}с",
+                        tint = Color(0xFFFF74C6)
+                    )
                 }
             }
 
@@ -223,6 +225,82 @@ private fun StatPillItem(label: String, value: String) {
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+@Composable
+private fun BarrierStatusPill(renderState: GameRenderState) {
+    val active = renderState.barrierActiveRemainingSec
+    val cooldown = renderState.barrierCooldownRemainingSec
+    val isActive = active > 0f
+    val isReady = !isActive && cooldown <= 0f
+    val accent = when {
+        isActive -> Color(0xFF3BF5FF)
+        isReady -> Color(0xFF2ED9C3)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+    }
+    val label = when {
+        isActive -> "Барьер ${ceil(active).toInt()}с"
+        isReady -> "Барьер • 2× тап"
+        else -> "Барьер ${ceil(cooldown).toInt()}с"
+    }
+    val fraction = when {
+        isActive -> (active / renderState.barrierMaxDurationSec).coerceIn(0f, 1f)
+        isReady -> 1f
+        else -> 1f - (cooldown / renderState.barrierMaxCooldownSec).coerceIn(0f, 1f)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = if (isActive || isReady) 0.92f else 0.80f),
+        tonalElevation = 3.dp,
+        modifier = Modifier
+            .testTag("classic_barrier_hud")
+            .border(
+                width = if (isActive || isReady) 1.dp else 0.5.dp,
+                color = accent.copy(alpha = if (isActive) 0.85f else if (isReady) 0.55f else 0.25f),
+                shape = RoundedCornerShape(14.dp)
+            )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Shield,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Column {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isActive || isReady) FontWeight.SemiBold else FontWeight.Normal
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (!isReady) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .width(72.dp)
+                            .size(width = 72.dp, height = 3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width((72f * fraction).dp)
+                                .size(width = (72f * fraction).dp, height = 3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(accent)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

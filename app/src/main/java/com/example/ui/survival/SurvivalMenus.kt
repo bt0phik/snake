@@ -94,6 +94,7 @@ import com.example.survival.model.EquipmentSlot
 import com.example.survival.model.EvolutionBranch
 import com.example.survival.model.EvolutionTreeCatalog
 import com.example.survival.model.FoodEffectType
+import com.example.survival.model.FurnaceSmeltCatalog
 import com.example.survival.model.IncomingTradeInvite
 import com.example.survival.model.InventorySlot
 import com.example.survival.model.ItemCategory
@@ -104,6 +105,7 @@ import com.example.survival.model.SurvivalPanel
 import com.example.survival.model.SurvivalRecipes
 import com.example.survival.model.SurvivalRenderState
 import com.example.survival.model.TradeSessionState
+import com.example.survival.model.WorkstationType
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -877,18 +879,33 @@ fun ItemSwatchIcon(item: SurvivalItemType, sizeDp: Int = 26) {
 @Composable
 fun SurvivalCraftingDialog(
     state: SurvivalRenderState,
+    initialStationTab: WorkstationType? = null,
+    onOpenFurnace: () -> Unit = {},
     onClose: () -> Unit,
     onCraft: (CraftRecipe) -> Unit,
     onClaimHoldingSlot: () -> Unit
 ) {
-    var filterTab by remember { mutableIntStateOf(0) } // 0 All, 1 Basic, 2 Workbench, 3 Armor & Gear, 4 Kitchen
+    // 0 Все, 1 Вручную, 2 Верстак, 3 Наковальня, 4 Печь, 5 Костёр
+    var filterTab by remember(initialStationTab) {
+        mutableIntStateOf(
+            when (initialStationTab) {
+                WorkstationType.HAND -> 1
+                WorkstationType.WORKBENCH -> 2
+                WorkstationType.ANVIL -> 3
+                WorkstationType.FURNACE -> 4
+                WorkstationType.CAMPFIRE -> 5
+                null -> 0
+            }
+        )
+    }
     val builderLvl = state.skillLevels[SkillBranch.BUILDER] ?: 0
     val filtered = SurvivalRecipes.all.filter { r ->
         when (filterTab) {
-            1 -> !r.requiresWorkbench && !r.requiresCampfire && r.output.equipStats == null
-            2 -> r.requiresWorkbench && r.output.equipStats == null
-            3 -> r.output.equipStats != null
-            4 -> r.requiresCampfire
+            1 -> r.workstation == WorkstationType.HAND
+            2 -> r.workstation == WorkstationType.WORKBENCH
+            3 -> r.workstation == WorkstationType.ANVIL
+            4 -> false
+            5 -> r.workstation == WorkstationType.CAMPFIRE
             else -> true
         }
     }
@@ -912,15 +929,25 @@ fun SurvivalCraftingDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text("Крафт и кузня", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = buildString {
-                                append(if (state.nearWorkbench) "Верстак рядом • " else "Без верстака • ")
-                                append(if (state.nearCampfire) "Костёр рядом" else "Без костра")
+                            text = if (filterTab == 3) "Кузня (Наковальня)" else "Крафт и станции",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                        val activeStations = buildList {
+                            if (state.nearWorkbench) add("Верстак")
+                            if (state.nearAnvil) add("Наковальня")
+                            if (state.nearFurnace) add("Печь")
+                            if (state.nearCampfire) add("Костёр")
+                        }
+                        Text(
+                            text = if (activeStations.isEmpty()) {
+                                "Доступно: только ручной крафт"
+                            } else {
+                                "Рядом: ${activeStations.joinToString(" • ")}"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (activeStations.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF66D98A)
                         )
                     }
                     IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
@@ -952,7 +979,7 @@ fun SurvivalCraftingDialog(
                                 Button(
                                     onClick = onClaimHoldingSlot,
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.height(44.dp).testTag("claim_holding_slot_button")
+                                    modifier = Modifier.height(48.dp).testTag("claim_holding_slot_button")
                                 ) {
                                     Text("Забрать")
                                 }
@@ -965,82 +992,535 @@ fun SurvivalCraftingDialog(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("Все", "Базовые", "Верстак", "Броня и оружие", "Костёр (Еда)").forEachIndexed { i, title ->
-                        FilterChip(selected = filterTab == i, onClick = { filterTab = i }, label = { Text(title) })
+                    listOf("Все", "Вручную", "Верстак", "Наковальня", "Печь", "Костёр").forEachIndexed { i, title ->
+                        FilterChip(
+                            selected = filterTab == i,
+                            onClick = { filterTab = i },
+                            label = { Text(title) },
+                            modifier = Modifier.testTag("craft_tab_$i")
+                        )
                     }
                 }
 
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(filtered, key = { it.id }) { recipe ->
-                        val canCraftIngredients = SurvivalInventoryHelper.canCraft(
-                            recipe = recipe,
-                            inventory = state.inventory,
-                            nearWorkbench = state.nearWorkbench,
-                            nearCampfire = state.nearCampfire,
-                            playerLevel = state.level,
-                            unlockedRecipes = state.unlockedRecipes,
-                            skillLevels = state.skillLevels
-                        )
-                        val fitCount = if (canCraftIngredients) {
-                            SurvivalInventoryHelper.simulateCraftOutputFit(
-                                recipe = recipe,
-                                inventory = state.inventory,
-                                capacity = state.inventoryCapacity,
-                                builderLevel = builderLvl
-                            )
-                        } else 1
-                        val levelLocked = state.level < recipe.unlockLevel && recipe.id !in state.unlockedRecipes
-                        val stationMissing = (recipe.requiresWorkbench && !state.nearWorkbench) || (recipe.requiresCampfire && !state.nearCampfire)
-
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                if (filterTab == 4) {
+                    // Furnace Smelting Guide + shortcut to placed Furnace
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFFFF8C38).copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, Color(0xFFFF8C38).copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                             ) {
-                                ItemSwatchIcon(recipe.output, sizeDp = 34)
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(
-                                        text = if (recipe.outputCount > 1) "${recipe.output.titleRu} x${recipe.outputCount}" else recipe.output.titleRu,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                    Text(
-                                        text = recipe.ingredients.joinToString(", ") { (item, qty) ->
-                                            val eff = SurvivalInventoryHelper.effectiveIngredientCount(recipe, qty, builderLvl)
-                                            val owned = SurvivalInventoryHelper.countItem(state.inventory, item)
-                                            "${item.titleRu}: $owned/$eff"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (levelLocked) {
-                                        Text("Откроется на уровне ${recipe.unlockLevel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                                    } else if (stationMissing) {
-                                        val stName = if (recipe.requiresWorkbench) "Подойдите к верстаку" else "Подойдите к костру"
-                                        Text(stName, style = MaterialTheme.typography.labelSmall, color = Color(0xFFE09132))
-                                    } else if (canCraftIngredients && fitCount == 0) {
-                                        Text("Недостаточно места в инвентаре", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    ItemSwatchIcon(SurvivalItemType.FURNACE, sizeDp = 34)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Плавка в реальном времени", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                        Text(
+                                            text = if (state.nearFurnace) {
+                                                "Печь рядом! Откройте её, чтобы загрузить руду и топливо."
+                                            } else {
+                                                "Скрафтите Печь на Верстаке, установите на земле и подойдите к ней."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (state.nearFurnace) {
+                                        Button(
+                                            onClick = onOpenFurnace,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.height(48.dp).testTag("open_nearby_furnace_button")
+                                        ) {
+                                            Text("Открыть")
+                                        }
                                     }
                                 }
-                                Button(
-                                    onClick = { onCraft(recipe) },
-                                    enabled = canCraftIngredients,
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    modifier = Modifier.height(44.dp).testTag("craft_${recipe.id}_button")
+                            }
+                        }
+                        items(FurnaceSmeltCatalog.displayRecipes, key = { it.input.id }) { smelt ->
+                            val ownedIn = SurvivalInventoryHelper.countItem(state.inventory, smelt.input)
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text(if (recipe.isCooking) "Готовить" else "Создать")
+                                    ItemSwatchIcon(smelt.output, sizeDp = 34)
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "${smelt.output.titleRu} x${smelt.outputCount}",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                        Text(
+                                            text = "Сырьё: ${smelt.input.titleRu} x${smelt.inputCount} (у вас: $ownedIn) • Топливо: уголь / дерево / воск",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        text = "${smelt.smeltDurationSec}с",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color(0xFFFFA84D)
+                                    )
                                 }
                             }
                         }
                     }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filtered, key = { it.id }) { recipe ->
+                            val canCraftIngredients = SurvivalInventoryHelper.canCraft(
+                                recipe = recipe,
+                                inventory = state.inventory,
+                                nearWorkbench = state.nearWorkbench,
+                                nearCampfire = state.nearCampfire,
+                                playerLevel = state.level,
+                                unlockedRecipes = state.unlockedRecipes,
+                                skillLevels = state.skillLevels,
+                                nearFurnace = state.nearFurnace,
+                                nearAnvil = state.nearAnvil
+                            )
+                            val fitCount = if (canCraftIngredients) {
+                                SurvivalInventoryHelper.simulateCraftOutputFit(
+                                    recipe = recipe,
+                                    inventory = state.inventory,
+                                    capacity = state.inventoryCapacity,
+                                    builderLevel = builderLvl
+                                )
+                            } else 1
+                            val levelLocked = state.level < recipe.unlockLevel && recipe.id !in state.unlockedRecipes
+                            val stationMissing = when (recipe.workstation) {
+                                WorkstationType.HAND -> false
+                                WorkstationType.WORKBENCH -> !state.nearWorkbench
+                                WorkstationType.CAMPFIRE -> !state.nearCampfire
+                                WorkstationType.ANVIL -> !state.nearAnvil
+                                WorkstationType.FURNACE -> !state.nearFurnace
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    ItemSwatchIcon(recipe.output, sizeDp = 34)
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = if (recipe.outputCount > 1) "${recipe.output.titleRu} x${recipe.outputCount}" else recipe.output.titleRu,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                                            ) {
+                                                Text(
+                                                    text = recipe.workstation.titleRu,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = recipe.ingredients.joinToString(", ") { (item, qty) ->
+                                                val eff = SurvivalInventoryHelper.effectiveIngredientCount(recipe, qty, builderLvl)
+                                                val owned = SurvivalInventoryHelper.countItem(state.inventory, item)
+                                                "${item.titleRu}: $owned/$eff"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (levelLocked) {
+                                            Text("Откроется на уровне ${recipe.unlockLevel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                        } else if (stationMissing) {
+                                            val stName = when (recipe.workstation) {
+                                                WorkstationType.WORKBENCH -> "Подойдите к верстаку"
+                                                WorkstationType.CAMPFIRE -> "Подойдите к костру"
+                                                WorkstationType.ANVIL -> "Подойдите к наковальне"
+                                                WorkstationType.FURNACE -> "Подойдите к печи"
+                                                WorkstationType.HAND -> ""
+                                            }
+                                            Text(stName, style = MaterialTheme.typography.labelSmall, color = Color(0xFFE09132))
+                                        } else if (canCraftIngredients && fitCount == 0) {
+                                            Text("Недостаточно места в инвентаре", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                    Button(
+                                        onClick = { onCraft(recipe) },
+                                        enabled = canCraftIngredients,
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                        modifier = Modifier.height(48.dp).testTag("craft_${recipe.id}_button")
+                                    ) {
+                                        Text(
+                                            when (recipe.workstation) {
+                                                WorkstationType.CAMPFIRE -> "Готовить"
+                                                WorkstationType.ANVIL -> "Ковать"
+                                                else -> "Создать"
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SurvivalFurnaceDialog(
+    state: SurvivalRenderState,
+    onClose: () -> Unit,
+    onDepositInput: (slotIdx: Int, count: Int) -> Unit,
+    onDepositFuel: (slotIdx: Int, count: Int) -> Unit,
+    onWithdrawInput: () -> Unit,
+    onWithdrawFuel: () -> Unit,
+    onTakeOutput: () -> Unit
+) {
+    val furnace = state.activeFurnaceState
+    val smeltRatio = if (furnace != null && furnace.smeltDurationSec > 0.05f) {
+        (furnace.smeltProgress / furnace.smeltDurationSec).coerceIn(0f, 1f)
+    } else 0f
+    val fuelRatio = if (furnace != null && furnace.burnTotalSec > 0.05f) {
+        (furnace.burnRemainingSec / furnace.burnTotalSec).coerceIn(0f, 1f)
+    } else 0f
+
+    val inputCandidates = remember(state.inventory) {
+        state.inventory.mapIndexedNotNull { idx, slot ->
+            val it = slot.item ?: return@mapIndexedNotNull null
+            if (slot.count > 0 && FurnaceSmeltCatalog.findSmeltRecipe(it) != null) idx to slot else null
+        }
+    }
+    val fuelCandidates = remember(state.inventory) {
+        state.inventory.mapIndexedNotNull { idx, slot ->
+            val it = slot.item ?: return@mapIndexedNotNull null
+            if (slot.count > 0 && FurnaceSmeltCatalog.fuelBurnDurationSec(it) > 0f) idx to slot else null
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .heightIn(max = 680.dp)
+                .widthIn(max = 560.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ItemSwatchIcon(SurvivalItemType.FURNACE, sizeDp = 34)
+                        Column {
+                            Text("Печь для плавки", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                            Text(
+                                text = if (furnace?.isBurning == true) {
+                                    "Горит: ${furnace.burnRemainingSec.toInt()}с • Плавка ${(smeltRatio * 100).toInt()}%"
+                                } else {
+                                    "Загрузите сырьё и топливо"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (furnace?.isBurning == true) Color(0xFFFFA23A) else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IconButton(onClick = onClose, modifier = Modifier.size(48.dp).testTag("furnace_close_button")) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть печь")
+                    }
+                }
+
+                // Active Furnace Chamber (Input + Fuel -> Fire -> Output)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            // Input & Fuel column
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FurnaceChamberSlotCard(
+                                    label = "Сырьё",
+                                    item = furnace?.inputItem,
+                                    count = furnace?.inputCount ?: 0,
+                                    emptyHint = "Руда / песок / дрова",
+                                    accent = Color(0xFF5EB8FF),
+                                    testTag = "furnace_input_slot",
+                                    onClick = onWithdrawInput
+                                )
+                                FurnaceChamberSlotCard(
+                                    label = "Топливо",
+                                    item = furnace?.fuelItem,
+                                    count = furnace?.fuelCount ?: 0,
+                                    emptyHint = "Уголь / дерево / воск",
+                                    accent = Color(0xFFFF8C38),
+                                    testTag = "furnace_fuel_slot",
+                                    onClick = onWithdrawFuel
+                                )
+                            }
+
+                            // Center Flame + Progress indicator
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.width(84.dp)
+                            ) {
+                                Canvas(modifier = Modifier.size(44.dp)) {
+                                    val w = size.width
+                                    val h = size.height
+                                    val isLit = furnace?.isBurning == true
+                                    drawCircle(
+                                        color = if (isLit) Color(0xFFFF682B).copy(alpha = 0.25f) else Color(0xFF343B46),
+                                        radius = w * 0.45f
+                                    )
+                                    if (isLit) {
+                                        drawCircle(Color(0xFFFF7A26), radius = w * 0.28f, center = Offset(w * 0.5f, h * 0.56f))
+                                        drawCircle(Color(0xFFFFE57F), radius = w * 0.16f, center = Offset(w * 0.5f, h * 0.58f))
+                                    } else {
+                                        drawCircle(Color(0xFF6B7380), radius = w * 0.16f, center = Offset(w * 0.5f, h * 0.56f))
+                                    }
+                                }
+                                LinearProgressIndicator(
+                                    progress = { smeltRatio },
+                                    color = Color(0xFF66D98A),
+                                    strokeCap = StrokeCap.Round,
+                                    modifier = Modifier.fillMaxWidth().height(7.dp)
+                                )
+                                LinearProgressIndicator(
+                                    progress = { fuelRatio },
+                                    color = Color(0xFFFF8C38),
+                                    strokeCap = StrokeCap.Round,
+                                    modifier = Modifier.fillMaxWidth().height(5.dp)
+                                )
+                            }
+
+                            // Output column
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                FurnaceChamberSlotCard(
+                                    label = "Готово",
+                                    item = furnace?.outputItem,
+                                    count = furnace?.outputCount ?: 0,
+                                    emptyHint = "Пусто",
+                                    accent = Color(0xFF66D98A),
+                                    testTag = "furnace_output_slot",
+                                    onClick = onTakeOutput
+                                )
+                                Button(
+                                    onClick = onTakeOutput,
+                                    enabled = (furnace?.outputItem != null && furnace.outputCount > 0),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("furnace_take_output_button")
+                                ) {
+                                    Text("Забрать")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Backpack candidates for Input & Fuel
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item {
+                        Text(
+                            text = "Загрузить сырьё для плавки",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                    if (inputCandidates.isEmpty()) {
+                        item {
+                            Text(
+                                text = "В рюкзаке нет руды, песка, обсидиана, сот или древесины.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        items(inputCandidates, key = { "in_${it.first}" }) { (slotIdx, slot) ->
+                            val item = slot.item ?: return@items
+                            val recipe = FurnaceSmeltCatalog.findSmeltRecipe(item)
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    ItemSwatchIcon(item, sizeDp = 28)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${item.titleRu} x${slot.count}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                                        if (recipe != null) {
+                                            Text(
+                                                text = "-> ${recipe.output.titleRu} x${recipe.outputCount} (за ${recipe.inputCount} шт.)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF66D98A)
+                                            )
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onDepositInput(slotIdx, 1) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
+                                        modifier = Modifier.height(48.dp).testTag("furnace_add_in_1_${item.id}")
+                                    ) {
+                                        Text("+1")
+                                    }
+                                    Button(
+                                        onClick = { onDepositInput(slotIdx, slot.count) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
+                                        modifier = Modifier.height(48.dp).testTag("furnace_add_in_all_${item.id}")
+                                    ) {
+                                        Text("Всё")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Text(
+                            text = "Добавить топливо",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                    if (fuelCandidates.isEmpty()) {
+                        item {
+                            Text(
+                                text = "В рюкзаке нет угля, древесины или воска для растопки.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        items(fuelCandidates, key = { "fu_${it.first}" }) { (slotIdx, slot) ->
+                            val item = slot.item ?: return@items
+                            val sec = FurnaceSmeltCatalog.fuelBurnDurationSec(item).toInt()
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    ItemSwatchIcon(item, sizeDp = 28)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${item.titleRu} x${slot.count}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                                        Text("Горение: +${sec}с на 1 шт.", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFA84D))
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onDepositFuel(slotIdx, 1) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
+                                        modifier = Modifier.height(48.dp).testTag("furnace_add_fuel_1_${item.id}")
+                                    ) {
+                                        Text("+1")
+                                    }
+                                    Button(
+                                        onClick = { onDepositFuel(slotIdx, slot.count) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
+                                        modifier = Modifier.height(48.dp).testTag("furnace_add_fuel_all_${item.id}")
+                                    ) {
+                                        Text("Всё")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FurnaceChamberSlotCard(
+    label: String,
+    item: SurvivalItemType?,
+    count: Int,
+    emptyHint: String,
+    accent: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(68.dp)
+            .border(1.5.dp, if (item != null && count > 0) accent.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = item != null && count > 0, onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (item != null && count > 0) {
+                ItemSwatchIcon(item, sizeDp = 28)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = accent)
+                    Text("${item.titleRu} x$count", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = accent)
+                    Text(emptyHint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -1923,7 +2403,13 @@ fun SurvivalMenuOverlayHost(
     onSwapChestSlots: (Int, Int) -> Unit = { _, _ -> },
     onSplitChestSlot: (Int) -> Unit = {},
     onTakeAllFromChest: () -> Unit = {},
-    onCloseChest: () -> Unit = {}
+    onCloseChest: () -> Unit = {},
+    onOpenNearestFurnace: () -> Unit = {},
+    onDepositFurnaceInput: (Int, Int) -> Unit = { _, _ -> },
+    onDepositFurnaceFuel: (Int, Int) -> Unit = { _, _ -> },
+    onWithdrawFurnaceInput: () -> Unit = {},
+    onWithdrawFurnaceFuel: () -> Unit = {},
+    onTakeFurnaceOutput: () -> Unit = {}
 ) {
     if (state.isPaused) {
         SurvivalPauseDialog(
@@ -1980,11 +2466,22 @@ fun SurvivalMenuOverlayHost(
                 onTransferToStorage = onTransferToStorage,
                 onWithdrawFromStorage = onWithdrawFromStorage
             )
-            SurvivalPanel.CRAFTING -> SurvivalCraftingDialog(
+            SurvivalPanel.CRAFTING, SurvivalPanel.ANVIL -> SurvivalCraftingDialog(
                 state = state,
+                initialStationTab = if (state.openPanel == SurvivalPanel.ANVIL) WorkstationType.ANVIL else null,
+                onOpenFurnace = onOpenNearestFurnace,
                 onClose = onClosePanel,
                 onCraft = onCraftRecipe,
                 onClaimHoldingSlot = onClaimHoldingSlot
+            )
+            SurvivalPanel.FURNACE -> SurvivalFurnaceDialog(
+                state = state,
+                onClose = onClosePanel,
+                onDepositInput = onDepositFurnaceInput,
+                onDepositFuel = onDepositFurnaceFuel,
+                onWithdrawInput = onWithdrawFurnaceInput,
+                onWithdrawFuel = onWithdrawFurnaceFuel,
+                onTakeOutput = onTakeFurnaceOutput
             )
             SurvivalPanel.SKILLS_QUESTS -> SurvivalSkillsAndQuestsDialog(
                 state = state,

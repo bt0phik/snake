@@ -12,7 +12,9 @@ import com.example.model.SnakeSkin
 import com.example.model.SwallowedFoodPulse
 import com.example.survival.engine.DungeonGenerator
 import com.example.survival.engine.SurvivalCombatHelper
+import com.example.survival.engine.SurvivalEcosystems
 import com.example.survival.engine.SurvivalInventoryHelper
+import com.example.survival.engine.SurvivalLootTables
 import com.example.survival.engine.SurvivalMovementEngine
 import com.example.survival.engine.SurvivalWorldManager
 import com.example.survival.model.ArmorMaterialTier
@@ -20,6 +22,8 @@ import com.example.survival.model.DungeonTileKind
 import com.example.survival.model.DungeonType
 import com.example.survival.model.EnemyKind
 import com.example.survival.model.EquipmentSlot
+import com.example.survival.model.EvolutionBranch
+import com.example.survival.model.FurnaceSmeltCatalog
 import com.example.survival.model.InventorySlot
 import com.example.survival.model.PlacedStructure
 import com.example.survival.model.ResourceNode
@@ -28,6 +32,7 @@ import com.example.survival.model.SkillBranch
 import com.example.survival.model.SnakePoint
 import com.example.survival.model.SurvivalItemType
 import com.example.survival.model.SurvivalRecipes
+import com.example.survival.model.WorkstationType
 import com.example.world.FIXED_WORLD_SEED
 import com.example.world.WorldGenerator
 import com.example.world.WorldRepository
@@ -405,7 +410,7 @@ class ExampleUnitTest {
         val wallRecipe = SurvivalRecipes.all.first { it.id == "wood_wall" }
         val baseCost = wallRecipe.ingredients.first().second
         val discounted = SurvivalInventoryHelper.effectiveIngredientCount(wallRecipe, baseCost, builderLevel = 2)
-        assertEquals(3, discounted)
+        assertEquals(2, discounted)
         assertTrue(
             SurvivalInventoryHelper.canCraft(
                 recipe = wallRecipe,
@@ -637,13 +642,19 @@ class ExampleUnitTest {
             }
         }
 
+        val cabinShapes = mutableSetOf<Int>()
+        val cabinSizes = mutableSetOf<Pair<Int, Int>>()
         for (cabin in cabins) {
             assertTrue(cabin.doorwayPos in cabin.floorPositions)
             assertFalse(cabin.doorwayPos in cabin.wallPositions)
             assertTrue(cabin.chestPos in cabin.floorPositions)
-            assertEquals(7, cabin.width)
-            assertEquals(6, cabin.height)
+            assertTrue("Unexpected cabin width: ${cabin.width}", cabin.width in 6..10)
+            assertTrue("Unexpected cabin height: ${cabin.height}", cabin.height in 5..9)
+            assertTrue("Unexpected cabin roofShapeKind: ${cabin.roofShapeKind}", cabin.roofShapeKind in 0..3)
+            cabinShapes.add(cabin.roofShapeKind)
+            cabinSizes.add(cabin.width to cabin.height)
         }
+        assertTrue("Expected multiple cabin sizes/shapes", cabinShapes.size >= 2 && cabinSizes.size >= 2)
     }
 
     @Test
@@ -698,5 +709,237 @@ class ExampleUnitTest {
             assertTrue(branchNodes.all { it.maxLevel >= 1 && it.unlockSourceRu.isNotBlank() })
         }
     }
+
+    @Test
+    fun update80_worldGenerator_zeroBiomeColorBlendingAtBorders() {
+        val gen = WorldGenerator(seed = FIXED_WORLD_SEED)
+        for (y in -180..180 step 3) {
+            for (x in -180..180 step 3) {
+                val eval = gen.evaluateBiomeAndColors(x, y)
+                assertEquals(eval.tileBiome.lightTile.toArgb(), eval.lightArgb)
+                assertEquals(eval.tileBiome.darkTile.toArgb(), eval.darkArgb)
+            }
+        }
+    }
+
+    @Test
+    fun update80_ecosystems_honeyFieldsAndAllBiomesProduceCohesiveNodes() {
+        BiomeType.entries.forEach { biome ->
+            val sampled = (0 until 12).mapNotNull { i ->
+                SurvivalEcosystems.pickSurfaceNode(
+                    id = "eco_${biome.id}_$i",
+                    gx = 1 + i * 3,
+                    gy = 1 + (i % 4) * 3,
+                    biome = biome,
+                    r1 = 0.05f,
+                    r2 = (i / 12f)
+                )
+            }
+            assertTrue("Biome ${biome.id} should spawn cohesive nodes", sampled.isNotEmpty())
+        }
+
+        val honeyNodes = (0 until 12).mapNotNull { i ->
+            SurvivalEcosystems.pickSurfaceNode(
+                id = "honey_$i",
+                gx = 1 + i * 3,
+                gy = 1,
+                biome = BiomeType.HONEY_HIVE,
+                r1 = 0.05f,
+                r2 = i / 12f
+            )
+        }
+        assertTrue(honeyNodes.isNotEmpty())
+        assertTrue(
+            honeyNodes.all {
+                it.subtypeItem in setOf(
+                    SurvivalItemType.HONEY_WOOD,
+                    SurvivalItemType.SOLAR_CRYSTAL,
+                    SurvivalItemType.HONEYCOMB,
+                    SurvivalItemType.ROYAL_NECTAR,
+                    SurvivalItemType.BEESWAX
+                )
+            }
+        )
+    }
+
+    @Test
+    fun update80_dungeonsAndEntrances_variedLayoutsAndClearedCourtyards() {
+        val layoutVariants = (0..5).map { v ->
+            DungeonGenerator.generate(
+                id = "var_$v",
+                seed = 8080L + v * 913L,
+                type = DungeonType.ANCIENT_RUINS,
+                returnSurfaceGx = 8,
+                returnSurfaceGy = -6
+            ).tiles.toList()
+        }.distinct()
+        assertTrue("Expected distinct architectural dungeon variations", layoutVariants.size >= 3)
+
+        val manager = SurvivalWorldManager()
+        manager.reset(424242L)
+        val entrances = manager.getNodesInArea(-120, 120, -120, 120, false, null)
+            .filter { it.type == ResourceNodeType.UNDERGROUND_ENTRANCE }
+        assertTrue(entrances.isNotEmpty())
+        entrances.forEach { ent ->
+            val courtyardNodes = manager.getNodesInArea(ent.gx - 2, ent.gx + 2, ent.gy - 2, ent.gy + 2, false, null)
+                .filter { it.gx != ent.gx || it.gy != ent.gy }
+            assertTrue(
+                "Dungeon entrance at (${ent.gx},${ent.gy}) should have cleared 5x5 courtyard without blocking trees/rocks",
+                courtyardNodes.none { it.type.blocksMovement && it.type != ResourceNodeType.UNDERGROUND_ENTRANCE }
+            )
+        }
+    }
+
+    @Test
+    fun update80_lootTables_biomeCabinsAndDungeonsYieldNonEmptyContextualLoot() {
+        val cabinLoot = SurvivalLootTables.generateChestLoot(
+            tier = com.example.survival.model.ChestTier.WOODEN,
+            isUnderground = false,
+            biome = BiomeType.HONEY_HIVE,
+            dungeonType = null,
+            cabinStyle = com.example.survival.model.SurfaceStructureType.RUINED_HOUSE,
+            luckyBonus = 0.2f,
+            seed = 11L
+        )
+        assertTrue(cabinLoot.slots.isNotEmpty() && cabinLoot.coins > 0)
+
+        DungeonType.entries.forEach { dunType ->
+            val dunLoot = SurvivalLootTables.generateChestLoot(
+                tier = com.example.survival.model.ChestTier.ANCIENT,
+                isUnderground = true,
+                biome = BiomeType.DARK_WASTES,
+                dungeonType = dunType,
+                cabinStyle = null,
+                luckyBonus = 0.25f,
+                seed = 29L
+            )
+            assertTrue("Dungeon ${dunType.id} chest loot should not be empty", dunLoot.slots.isNotEmpty() && dunLoot.coins > 0)
+        }
+    }
+
+    @Test
+    fun update80_workstations_strictSeparationFurnaceAnvilAndWoodSets() {
+        val outputsByType = SurvivalRecipes.all.groupBy { it.output }
+        outputsByType.forEach { (item, recipes) ->
+            assertEquals("Duplicate craft recipe for ${item.id}", 1, recipes.size)
+        }
+        assertTrue(SurvivalRecipes.all.any { it.workstation == WorkstationType.HAND })
+        assertTrue(SurvivalRecipes.all.any { it.workstation == WorkstationType.WORKBENCH })
+        assertTrue(SurvivalRecipes.all.any { it.workstation == WorkstationType.ANVIL })
+        assertTrue(SurvivalRecipes.all.any { it.workstation == WorkstationType.CAMPFIRE })
+        assertTrue(FurnaceSmeltCatalog.displayRecipes.isNotEmpty())
+
+        val anvilRecipe = SurvivalRecipes.all.first { it.workstation == WorkstationType.ANVIL }
+        assertFalse(
+            "Anvil recipe must not be craftable away from anvil",
+            SurvivalInventoryHelper.canCraft(
+                recipe = anvilRecipe,
+                inventory = MutableList(20) { InventorySlot(SurvivalItemType.IRON_INGOT, 20) },
+                nearWorkbench = true,
+                nearCampfire = true,
+                nearFurnace = true,
+                nearAnvil = false,
+                playerLevel = 10,
+                unlockedRecipes = setOf(anvilRecipe.id),
+                skillLevels = emptyMap()
+            )
+        )
+
+        assertTrue(SurvivalItemType.SAKURA_WOOD.isWoodMaterial)
+        assertTrue(SurvivalItemType.HONEY_WOOD.isWoodMaterial)
+        assertTrue(SurvivalItemType.SAKURA_BED.isBedTile)
+        assertTrue(SurvivalItemType.DARK_WOOD_CHEST.isChestTile)
+        assertTrue(SurvivalItemType.FROST_TABLE.isTableTile)
+        assertTrue(FurnaceSmeltCatalog.findSmeltRecipe(SurvivalItemType.IRON_ORE) != null)
+        assertTrue(FurnaceSmeltCatalog.fuelBurnDurationSec(SurvivalItemType.COAL) > 0f)
+    }
+
+    @Test
+    fun update80_lineOfSight_blocksThroughWallsAndPassesThroughOpenings() {
+        val manager = SurvivalWorldManager()
+        manager.reset(1234L)
+        for (y in 2..6) {
+            manager.structures[manager.keyAt(false, 5, y)] = PlacedStructure("wall_$y", 5, y, false, SurvivalItemType.STONE_WALL)
+        }
+        assertFalse(manager.hasLineOfSight(3f, 4f, 7f, 4f, false, null))
+        assertTrue(manager.hasLineOfSight(3f, 4f, 4.4f, 4f, false, null))
+
+        // Replace middle wall with floor -> clear line of sight
+        manager.structures[manager.keyAt(false, 5, 4)] = PlacedStructure("floor_4", 5, 4, false, SurvivalItemType.WOOD_FLOOR)
+        assertTrue(manager.hasLineOfSight(3f, 4f, 7f, 4f, false, null))
+    }
+
+    @Test
+    fun update80_closedLoop_ignoresStumpsAndEvolutionShrines() {
+        val shrine = ResourceNode(
+            id = "shrine_1",
+            gx = 5,
+            gy = 5,
+            isUnderground = false,
+            type = ResourceNodeType.EVOLUTION_SHRINE,
+            subtypeItem = null,
+            evolutionBranch = EvolutionBranch.entries.first()
+        )
+        val stump = ResourceNode(
+            id = "stump_1",
+            gx = 5,
+            gy = 5,
+            isUnderground = false,
+            type = ResourceNodeType.STUMP,
+            subtypeItem = SurvivalItemType.WOOD,
+            regrowthRemainingSec = 30f
+        )
+        val enemy = com.example.survival.model.DungeonEnemy("e_loop", EnemyKind.STONE_BEETLE, 5f, 5f)
+        val loop = (0 until 16).map { i ->
+            val a = i * (2.0 * PI / 16.0)
+            SnakePoint(5f + (cos(a) * 1.9).toFloat(), 5f + (sin(a) * 1.9).toFloat())
+        } + listOf(SnakePoint(5f + 1.9f, 5f))
+
+        val res = SurvivalMovementEngine.evaluateClosedLoopEffects(
+            points = loop,
+            nodes = listOf(shrine, stump),
+            drops = emptyList(),
+            enemies = listOf(enemy)
+        )
+        assertTrue(res != null)
+        assertFalse(shrine.id in res!!.enclosedNodeIds)
+        assertFalse(stump.id in res.enclosedNodeIds)
+        assertTrue(enemy.id in res.enclosedEnemyIds)
+    }
+
+    @Test
+    fun update80_classicBarrier_3x3ObstacleDestructionPersistsAcrossWorldRepo() {
+        val repo = WorldRepository(seed = FIXED_WORLD_SEED)
+        var targetObstacle: GridPos? = null
+        outer@ for (y in 8..60) {
+            for (x in 8..60) {
+                if (repo.isObstacleAt(x, y)) {
+                    targetObstacle = GridPos(x, y)
+                    break@outer
+                }
+            }
+        }
+        assertTrue("Expected obstacle in Classic world", targetObstacle != null)
+        val center = targetObstacle!!
+
+        var destroyedCount = 0
+        for (dy in -1..1) {
+            for (dx in -1..1) {
+                if (repo.destroyObstacleAt(center.x + dx, center.y + dy) != null) {
+                    destroyedCount++
+                }
+            }
+        }
+        assertTrue(destroyedCount >= 1)
+        for (dy in -1..1) {
+            for (dx in -1..1) {
+                assertFalse(
+                    "Destroyed 3x3 cell (${center.x + dx}, ${center.y + dy}) must remain clear",
+                    repo.isObstacleAt(center.x + dx, center.y + dy)
+                )
+            }
+        }
+    }
 }
+
 

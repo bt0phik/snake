@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.example.game.GameRenderState
 import com.example.model.AppleItem
 import com.example.model.AppleType
+import com.example.model.BarrierExplosionEvent
 import com.example.model.DecorType
 import com.example.model.Direction
 import com.example.model.GameStatus
@@ -52,7 +54,8 @@ fun WorldCanvas(
     getVisibleSecrets: (Int, Int, Int, Int) -> List<SecretItem>,
     onDirectionSwipe: (Direction) -> Unit,
     modifier: Modifier = Modifier,
-    skinStyle: SnakeRenderStyle = SnakeRenderStyle.SEGMENTED
+    skinStyle: SnakeRenderStyle = SnakeRenderStyle.SEGMENTED,
+    onDoubleTapBarrier: () -> Unit = {}
 ) {
     val targetAngle = when (renderState.direction) {
         Direction.RIGHT -> 0f
@@ -79,6 +82,8 @@ fun WorldCanvas(
     )
     val effectiveHeadAngleDeg = if (isCrashState) targetAngle else smoothHeadAngleDeg
 
+    val latestOnDoubleTapBarrier by rememberUpdatedState(onDoubleTapBarrier)
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
@@ -86,18 +91,44 @@ fun WorldCanvas(
                 val initialDeadzonePx = 28.dp.toPx()
                 val turnStepPx = 30.dp.toPx()
                 val reverseStepPx = 38.dp.toPx()
+                val tapSlopPx = 18.dp.toPx()
+                var lastTapTimeMs = 0L
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = true)
                     val pointerId = down.id
-                    var anchorPos = down.position
+                    val downPos = down.position
+                    val downTimeMs = down.uptimeMillis
+                    var anchorPos = downPos
                     var lastEmittedDir: Direction? = null
                     var lastTurnTimeMs = 0L
+                    var maxDistSq = 0f
 
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                        if (!change.pressed || change.isConsumed) break
+                        val moveDx = change.position.x - downPos.x
+                        val moveDy = change.position.y - downPos.y
+                        val distSq = moveDx * moveDx + moveDy * moveDy
+                        if (distSq > maxDistSq) maxDistSq = distSq
+
+                        if (!change.pressed) {
+                            if (!change.isConsumed &&
+                                lastEmittedDir == null &&
+                                maxDistSq <= tapSlopPx * tapSlopPx &&
+                                (change.uptimeMillis - downTimeMs) <= 260L
+                            ) {
+                                val upMs = change.uptimeMillis
+                                if (lastTapTimeMs != 0L && (upMs - lastTapTimeMs) <= 340L) {
+                                    lastTapTimeMs = 0L
+                                    latestOnDoubleTapBarrier()
+                                } else {
+                                    lastTapTimeMs = upMs
+                                }
+                            }
+                            break
+                        }
+                        if (change.isConsumed) break
 
                         val dx = change.position.x - anchorPos.x
                         val dy = change.position.y - anchorPos.y
@@ -214,7 +245,40 @@ fun WorldCanvas(
             drawSnake(renderState, skin, halfW, halfH, cellSize)
         }
 
-        // 6. Floating particles (biome atmosphere & collection bursts)
+        // 6. Energy Barrier shield directly in front of snake head
+        if (renderState.barrierActiveRemainingSec > 0f && renderState.status == GameStatus.PLAYING) {
+            val head = renderState.snakeSegments.firstOrNull()
+            val prevHead = renderState.prevSnakeSegments.firstOrNull() ?: head
+            if (head != null && prevHead != null) {
+                val t = renderState.moveProgress.coerceIn(0f, 1f)
+                val wx = prevHead.x + (head.x - prevHead.x) * t
+                val wy = prevHead.y + (head.y - prevHead.y) * t
+                val headSx = halfW + (wx - camX) * cellSize
+                val headSy = halfH + (wy - camY) * cellSize
+                drawEnergyBarrierShield(
+                    headPos = Offset(headSx, headSy),
+                    angleDeg = effectiveHeadAngleDeg,
+                    cell = cellSize,
+                    time = renderState.elapsedTime,
+                    spawnProgress = renderState.barrierSpawnProgress,
+                    remainingSec = renderState.barrierActiveRemainingSec
+                )
+            }
+        }
+
+        // 7. Barrier 3x3 destruction shockwaves & shards
+        for (explosion in renderState.barrierExplosions) {
+            drawBarrierExplosion(
+                explosion = explosion,
+                halfW = halfW,
+                halfH = halfH,
+                camX = camX,
+                camY = camY,
+                cell = cellSize
+            )
+        }
+
+        // 8. Floating particles (biome atmosphere & collection bursts)
         for (p in renderState.particles) {
             val px = halfW + (p.worldX - camX) * cellSize
             val py = halfH + (p.worldY - camY) * cellSize
@@ -606,17 +670,11 @@ private fun DrawScope.drawObstacle(
     time: Float,
     variant: Float
 ) {
-    // High-contrast dark base shadow + silhouette halo so obstacles always stand out from every biome tile
-    drawCircle(
-        color = Color(0xFF0E131B).copy(alpha = 0.28f),
-        radius = cell * 0.41f,
-        center = Offset(cx + cell * 0.04f, cy + cell * 0.09f)
-    )
-    drawCircle(
-        color = Color(0xFF141820).copy(alpha = 0.38f),
-        radius = cell * 0.36f,
-        center = Offset(cx, cy),
-        style = Stroke(width = cell * 0.055f)
+    // Soft ground contact shadow tucked naturally beneath the object base (no heavy dark pad/ring)
+    drawOval(
+        color = Color.Black.copy(alpha = 0.14f),
+        topLeft = Offset(cx - cell * 0.29f, cy + cell * 0.16f),
+        size = Size(cell * 0.58f, cell * 0.20f)
     )
 
     when (type) {
@@ -1107,15 +1165,25 @@ private fun DrawScope.drawApple(
         center = Offset(cx, y)
     )
 
-    // Soft shadow below apple
-    drawCircle(
-        color = Color.Black.copy(alpha = 0.12f),
-        radius = cell * 0.22f,
-        center = Offset(cx, cy + cell * 0.24f)
+    // Soft contact oval below apple
+    drawOval(
+        color = Color.Black.copy(alpha = 0.13f),
+        topLeft = Offset(cx - cell * 0.22f, cy + cell * 0.19f),
+        size = Size(cell * 0.44f, cell * 0.15f)
     )
 
-    // Apple body
+    // Apple body with subtle shading rim
     val bodySize = cell * 0.56f
+    drawRoundRect(
+        color = mainColor.copy(
+            red = (mainColor.red * 0.72f).coerceIn(0f, 1f),
+            green = (mainColor.green * 0.72f).coerceIn(0f, 1f),
+            blue = (mainColor.blue * 0.72f).coerceIn(0f, 1f)
+        ),
+        topLeft = Offset(cx - bodySize * 0.52f, y - bodySize * 0.46f),
+        size = Size(bodySize * 1.04f, bodySize * 0.98f),
+        cornerRadius = CornerRadius(bodySize * 0.44f)
+    )
     drawRoundRect(
         color = mainColor,
         topLeft = Offset(cx - bodySize * 0.5f, y - bodySize * 0.44f),
@@ -1123,11 +1191,16 @@ private fun DrawScope.drawApple(
         cornerRadius = CornerRadius(bodySize * 0.42f)
     )
 
-    // Specular highlight
+    // Dual crisp specular highlights
     drawCircle(
-        color = apple.type.highlightColor.copy(alpha = 0.85f),
-        radius = cell * 0.08f,
-        center = Offset(cx - cell * 0.10f, y - cell * 0.10f)
+        color = apple.type.highlightColor.copy(alpha = 0.88f),
+        radius = cell * 0.082f,
+        center = Offset(cx - cell * 0.10f, y - cell * 0.11f)
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = 0.70f),
+        radius = cell * 0.036f,
+        center = Offset(cx - cell * 0.03f, y - cell * 0.19f)
     )
 
     // Biome-exclusive subtle apple accents
@@ -1151,7 +1224,14 @@ private fun DrawScope.drawApple(
         else -> Unit
     }
 
-    // Minimalist leaf
+    // Crisp stem + minimalist leaf
+    drawLine(
+        color = Color(0xFF6B4B32),
+        start = Offset(cx, y - bodySize * 0.42f),
+        end = Offset(cx + cell * 0.03f, y - cell * 0.37f),
+        strokeWidth = cell * 0.045f,
+        cap = StrokeCap.Round
+    )
     val leafColor = when (apple.type) {
         AppleType.FIRE, AppleType.HONEY -> Color(0xFFFFCA58)
         AppleType.MUSHROOM, AppleType.SAKURA -> Color(0xFFFFB8DE)
@@ -1161,7 +1241,7 @@ private fun DrawScope.drawApple(
     }
     drawRoundRect(
         color = leafColor,
-        topLeft = Offset(cx + cell * 0.01f, y - cell * 0.36f),
+        topLeft = Offset(cx + cell * 0.02f, y - cell * 0.38f),
         size = Size(cell * 0.16f, cell * 0.10f),
         cornerRadius = CornerRadius(cell * 0.05f)
     )
@@ -1396,6 +1476,187 @@ private fun DrawScope.drawHeadEyes(
 
         drawCircle(Color.White, pupilR, e1 + lookOffset - Offset(pupilR * 0.4f, pupilR * 0.4f))
         drawCircle(Color.White, pupilR, e2 + lookOffset - Offset(pupilR * 0.4f, pupilR * 0.4f))
+    }
+}
+
+private fun DrawScope.drawEnergyBarrierShield(
+    headPos: Offset,
+    angleDeg: Float,
+    cell: Float,
+    time: Float,
+    spawnProgress: Float,
+    remainingSec: Float
+) {
+    val sp = spawnProgress.coerceIn(0f, 1f)
+    val u = sp - 1f
+    val popScale = (1f + 2.2f * u * u * u + 1.2f * u * u).coerceIn(0.25f, 1.18f)
+    val endBlink = if (remainingSec < 0.75f) 0.55f + 0.45f * sin(time * 24f) else 1f
+    val alpha = ((sp * 1.45f).coerceIn(0.15f, 1f) * endBlink).coerceIn(0f, 1f)
+
+    val rad = angleDeg * (PI.toFloat() / 180f)
+    val fx = cos(rad)
+    val fy = sin(rad)
+    val pulse = sin(time * 8.5f) * cell * 0.025f
+    val radius = cell * (0.76f * popScale) + pulse
+    val glowCenter = headPos + Offset(fx, fy) * (radius * 0.85f)
+
+    // Strong volumetric cyan-teal energy glow in front of the head
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFF5CF9FF).copy(alpha = 0.42f * alpha),
+                Color(0xFF00B4D8).copy(alpha = 0.16f * alpha),
+                Color.Transparent
+            ),
+            center = glowCenter,
+            radius = cell * 1.25f * popScale
+        ),
+        radius = cell * 1.25f * popScale,
+        center = glowCenter
+    )
+
+    val sweepDeg = 148f * (0.45f + 0.55f * sp)
+    val startAngle = angleDeg - sweepDeg * 0.5f
+    val arcTopLeft = Offset(headPos.x - radius, headPos.y - radius)
+    val arcSize = Size(radius * 2f, radius * 2f)
+
+    // Outer bloom arc
+    drawArc(
+        color = Color(0xFF00E5FF).copy(alpha = 0.34f * alpha),
+        startAngle = startAngle,
+        sweepAngle = sweepDeg,
+        useCenter = false,
+        topLeft = arcTopLeft,
+        size = arcSize,
+        style = Stroke(width = cell * 0.24f * popScale, cap = StrokeCap.Round)
+    )
+    // Primary neon barrier rim
+    drawArc(
+        color = Color(0xFF42F5FF).copy(alpha = 0.86f * alpha),
+        startAngle = startAngle,
+        sweepAngle = sweepDeg,
+        useCenter = false,
+        topLeft = arcTopLeft,
+        size = arcSize,
+        style = Stroke(width = cell * 0.11f * popScale, cap = StrokeCap.Round)
+    )
+    // Crisp white-hot core filament
+    drawArc(
+        color = Color(0xFFE8FFFF).copy(alpha = 0.96f * alpha),
+        startAngle = startAngle + sweepDeg * 0.08f,
+        sweepAngle = sweepDeg * 0.84f,
+        useCenter = false,
+        topLeft = arcTopLeft,
+        size = arcSize,
+        style = Stroke(width = cell * 0.042f * popScale, cap = StrokeCap.Round)
+    )
+
+    // Orbiting plasma sparks riding along the curved barrier
+    for (k in -1..1) {
+        val sparkOffsetDeg = k * 34f + sin(time * 5.2f + k * 1.7f) * 14f
+        val sparkRad = (angleDeg + sparkOffsetDeg) * (PI.toFloat() / 180f)
+        val sx = headPos.x + cos(sparkRad) * radius
+        val sy = headPos.y + sin(sparkRad) * radius
+        drawCircle(
+            color = Color.White.copy(alpha = 0.92f * alpha),
+            radius = cell * 0.055f,
+            center = Offset(sx, sy)
+        )
+    }
+}
+
+private fun DrawScope.drawBarrierExplosion(
+    explosion: BarrierExplosionEvent,
+    halfW: Float,
+    halfH: Float,
+    camX: Float,
+    camY: Float,
+    cell: Float
+) {
+    val p = (explosion.ageSec / explosion.maxAgeSec).coerceIn(0f, 1f)
+    val ease = 1f - (1f - p) * (1f - p)
+    val alpha = (1f - p).coerceIn(0f, 1f)
+    val cx = halfW + (explosion.centerGx - camX) * cell
+    val cy = halfH + (explosion.centerGy - camY) * cell
+
+    // 3x3 cell blast highlight
+    val flashAlpha = (1f - p * 1.6f).coerceIn(0f, 1f)
+    if (flashAlpha > 0.01f) {
+        drawRoundRect(
+            color = Color(0xFF42F5FF).copy(alpha = 0.24f * flashAlpha),
+            topLeft = Offset(cx - cell * 1.5f, cy - cell * 1.5f),
+            size = Size(cell * 3f, cell * 3f),
+            cornerRadius = CornerRadius(cell * 0.28f)
+        )
+        drawRoundRect(
+            color = Color(0xFF9DFBFF).copy(alpha = 0.45f * flashAlpha),
+            topLeft = Offset(cx - cell * 1.5f, cy - cell * 1.5f),
+            size = Size(cell * 3f, cell * 3f),
+            cornerRadius = CornerRadius(cell * 0.28f),
+            style = Stroke(width = cell * 0.06f)
+        )
+    }
+
+    // Core bright blast flash
+    if (p < 0.45f) {
+        val coreAlpha = 1f - (p / 0.45f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.72f * coreAlpha),
+                    Color(0xFF3BF5FF).copy(alpha = 0.35f * coreAlpha),
+                    Color.Transparent
+                ),
+                center = Offset(cx, cy),
+                radius = cell * (0.85f + ease * 1.1f)
+            ),
+            radius = cell * (0.85f + ease * 1.1f),
+            center = Offset(cx, cy)
+        )
+    }
+
+    // Expanding circular shockwave rings covering the 3x3 radius
+    drawCircle(
+        color = Color(0xFF3BF5FF).copy(alpha = 0.85f * alpha),
+        radius = cell * (0.38f + ease * 1.88f),
+        center = Offset(cx, cy),
+        style = Stroke(width = cell * 0.14f * alpha)
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = 0.70f * alpha),
+        radius = cell * (0.22f + ease * 1.48f),
+        center = Offset(cx, cy),
+        style = Stroke(width = cell * 0.065f * alpha)
+    )
+
+    // Flying splinter shards for each destroyed obstacle inside the 3x3 zone
+    for ((idx, shard) in explosion.destroyedShards.withIndex()) {
+        val sx0 = halfW + (shard.gx - camX) * cell
+        val sy0 = halfH + (shard.gy - camY) * cell
+        val baseAngle = if (shard.gx == explosion.centerGx && shard.gy == explosion.centerGy) {
+            idx * 0.9f
+        } else {
+            kotlin.math.atan2(
+                (shard.gy - explosion.centerGy).toFloat(),
+                (shard.gx - explosion.centerGx).toFloat()
+            )
+        }
+        val shardColor = Color(shard.colorArgb.toInt())
+        for (sub in 0..2) {
+            val ang = baseAngle + (sub - 1) * 0.52f
+            val dist = cell * (0.12f + ease * (0.78f + sub * 0.24f))
+            val px = sx0 + cos(ang) * dist
+            val py = sy0 + sin(ang) * dist - sin(p * PI.toFloat()) * cell * 0.22f
+            val fragSize = cell * (0.22f - 0.10f * p)
+            rotate(degrees = p * 260f + idx * 43f + sub * 60f, pivot = Offset(px, py)) {
+                drawRoundRect(
+                    color = shardColor.copy(alpha = alpha),
+                    topLeft = Offset(px - fragSize * 0.5f, py - fragSize * 0.5f),
+                    size = Size(fragSize, fragSize),
+                    cornerRadius = CornerRadius(fragSize * 0.24f)
+                )
+            }
+        }
     }
 }
 

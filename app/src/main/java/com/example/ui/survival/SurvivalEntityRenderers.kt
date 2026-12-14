@@ -789,10 +789,10 @@ fun DrawScope.drawEnclosedCabinRoof(
     camY: Float,
     cell: Float
 ) {
-    val minX = cabin.anchorGx - 3
-    val maxX = cabin.anchorGx + 3
-    val minY = cabin.anchorGy - 3
-    val maxY = cabin.anchorGy + 2
+    val minX = cabin.minX
+    val maxX = cabin.maxX
+    val minY = cabin.minY
+    val maxY = cabin.maxY
     val isInsideOrDoorway = snakeHead != null &&
         snakeHead.x >= minX - 0.1f && snakeHead.x <= maxX + 0.1f &&
         snakeHead.y >= minY - 0.1f && snakeHead.y <= maxY + 0.4f
@@ -801,6 +801,39 @@ fun DrawScope.drawEnclosedCabinRoof(
     val roofCol = Color(cabin.roofColorArgb)
     val roofShade = lerpRendererColor(roofCol, Color.Black, 0.24f)
     val roofHighlight = lerpRendererColor(roofCol, Color.White, 0.18f)
+
+    if (cabin.roofShapeKind == 1 || cabin.roofShapeKind == 2) {
+        // Per-footprint roof shingles matching true L-shape / octagon silhouette
+        val allFootprint = cabin.wallPositions + cabin.floorPositions
+        for (p in allFootprint) {
+            val l = halfW + (p.x - camX) * cell - cell * 0.52f
+            val t = halfH + (p.y - camY) * cell - cell * 0.52f
+            val s = cell * 1.04f
+            drawRoundRect(
+                color = Color.Black.copy(alpha = 0.18f * roofAlpha),
+                topLeft = Offset(l + cell * 0.08f, t + cell * 0.12f),
+                size = Size(s, s),
+                cornerRadius = CornerRadius(cell * 0.16f)
+            )
+            val isUpper = p.y <= (minY + maxY) / 2
+            drawRoundRect(
+                color = (if (isUpper) roofHighlight else roofCol).copy(alpha = roofAlpha),
+                topLeft = Offset(l, t),
+                size = Size(s, s),
+                cornerRadius = CornerRadius(cell * 0.16f)
+            )
+        }
+        val midY = halfH + ((minY + maxY) * 0.5f - camY) * cell
+        val ridgeLeft = halfW + (minX - camX) * cell - cell * 0.35f
+        val ridgeW = (maxX - minX + 1) * cell * 0.72f
+        drawRoundRect(
+            color = roofShade.copy(alpha = 0.85f * roofAlpha),
+            topLeft = Offset(ridgeLeft, midY - cell * 0.10f),
+            size = Size(ridgeW, cell * 0.20f),
+            cornerRadius = CornerRadius(cell * 0.08f)
+        )
+        return
+    }
 
     val left = halfW + (minX - camX) * cell - cell * 0.56f
     val top = halfH + (minY - camY) * cell - cell * 0.56f
@@ -835,6 +868,15 @@ fun DrawScope.drawEnclosedCabinRoof(
         size = Size(widthPx - cell * 0.20f, cell * 0.22f),
         cornerRadius = CornerRadius(cell * 0.08f)
     )
+    if (cabin.roofShapeKind == 3) {
+        // Cross ridge beam for twin-room sanctuary
+        drawRoundRect(
+            color = roofShade.copy(alpha = 0.92f * roofAlpha),
+            topLeft = Offset(left + widthPx * 0.47f, top + cell * 0.10f),
+            size = Size(cell * 0.22f, heightPx - cell * 0.20f),
+            cornerRadius = CornerRadius(cell * 0.08f)
+        )
+    }
     drawRoundRect(
         color = roofShade.copy(alpha = 0.85f * roofAlpha),
         topLeft = Offset(left, top),
@@ -1095,15 +1137,22 @@ fun DrawScope.drawBiomeStylizedTree(
             drawRoundRect(Color(0xFFFFB599), Offset(cx + cell * 0.10f * scale, cy - cell * 0.24f * scale), Size(cell * 0.14f * scale, cell * 0.28f * scale), CornerRadius(cell * 0.07f))
         }
         BiomeType.HONEY_HIVE -> {
-            drawRoundRect(Color(0xFF8A5D2A), Offset(cx - cell * 0.08f * scale, cy + cell * 0.04f), Size(cell * 0.16f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.04f))
-            drawCircle(Color(0xFFE39E24), cell * 0.30f * scale, Offset(cx, cy - cell * 0.16f * scale))
-            drawCircle(Color(0xFFFFE57F), cell * 0.14f * scale, Offset(cx - cell * 0.10f * scale, cy - cell * 0.22f * scale))
+            // Amber bark + golden dripping honey canopy + shimmering nectar beads
+            drawRoundRect(Color(0xFF7D4E1D), Offset(cx - cell * 0.09f * scale, cy + cell * 0.02f), Size(cell * 0.18f * scale, cell * 0.28f * scale), CornerRadius(cell * 0.05f))
+            drawCircle(Color(0xFFE39E24), cell * 0.31f * scale, Offset(cx, cy - cell * 0.16f * scale))
+            drawCircle(Color(0xFFFFD54F), cell * 0.20f * scale, Offset(cx - cell * 0.10f * scale, cy - cell * 0.20f * scale))
+            drawCircle(Color(0xFFFFF59D), cell * 0.09f * scale, Offset(cx + cell * 0.12f * scale, cy - cell * 0.10f * scale))
+            // Hanging honey drops
+            val dropBob = sin(time * 3f + node.gx) * cell * 0.03f
+            drawCircle(Color(0xFFFFC107), cell * 0.055f, Offset(cx - cell * 0.16f, cy + cell * 0.08f + dropBob))
+            drawCircle(Color(0xFFFFC107), cell * 0.05f, Offset(cx + cell * 0.14f, cy + cell * 0.06f - dropBob))
         }
         BiomeType.GREEN_PLAINS -> {
+            val offsetShift = ((hash % 5) - 2) * 0.03f * cell
             drawRoundRect(node.type.accentColor, Offset(cx - cell * 0.08f * scale, cy + cell * 0.04f), Size(cell * 0.16f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.05f))
-            drawCircle(node.type.primaryColor, cell * 0.31f * scale, Offset(cx, cy - cell * 0.14f * scale))
-            drawCircle(Color(0xFF7BC48E), cell * 0.16f * scale, Offset(cx - cell * 0.11f * scale, cy - cell * 0.20f * scale))
-            drawCircle(Color(0xFF439E62), cell * 0.13f * scale, Offset(cx + cell * 0.12f * scale, cy - cell * 0.10f * scale))
+            drawCircle(node.type.primaryColor, cell * 0.31f * scale, Offset(cx + offsetShift, cy - cell * 0.14f * scale))
+            drawCircle(Color(0xFF7BC48E), cell * 0.16f * scale, Offset(cx - cell * 0.11f * scale + offsetShift, cy - cell * 0.20f * scale))
+            drawCircle(Color(0xFF439E62), cell * 0.13f * scale, Offset(cx + cell * 0.12f * scale + offsetShift, cy - cell * 0.10f * scale))
         }
     }
 }

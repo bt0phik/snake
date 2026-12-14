@@ -7,6 +7,7 @@ import com.example.survival.model.EquipmentSlot
 import com.example.survival.model.InventorySlot
 import com.example.survival.model.SkillBranch
 import com.example.survival.model.SurvivalItemType
+import com.example.survival.model.WorkstationType
 import kotlin.math.max
 
 object SurvivalInventoryHelper {
@@ -216,11 +217,18 @@ object SurvivalInventoryHelper {
         nearCampfire: Boolean,
         playerLevel: Int,
         unlockedRecipes: Set<String>,
-        skillLevels: Map<SkillBranch, Int>
+        skillLevels: Map<SkillBranch, Int>,
+        nearFurnace: Boolean = false,
+        nearAnvil: Boolean = false
     ): Boolean {
         if (playerLevel < recipe.unlockLevel && recipe.id !in unlockedRecipes) return false
-        if (recipe.requiresWorkbench && !nearWorkbench) return false
-        if (recipe.requiresCampfire && !nearCampfire) return false
+        when (recipe.workstation) {
+            WorkstationType.HAND -> Unit
+            WorkstationType.WORKBENCH -> if (!nearWorkbench) return false
+            WorkstationType.CAMPFIRE -> if (!nearCampfire) return false
+            WorkstationType.ANVIL -> if (!nearAnvil) return false
+            WorkstationType.FURNACE -> return false
+        }
         val builderLvl = skillLevels[SkillBranch.BUILDER] ?: 0
         return recipe.ingredients.all { (item, qty) ->
             countItem(inventory, item) >= effectiveIngredientCount(recipe, qty, builderLvl)

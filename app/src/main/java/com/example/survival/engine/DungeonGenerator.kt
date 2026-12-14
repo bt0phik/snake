@@ -22,12 +22,6 @@ object DungeonGenerator {
     private data class Room(val x: Int, val y: Int, val w: Int, val h: Int) {
         val cx: Int get() = x + w / 2
         val cy: Int get() = y + h / 2
-        fun intersects(other: Room, pad: Int = 2): Boolean {
-            return x - pad < other.x + other.w &&
-                x + w + pad > other.x &&
-                y - pad < other.y + other.h &&
-                y + h + pad > other.y
-        }
     }
 
     fun generate(
@@ -45,42 +39,58 @@ object DungeonGenerator {
         val width = 57
         val height = 57
         val rng = Random(seed)
-        val variantIndex = (abs(seed) % 3L).toInt()
+        val variantIndex = ((abs(seed) + type.ordinal.toLong()) % 3L).toInt()
         val tiles = Array(width * height) { DungeonTileKind.WALL }
 
         // ============================================================
         // NORTH EXPLORATION & PUZZLE WING (y in 3..21, strictly above bulkhead)
+        // Varied architectural layouts based on variantIndex + DungeonType
         // ============================================================
-        val northRooms = ArrayList<Room>(6)
+        val spawnRoom = when (variantIndex) {
+            0 -> Room(4, 4, 10, 9)
+            1 -> Room(43, 4, 10, 9)
+            else -> Room(4, 11, 10, 9)
+        }
+        carveRoom(tiles, width, spawnRoom, type, rng, addPillars = false)
 
-        // Entrance Vestibule (West-North)
-        val spawnRoom = Room(4, 4, 10, 9)
-        northRooms.add(spawnRoom)
-        carveRoom(tiles, width, spawnRoom, type, rng)
+        val gateCx = when (variantIndex) {
+            1 -> 28
+            2 -> 30
+            else -> 29
+        }
+        val puzzleRoom = Room(gateCx - 7, 4, 15, 11)
+        carveRoom(tiles, width, puzzleRoom, type, rng, addPillars = false)
 
-        // Central Spacious Puzzle Chamber (15x11 -> cx = 29, aligned with PUZZLE_GATE at x=28..30)
-        val puzzleRoom = Room(22, 4, 15, 11)
-        northRooms.add(puzzleRoom)
-        carveRoom(tiles, width, puzzleRoom, type, rng)
+        val miniBossRoom = when (variantIndex) {
+            0 -> Room(40, 5, 13, 12)
+            1 -> Room(4, 5, 13, 12)
+            else -> Room(41, 9, 12, 11)
+        }
+        carveRoom(tiles, width, miniBossRoom, type, rng, addPillars = true)
 
-        // Mini-Boss Guard Hall (East-North)
-        val miniBossRoom = Room(41, 5, 12, 11)
-        northRooms.add(miniBossRoom)
-        carveRoom(tiles, width, miniBossRoom, type, rng)
+        val northSideRoom = when (variantIndex) {
+            0 -> Room(5, 14, 13, 8)
+            1 -> Room(40, 14, 13, 8)
+            else -> Room(5, 3, 12, 7)
+        }
+        carveRoom(tiles, width, northSideRoom, type, rng, addPillars = true)
 
-        // West-Mid Guard Room (still strictly North of bulkhead y <= 21)
-        val westGuardRoom = Room(5, 14, 13, 8)
-        northRooms.add(westGuardRoom)
-        carveRoom(tiles, width, westGuardRoom, type, rng)
+        // Extra biome-specific alcove / chamber on the North wing for non-linear paths
+        val northAlcove = when (variantIndex) {
+            0 -> Room(40, 17, 11, 5)
+            1 -> Room(6, 17, 11, 5)
+            else -> Room(40, 3, 12, 5)
+        }
+        carveRoom(tiles, width, northAlcove, type, rng, addPillars = false)
 
         // Connect North Wing rooms strictly within y <= 21
         carveCorridorClamped(tiles, width, height, spawnRoom.cx, spawnRoom.cy, puzzleRoom.cx, puzzleRoom.cy, minY = 3, maxY = 21)
         carveCorridorClamped(tiles, width, height, puzzleRoom.cx, puzzleRoom.cy, miniBossRoom.cx, miniBossRoom.cy, minY = 3, maxY = 21)
-        carveCorridorClamped(tiles, width, height, spawnRoom.cx, spawnRoom.cy, westGuardRoom.cx, westGuardRoom.cy, minY = 3, maxY = 21)
-        carveCorridorClamped(tiles, width, height, westGuardRoom.cx, westGuardRoom.cy, puzzleRoom.cx, puzzleRoom.cy - 2, minY = 3, maxY = 21)
+        carveCorridorClamped(tiles, width, height, spawnRoom.cx, spawnRoom.cy, northSideRoom.cx, northSideRoom.cy, minY = 3, maxY = 21)
+        carveCorridorClamped(tiles, width, height, northSideRoom.cx, northSideRoom.cy, puzzleRoom.cx, puzzleRoom.cy - 2, minY = 3, maxY = 21)
+        carveCorridorClamped(tiles, width, height, miniBossRoom.cx, miniBossRoom.cy, northAlcove.cx, northAlcove.cy, minY = 3, maxY = 21)
 
-        // Short landing corridor from puzzleRoom bottom (y=15) down to Bulkhead Gate (y=22)
-        val gateCx = 29
+        // Short landing corridor down to Bulkhead Gate
         for (gy in (puzzleRoom.y + puzzleRoom.h) until BULKHEAD_Y_TOP) {
             for (dx in -1..1) {
                 tiles[gy * width + (gateCx + dx)] = DungeonTileKind.FLOOR
@@ -88,45 +98,50 @@ object DungeonGenerator {
         }
 
         // ============================================================
-        // SOUTH SEALED WING (y in 26..53, reachable ONLY through PUZZLE_GATE)
+        // SOUTH SEALED WING (y in 26..54, reachable ONLY through PUZZLE_GATE)
         // ============================================================
-        val southRooms = ArrayList<Room>(5)
+        val vaultRoom = Room(gateCx - 7, 26, 15, 8)
+        carveRoom(tiles, width, vaultRoom, type, rng, addPillars = false)
 
-        // Vault Room immediately behind the PUZZLE_GATE (x=22..36, y=26..33)
-        val vaultRoom = Room(22, 26, 15, 8)
-        southRooms.add(vaultRoom)
-        carveRoom(tiles, width, vaultRoom, type, rng)
+        val southWestRoom = when (variantIndex) {
+            0 -> Room(5, 28, 12, 9)
+            1 -> Room(7, 27, 11, 10)
+            else -> Room(4, 31, 12, 9)
+        }
+        carveRoom(tiles, width, southWestRoom, type, rng, addPillars = true)
 
-        // West South Gallery (guarded approach to Secret Wall alcove)
-        val southWestRoom = Room(6, 28, 12, 9)
-        southRooms.add(southWestRoom)
-        carveRoom(tiles, width, southWestRoom, type, rng)
+        val southEastRoom = when (variantIndex) {
+            0 -> Room(40, 28, 12, 10)
+            1 -> Room(39, 30, 13, 9)
+            else -> Room(40, 27, 13, 10)
+        }
+        carveRoom(tiles, width, southEastRoom, type, rng, addPillars = true)
 
-        // East South Sanctum Hall
-        val southEastRoom = Room(40, 28, 12, 10)
-        southRooms.add(southEastRoom)
-        carveRoom(tiles, width, southEastRoom, type, rng)
-
-        // Grand Boss Arena in South-Center (17x14)
-        val bossRoom = Room(20, 40, 17, 14)
-        southRooms.add(bossRoom)
-        carveRoom(tiles, width, bossRoom, type, rng)
+        val bossRoom = when (variantIndex) {
+            1 -> Room(19, 39, 18, 15)
+            2 -> Room(21, 40, 16, 14)
+            else -> Room(20, 40, 17, 14)
+        }
+        carveBossArena(tiles, width, bossRoom, type, variantIndex)
 
         // Connect South Wing rooms strictly below bulkhead (y >= 26)
         carveCorridorClamped(tiles, width, height, vaultRoom.cx, vaultRoom.cy, southWestRoom.cx, southWestRoom.cy, minY = 26, maxY = height - 3)
         carveCorridorClamped(tiles, width, height, vaultRoom.cx, vaultRoom.cy, southEastRoom.cx, southEastRoom.cy, minY = 26, maxY = height - 3)
         carveCorridorClamped(tiles, width, height, vaultRoom.cx, vaultRoom.cy, bossRoom.cx, bossRoom.cy, minY = 26, maxY = height - 3)
-        carveCorridorClamped(tiles, width, height, southEastRoom.cx, southEastRoom.cy, bossRoom.cx, bossRoom.cy, minY = 26, maxY = height - 3)
+        carveCorridorClamped(tiles, width, height, southWestRoom.cx, southWestRoom.cy, bossRoom.cx - 4, bossRoom.cy, minY = 26, maxY = height - 3)
+        carveCorridorClamped(tiles, width, height, southEastRoom.cx, southEastRoom.cy, bossRoom.cx + 4, bossRoom.cy, minY = 26, maxY = height - 3)
 
-        // Carve Hidden Secret Room below southWestRoom sealed by SECRET_WALL
-        val secretRoom = Room(8, 41, 8, 7)
-        carveRoom(tiles, width, secretRoom, type, rng)
-        val secretPassageX = southWestRoom.cx
-        for (sy in (southWestRoom.y + southWestRoom.h) until secretRoom.y) {
+        // Secret Room hidden behind SECRET_WALL (alternates West/East per variant)
+        val secretOnEast = variantIndex == 1
+        val secretAnchorRoom = if (secretOnEast) southEastRoom else southWestRoom
+        val secretRoom = if (secretOnEast) Room(41, 42, 8, 7) else Room(7, 42, 8, 7)
+        carveRoom(tiles, width, secretRoom, type, rng, addPillars = false)
+        val secretPassageX = secretAnchorRoom.cx.coerceIn(secretRoom.x + 1, secretRoom.x + secretRoom.w - 3)
+        for (sy in (secretAnchorRoom.y + secretAnchorRoom.h) until secretRoom.y) {
             for (dx in 0..1) {
                 val idx = sy * width + (secretPassageX + dx)
                 if (idx in tiles.indices) {
-                    tiles[idx] = if (sy == southWestRoom.y + southWestRoom.h) {
+                    tiles[idx] = if (sy == secretAnchorRoom.y + secretAnchorRoom.h) {
                         if (idx in openedSecrets || puzzleSolved) DungeonTileKind.FLOOR else DungeonTileKind.SECRET_WALL
                     } else {
                         DungeonTileKind.FLOOR
@@ -136,7 +151,7 @@ object DungeonGenerator {
         }
 
         // Enforce unbroken FULL-WIDTH solid WALL bulkhead on y = BULKHEAD_Y_TOP..BULKHEAD_Y_BOT,
-        // with ONLY the 3-tile wide PUZZLE_GATE at x in 28..30.
+        // with ONLY the 3-tile wide PUZZLE_GATE at gateCx - 1 .. gateCx + 1.
         for (by in BULKHEAD_Y_TOP..BULKHEAD_Y_BOT) {
             for (bx in 0 until width) {
                 val idx = by * width + bx
@@ -166,14 +181,13 @@ object DungeonGenerator {
         clueNotes.add(
             DungeonClueNote(
                 id = "clue_${id}_intro",
-                gx = spawnRoom.cx + 2,
+                gx = spawnRoom.cx + (if (variantIndex == 1) -2 else 2),
                 gy = spawnRoom.cy,
                 titleRu = "Журнал экспедиции: ${type.titleRu}",
                 textRu = introClueText(type)
             )
         )
 
-        // Setup unique playable puzzle inside puzzleRoom + puzzle clue note
         setupDungeonPuzzle(
             id = id,
             type = type,
@@ -185,7 +199,7 @@ object DungeonGenerator {
             clueNotes = clueNotes
         )
 
-        // Vault Room High-Value Treasure Chest (only reachable after opening PUZZLE_GATE)
+        // Vault Room High-Value Treasure Chest (strictly behind PUZZLE_GATE)
         val vaultChestId = "dn_${id}_vault_chest"
         val vaultChestTier = when (type) {
             DungeonType.ABANDONED_MINE -> ResourceNodeType.CHEST_GOLDEN
@@ -213,6 +227,17 @@ object DungeonGenerator {
             looted = vaultMatId in openedNodeIds
         )
 
+        // Side-alcove bonus cache chest in North Wing (reward for non-linear exploration)
+        val alcoveChestId = "dn_${id}_alcove_chest"
+        nodes[alcoveChestId] = ResourceNode(
+            id = alcoveChestId,
+            gx = northAlcove.cx,
+            gy = northAlcove.cy,
+            isUnderground = true,
+            type = ResourceNodeType.CHEST_WOODEN,
+            looted = alcoveChestId in openedNodeIds
+        )
+
         // Secret Room Chest (hidden behind SECRET_WALL)
         val secretChestId = "dn_${id}_secret_chest"
         nodes[secretChestId] = ResourceNode(
@@ -228,7 +253,7 @@ object DungeonGenerator {
             looted = secretChestId in openedNodeIds
         )
 
-        // Mini-Boss encounter + single IRON chest in miniBossRoom
+        // Mini-Boss encounter + IRON chest
         val mbId = "miniboss_${id}"
         if (mbId !in defeatedEnemyIds) {
             enemies.add(
@@ -280,13 +305,15 @@ object DungeonGenerator {
             looted = bossChestId in openedNodeIds
         )
 
-        // Populate guard rooms & side wings with resource veins & regular enemies (no extra chest spam!)
-        val explorationRooms = listOf(westGuardRoom, southWestRoom, southEastRoom)
+        // Populate guard rooms & side wings with resource veins & regular enemies
+        val explorationRooms = listOf(northSideRoom, southWestRoom, southEastRoom)
         for ((rIdx, room) in explorationRooms.withIndex()) {
             val nodeCount = 2 + (variantIndex % 2)
             for (k in 0 until nodeCount) {
                 val nx = room.x + 2 + rng.nextInt(max(1, room.w - 4))
                 val ny = room.y + 2 + rng.nextInt(max(1, room.h - 4))
+                val tIdx = ny * width + nx
+                if (tIdx in tiles.indices && tiles[tIdx] == DungeonTileKind.WALL) continue
                 val nid = "dn_${id}_n_${rIdx}_$k"
                 if (nodes.values.any { it.gx == nx && it.gy == ny }) continue
                 val (nType, nItem) = pickDungeonNodeType(type, rng)
@@ -301,20 +328,24 @@ object DungeonGenerator {
                 )
             }
 
-            val eCount = if (rIdx == 2) 2 else 1 + if (rng.nextFloat() < 0.6f) 1 else 0
+            val eCount = if (rIdx == 2) 2 else 1 + if (rng.nextFloat() < 0.65f) 1 else 0
             for (e in 0 until eCount) {
                 val eid = "en_${id}_${rIdx}_$e"
                 if (eid in defeatedEnemyIds) continue
-                val ex = (room.cx + rng.nextInt(-2, 3)).coerceIn(room.x + 1, room.x + room.w - 2).toFloat()
-                val ey = (room.cy + rng.nextInt(-2, 3)).coerceIn(room.y + 1, room.y + room.h - 2).toFloat()
+                var ex = (room.cx + rng.nextInt(-2, 3)).coerceIn(room.x + 1, room.x + room.w - 2)
+                var ey = (room.cy + rng.nextInt(-2, 3)).coerceIn(room.y + 1, room.y + room.h - 2)
+                if (tiles[ey * width + ex] == DungeonTileKind.WALL) {
+                    ex = room.cx
+                    ey = room.cy
+                }
                 enemies.add(
                     DungeonEnemy(
                         id = eid,
                         kind = pickEnemyKind(type, rng),
-                        x = ex,
-                        y = ey,
-                        arenaCenterX = ex,
-                        arenaCenterY = ey
+                        x = ex.toFloat(),
+                        y = ey.toFloat(),
+                        arenaCenterX = ex.toFloat(),
+                        arenaCenterY = ey.toFloat()
                     )
                 )
             }
@@ -482,24 +513,79 @@ object DungeonGenerator {
         width: Int,
         room: Room,
         type: DungeonType,
-        rng: Random
+        rng: Random,
+        addPillars: Boolean
     ) {
         for (y in room.y until room.y + room.h) {
             for (x in room.x until room.x + room.w) {
                 val idx = y * width + x
-                if (idx in tiles.indices) {
-                    tiles[idx] = when {
-                        type == DungeonType.ABANDONED_MINE && y == room.cy && x in (room.x + 1)..(room.x + room.w - 2) && rng.nextFloat() < 0.45f -> DungeonTileKind.RAIL_FLOOR
-                        type == DungeonType.FIRE_CATACOMBS &&
-                            x in (room.x + 2)..(room.x + room.w - 3) &&
-                            y in (room.y + 2)..(room.y + room.h - 3) &&
-                            rng.nextFloat() < 0.14f -> DungeonTileKind.HEATED_FLOOR
-                        type == DungeonType.ANCIENT_RUINS &&
-                            (x == room.cx || y == room.cy) &&
-                            rng.nextFloat() < 0.30f -> DungeonTileKind.RUNE_FLOOR
-                        else -> DungeonTileKind.FLOOR
-                    }
+                if (idx !in tiles.indices) continue
+                tiles[idx] = when {
+                    type == DungeonType.ABANDONED_MINE && y == room.cy && x in (room.x + 1)..(room.x + room.w - 2) && rng.nextFloat() < 0.45f -> DungeonTileKind.RAIL_FLOOR
+                    type == DungeonType.FIRE_CATACOMBS &&
+                        x in (room.x + 2)..(room.x + room.w - 3) &&
+                        y in (room.y + 2)..(room.y + room.h - 3) &&
+                        rng.nextFloat() < 0.14f -> DungeonTileKind.HEATED_FLOOR
+                    type == DungeonType.ANCIENT_RUINS &&
+                        (x == room.cx || y == room.cy) &&
+                        rng.nextFloat() < 0.30f -> DungeonTileKind.RUNE_FLOOR
+                    else -> DungeonTileKind.FLOOR
                 }
+            }
+        }
+        // Symmetrical architectural pillars inside wide exploration/mini-boss halls
+        if (addPillars && room.w >= 11 && room.h >= 8) {
+            val offsets = listOf(-3 to -2, 3 to -2, -3 to 2, 3 to 2)
+            for ((dx, dy) in offsets) {
+                val px = room.cx + dx
+                val py = room.cy + dy
+                if (px in (room.x + 2)..(room.x + room.w - 3) && py in (room.y + 2)..(room.y + room.h - 3)) {
+                    tiles[py * width + px] = DungeonTileKind.WALL
+                }
+            }
+        }
+    }
+
+    private fun carveBossArena(
+        tiles: Array<DungeonTileKind>,
+        width: Int,
+        room: Room,
+        type: DungeonType,
+        variantIndex: Int
+    ) {
+        for (y in room.y until room.y + room.h) {
+            for (x in room.x until room.x + room.w) {
+                val idx = y * width + x
+                if (idx !in tiles.indices) continue
+                // Rounded / octagonal corner bevels on variant 1 & 2 for distinct boss arena silhouette
+                val cornerDist = minOf(x - room.x, room.x + room.w - 1 - x) + minOf(y - room.y, room.y + room.h - 1 - y)
+                if (variantIndex != 0 && cornerDist <= 1) {
+                    tiles[idx] = DungeonTileKind.WALL
+                    continue
+                }
+                tiles[idx] = when {
+                    type == DungeonType.FIRE_CATACOMBS &&
+                        (x == room.x + 2 || x == room.x + room.w - 3) &&
+                        abs(y - room.cy) <= 3 -> DungeonTileKind.HEATED_FLOOR
+                    type == DungeonType.ANCIENT_RUINS &&
+                        (abs(x - room.cx) == 3 && abs(y - room.cy) <= 3 || abs(y - room.cy) == 3 && abs(x - room.cx) <= 3) -> DungeonTileKind.RUNE_FLOOR
+                    type == DungeonType.ABANDONED_MINE &&
+                        (y == room.cy - 3 || y == room.cy + 3) &&
+                        x in (room.x + 2)..(room.x + room.w - 3) -> DungeonTileKind.RAIL_FLOOR
+                    else -> DungeonTileKind.FLOOR
+                }
+            }
+        }
+        // Arena tactical cover pillars (never blocking boss spawn center or chest)
+        val pillarCoords = listOf(
+            room.cx - 4 to room.cy - 3,
+            room.cx + 4 to room.cy - 3,
+            room.cx - 4 to room.cy + 2,
+            room.cx + 4 to room.cy + 2
+        )
+        for ((px, py) in pillarCoords) {
+            if (px in (room.x + 2)..(room.x + room.w - 3) && py in (room.y + 2)..(room.y + room.h - 3)) {
+                tiles[py * width + px] = DungeonTileKind.WALL
             }
         }
     }
