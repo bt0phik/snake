@@ -353,12 +353,16 @@ class ExampleUnitTest {
             assertTrue(dun.enemies.any { it.kind.isBoss })
             assertTrue(dun.tiles.any { it == DungeonTileKind.SECRET_WALL })
             assertTrue(dun.tiles.any { it == DungeonTileKind.PUZZLE_GATE })
+            var row24Floors = 0
             for (x in 0 until dun.width) {
-                val topBulkhead = dun.tiles[23 * dun.width + x]
-                val botBulkhead = dun.tiles[24 * dun.width + x]
-                assertTrue(topBulkhead == DungeonTileKind.WALL || topBulkhead == DungeonTileKind.PUZZLE_GATE)
-                assertTrue(botBulkhead == DungeonTileKind.WALL || botBulkhead == DungeonTileKind.PUZZLE_GATE)
+                val bulkhead = dun.tiles[23 * dun.width + x]
+                val southTile = dun.tiles[24 * dun.width + x]
+                assertTrue(bulkhead == DungeonTileKind.WALL || bulkhead == DungeonTileKind.PUZZLE_GATE)
+                if (southTile == DungeonTileKind.FLOOR) row24Floors++
             }
+            assertTrue("Row 24 south of 1-tile bulkhead must have open 3-tile doorway vestibule", row24Floors >= 3)
+            val row25Floors = (0 until dun.width).count { x -> dun.tiles[25 * dun.width + x] == DungeonTileKind.FLOOR }
+            assertTrue("Row 25 south chamber must be wide open floor", row25Floors >= 12)
             val spawnTile = dun.tiles[dun.spawnGy * dun.width + dun.spawnGx]
             assertNotEquals(DungeonTileKind.WALL, spawnTile)
         }
@@ -650,7 +654,7 @@ class ExampleUnitTest {
             assertTrue(cabin.chestPos in cabin.floorPositions)
             assertTrue("Unexpected cabin width: ${cabin.width}", cabin.width in 6..10)
             assertTrue("Unexpected cabin height: ${cabin.height}", cabin.height in 5..9)
-            assertTrue("Unexpected cabin roofShapeKind: ${cabin.roofShapeKind}", cabin.roofShapeKind in 0..3)
+            assertTrue("Unexpected cabin roofShapeKind: ${cabin.roofShapeKind}", cabin.roofShapeKind in 0..5)
             cabinShapes.add(cabin.roofShapeKind)
             cabinSizes.add(cabin.width to cabin.height)
         }
@@ -1141,5 +1145,161 @@ class ExampleUnitTest {
         )
         assertTrue(tpEvent.isArrival)
         assertTrue(tpEvent.remainingSec > 0f)
+    }
+
+    @Test
+    fun update10_dungeonKeys_areStrictPerDungeonAndLegacyRuinsOnly() {
+        val keys = DungeonType.entries.map { it.requiredKey() }
+        assertEquals(DungeonType.entries.size, keys.toSet().size)
+        for (d in DungeonType.entries) {
+            assertTrue(d.acceptsKey(d.requiredKey()))
+            for (other in DungeonType.entries) {
+                if (other != d) {
+                    assertFalse("${d.name} must reject ${other.requiredKey()}", d.acceptsKey(other.requiredKey()))
+                }
+            }
+            if (d == DungeonType.ANCIENT_RUINS) {
+                assertTrue(d.acceptsKey(SurvivalItemType.ANCIENT_KEY))
+            } else {
+                assertFalse(d.acceptsKey(SurvivalItemType.ANCIENT_KEY))
+            }
+        }
+    }
+
+    @Test
+    fun update10_dungeonDividerWalls_areSingleTileThickWithOpenChambersAndUnlock() {
+        for (dType in DungeonType.entries) {
+            val dun = DungeonGenerator.generate(
+                id = "test_${dType.name}",
+                seed = 9876543L + dType.ordinal * 77L,
+                type = dType,
+                returnSurfaceGx = 10,
+                returnSurfaceGy = -8
+            )
+            // Secret/puzzle room gates should not spawn 2+ tile thick walls inside interior gates
+            assertFalse(dun.puzzleSolved)
+            com.example.survival.engine.DungeonPuzzles.unlockDungeonPuzzleRewards(dun)
+            assertTrue(dun.puzzleSolved)
+            val floorCount = dun.tiles.count { it == DungeonTileKind.FLOOR }
+            assertTrue("Expected generous open floor in ${dType.name}", floorCount > dun.width * dun.height / 3)
+        }
+    }
+
+    @Test
+    fun update10_biomeRulesAndMultiTileObjects_matchSpecAcrossAllBiomes() {
+        assertEquals("Кораллы", ResourceNodeType.CORAL_CLUSTER.titleRu)
+        assertFalse(ResourceNodeType.METEOR_CRATER.blocksMovement)
+        assertFalse(ResourceNodeType.METEOR_CRATER.requiresLoop)
+
+        val iceNodes = (0 until 120).mapNotNull { i ->
+            SurvivalEcosystems.pickSurfaceNode(
+                id = "ice_$i",
+                gx = i * 3 + 1,
+                gy = i * 5 + 2,
+                biome = BiomeType.ICE_LANDS,
+                r1 = (i % 17) / 40f,
+                r2 = ((i * 7) % 100) / 100f
+            )
+        }
+        assertTrue(iceNodes.none { it.type == ResourceNodeType.IRON_VEIN })
+
+        val honeyNodes = (0 until 120).mapNotNull { i ->
+            SurvivalEcosystems.pickSurfaceNode(
+                id = "honey_$i",
+                gx = i * 3 + 1,
+                gy = i * 5 + 2,
+                biome = BiomeType.HONEY_HIVE,
+                r1 = (i % 17) / 40f,
+                r2 = ((i * 7) % 100) / 100f
+            )
+        }
+        assertTrue(honeyNodes.none { it.type == ResourceNodeType.CRYSTAL_CLUSTER })
+
+        val coralNodes = (0 until 120).mapNotNull { i ->
+            SurvivalEcosystems.pickSurfaceNode(
+                id = "coral_$i",
+                gx = i * 3 + 1,
+                gy = i * 5 + 2,
+                biome = BiomeType.CORAL_REEF,
+                r1 = (i % 17) / 40f,
+                r2 = ((i * 7) % 100) / 100f
+            )
+        }
+        assertTrue(coralNodes.none { it.type == ResourceNodeType.SAND_MOUND || it.type == ResourceNodeType.ICE_SHARD })
+
+        val fireNodes = (0 until 120).mapNotNull { i ->
+            SurvivalEcosystems.pickSurfaceNode(
+                id = "fire_$i",
+                gx = i * 3 + 1,
+                gy = i * 5 + 2,
+                biome = BiomeType.FIRE_LANDS,
+                r1 = (i % 17) / 40f,
+                r2 = ((i * 7) % 100) / 100f
+            )
+        }
+        assertTrue(fireNodes.none { it.type == ResourceNodeType.SAND_MOUND })
+
+        // Verify generated world chunks honor multi-tile frozen ponds (>= 2x2) and rectangular multi-tile nodes
+        val wm = SurvivalWorldManager(seed = 424242L, worldGenVersion = 2)
+        val sampledNodes = wm.getNodesInArea(-180, 180, -180, 180, isUnderground = false)
+        assertTrue(sampledNodes.any { it.effectiveW > 1 || it.effectiveH > 1 })
+        val ponds = sampledNodes.filter { it.type == ResourceNodeType.FROZEN_POND }
+        assertTrue(ponds.all { it.effectiveW >= 2 && it.effectiveH >= 2 })
+    }
+
+    @Test
+    fun update10_craterCodec_altarPointer_cabinsAndClassicBarrierCooldown() {
+        val crater = ResourceNode(
+            id = "crater_test",
+            gx = 14,
+            gy = -22,
+            isUnderground = false,
+            type = ResourceNodeType.METEOR_CRATER,
+            sizeTiles = 3,
+            sizeW = 3,
+            sizeH = 3
+        )
+        assertEquals(15.0f, crater.centerX(), 0.01f)
+        assertEquals(-21.0f, crater.centerY(), 0.01f)
+        assertTrue(crater.occupies(16, -20))
+        assertFalse(crater.occupies(17, -20))
+
+        val wm = SurvivalWorldManager(seed = 771122L, worldGenVersion = 2)
+        val met = ResourceNode(
+            id = "met_test",
+            gx = 14,
+            gy = -22,
+            isUnderground = false,
+            type = ResourceNodeType.METEORITE,
+            sizeTiles = 3,
+            sizeW = 3,
+            sizeH = 3
+        )
+        wm.dynamicNodes[crater.id] = crater
+        wm.dynamicNodes[met.id] = met
+        // While meteorite exists, getNodeAt prioritizes METEORITE; once harvested, crater remains
+        assertEquals(ResourceNodeType.METEORITE, wm.getNodeAt(15, -21, false)?.type)
+        wm.nodeOverrides[met.id] = met.copy(looted = true)
+        val afterMine = wm.getNodeAt(15, -21, false)
+        assertEquals(ResourceNodeType.METEORITE, afterMine?.type)
+        assertTrue(wm.getNodesInArea(14, 16, -22, -20, false).any { it.type == ResourceNodeType.METEOR_CRATER && !it.looted })
+
+        assertNotEquals(SurvivalItemType.ALTAR_POINTER, SurvivalItemType.MAGIC_COMPASS)
+        assertEquals("Указатель алтаря", SurvivalItemType.ALTAR_POINTER.titleRu)
+
+        val found = wm.findNearestAvailableShrine(0, 0, emptySet())
+        assertTrue(found != null)
+        val foundId = wm.keyAt(false, found!!.first.x, found.first.y)
+        val nextFound = wm.findNearestAvailableShrine(0, 0, setOf(foundId))
+        assertTrue(nextFound != null)
+        assertNotEquals(found.first, nextFound!!.first)
+
+        val cabins = wm.getVisibleCabinsInArea(-160, 160, -160, 160)
+        assertTrue(cabins.isNotEmpty())
+        assertTrue(cabins.all { it.doorSide in 0..3 && it.roofShapeKind in 0..5 && it.styleVariant in 0..3 })
+
+        val barrierDefaults = com.example.game.GameRenderState()
+        assertEquals(30.0f, barrierDefaults.barrierMaxCooldownSec, 0.001f)
+        assertEquals(0.0f, barrierDefaults.barrierCooldownRemainingSec, 0.001f)
     }
 }

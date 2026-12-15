@@ -97,6 +97,22 @@ object SurvivalLootTables {
                 if (rng.nextFloat() < 0.6f) addItem(SurvivalItemType.ROYAL_NECTAR, 1)
                 if (rng.nextFloat() < 0.35f + luckyBonus * 0.25f) addItem(SurvivalItemType.HONEY_TREAT, 1)
             }
+            // Regional dungeon key drop on surface exploration chests
+            val regionalKey = when (biome) {
+                BiomeType.MUSHROOM_WASTES, BiomeType.TOXIC_SWAMPS -> SurvivalItemType.MUSHROOM_KEY
+                BiomeType.CRYSTAL_CAVES, BiomeType.ICE_LANDS, BiomeType.CORAL_REEF -> SurvivalItemType.CRYSTAL_KEY
+                BiomeType.FIRE_LANDS -> SurvivalItemType.FIRE_KEY
+                BiomeType.DESERT, BiomeType.DARK_WASTES, BiomeType.ENCHANTED_FOREST -> SurvivalItemType.RUINS_KEY
+                else -> SurvivalItemType.MINE_KEY
+            }
+            val keyChance = when (tier) {
+                ChestTier.WOODEN -> 0.42f
+                ChestTier.IRON -> 0.56f
+                else -> 0.72f
+            } + luckyBonus * 0.20f
+            if (rng.nextFloat() < keyChance) {
+                addItem(regionalKey, 1)
+            }
         }
 
         // 3. House-style specialty finds
@@ -105,29 +121,34 @@ object SurvivalLootTables {
                 addItem(SurvivalItemType.TORCH, 2 + rng.nextInt(3))
                 addItem(SurvivalItemType.STONE, 3 + rng.nextInt(4))
                 if (rng.nextFloat() < 0.45f) addItem(SurvivalItemType.FOREST_FRUIT, 2)
+                if (rng.nextFloat() < 0.45f) addItem(SurvivalItemType.MINE_KEY, 1)
             }
             SurfaceStructureType.RUINED_HOUSE -> {
                 addItem(SurvivalItemType.STONE, 4 + rng.nextInt(5))
                 addItem(SurvivalItemType.IRON_INGOT, 1 + rng.nextInt(2))
-                if (rng.nextFloat() < 0.35f) addItem(SurvivalItemType.ANCIENT_KEY, 1)
+                if (rng.nextFloat() < 0.55f) addItem(SurvivalItemType.RUINS_KEY, 1)
             }
             SurfaceStructureType.WATCHTOWER -> {
                 addItem(SurvivalItemType.IRON_INGOT, 2 + rng.nextInt(2))
                 addItem(SurvivalItemType.TORCH, 2)
                 if (rng.nextFloat() < 0.32f + luckyBonus * 0.2f) addItem(SurvivalItemType.EXPLORER_AMULET, 1)
+                if (rng.nextFloat() < 0.48f) addItem(SurvivalItemType.CRYSTAL_KEY, 1)
             }
             SurfaceStructureType.MINER_POST -> {
                 addItem(SurvivalItemType.COAL, 3 + rng.nextInt(4))
                 addItem(SurvivalItemType.IRON_ORE, 3 + rng.nextInt(4))
                 if (rng.nextFloat() < 0.50f) addItem(SurvivalItemType.IRON_PLATES, 1)
+                if (rng.nextFloat() < 0.65f) addItem(SurvivalItemType.MINE_KEY, 1)
             }
             SurfaceStructureType.SHRINE -> {
                 addItem(SurvivalItemType.MAGIC_ESSENCE, 2 + rng.nextInt(2))
                 addItem(SurvivalItemType.GLOW_SEEDS, 1 + rng.nextInt(2))
                 if (rng.nextFloat() < 0.30f + luckyBonus * 0.2f) addItem(SurvivalItemType.AMBER_RING, 1)
+                if (rng.nextFloat() < 0.52f) addItem(SurvivalItemType.RUINS_KEY, 1)
             }
             SurfaceStructureType.HIDEOUT -> {
                 addItem(SurvivalItemType.COAL, 2 + rng.nextInt(3))
+                if (rng.nextFloat() < 0.52f) addItem(SurvivalItemType.MUSHROOM_KEY, 1)
                 if (biome == BiomeType.TOXIC_SWAMPS && rng.nextFloat() < 0.45f) {
                     addItem(SurvivalItemType.SWAMP_TALISMAN, 1)
                 } else if (biome == BiomeType.DARK_WASTES && rng.nextFloat() < 0.40f) {
@@ -141,10 +162,14 @@ object SurvivalLootTables {
 
         // 4. Dungeon-exclusive spoils
         if (isUnderground && dungeonType != null) {
+            if (tier >= ChestTier.GOLDEN || rng.nextFloat() < 0.38f + luckyBonus * 0.2f) {
+                addItem(SurvivalItemType.ALTAR_POINTER, 1)
+            }
             when (dungeonType) {
                 DungeonType.ABANDONED_MINE -> {
                     addItem(SurvivalItemType.IRON_INGOT, 2 + rng.nextInt(3))
                     addItem(SurvivalItemType.MINERS_BRASS, 2 + rng.nextInt(3))
+                    if (rng.nextFloat() < 0.42f) addItem(SurvivalItemType.MUSHROOM_KEY, 1)
                     if (tier == ChestTier.GOLDEN || tier == ChestTier.ANCIENT) {
                         addItem(SurvivalItemType.MINER_CHARM, 1)
                     } else if (rng.nextFloat() < 0.35f) {
@@ -154,6 +179,7 @@ object SurvivalLootTables {
                 DungeonType.MUSHROOM_DUNGEON -> {
                     addItem(SurvivalItemType.GLOW_SPORE, 3 + rng.nextInt(4))
                     addItem(SurvivalItemType.ABYSS_SPORE, 2 + rng.nextInt(2))
+                    if (rng.nextFloat() < 0.42f) addItem(SurvivalItemType.CRYSTAL_KEY, 1)
                     if (tier == ChestTier.MAGIC || tier == ChestTier.ANCIENT) {
                         addItem(if (rng.nextBoolean()) SurvivalItemType.SPORE_CHARM else SurvivalItemType.SWAMP_TALISMAN, 1)
                     }
@@ -161,6 +187,7 @@ object SurvivalLootTables {
                 DungeonType.CRYSTAL_LABYRINTH -> {
                     addItem(SurvivalItemType.CRYSTAL, 3 + rng.nextInt(4))
                     addItem(SurvivalItemType.PRISM_SHARD, 2 + rng.nextInt(2))
+                    if (rng.nextFloat() < 0.42f) addItem(SurvivalItemType.RUINS_KEY, 1)
                     if (tier == ChestTier.ANCIENT || rng.nextFloat() < 0.40f + luckyBonus * 0.2f) {
                         addItem(SurvivalItemType.CRYSTAL_CORE, 1)
                     }
@@ -168,6 +195,7 @@ object SurvivalLootTables {
                 DungeonType.ANCIENT_RUINS -> {
                     addItem(SurvivalItemType.RUNE_TABLET, 2 + rng.nextInt(2))
                     addItem(SurvivalItemType.ENERGY_SHARD, 2)
+                    if (rng.nextFloat() < 0.42f) addItem(SurvivalItemType.FIRE_KEY, 1)
                     if (tier == ChestTier.ANCIENT) {
                         addItem(if (rng.nextFloat() < 0.55f) SurvivalItemType.ANCIENT_KEY else SurvivalItemType.SHADOW_CLOAK_CHARM, 1)
                     }
@@ -176,6 +204,7 @@ object SurvivalLootTables {
                     addItem(SurvivalItemType.FIRE_CRYSTAL, 2 + rng.nextInt(3))
                     addItem(SurvivalItemType.EMBER_CORE, 1 + rng.nextInt(2))
                     addItem(SurvivalItemType.HEAT_MATERIAL, 2)
+                    if (rng.nextFloat() < 0.40f) addItem(SurvivalItemType.RUINS_KEY, 1)
                     if (tier == ChestTier.ANCIENT || tier == ChestTier.MAGIC) {
                         addItem(SurvivalItemType.LAVA_CHARM, 1)
                     }

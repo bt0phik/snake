@@ -228,12 +228,78 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
             drawCircle(a, m * 0.10f, Offset(cx, h * 0.58f))
         }
 
-        // Key
-        SurvivalItemType.ANCIENT_KEY -> {
-            drawCircle(p, m * 0.17f, Offset(w * 0.30f, cy), style = Stroke(width = m * 0.09f))
-            drawLine(p, Offset(w * 0.46f, cy), Offset(w * 0.84f, cy), strokeWidth = m * 0.09f, cap = StrokeCap.Round)
-            drawLine(p, Offset(w * 0.70f, cy), Offset(w * 0.70f, h * 0.68f), strokeWidth = m * 0.08f, cap = StrokeCap.Round)
-            drawLine(p, Offset(w * 0.82f, cy), Offset(w * 0.82f, h * 0.66f), strokeWidth = m * 0.08f, cap = StrokeCap.Round)
+        // Distinct Keys per Dungeon
+        SurvivalItemType.ANCIENT_KEY,
+        SurvivalItemType.MINE_KEY,
+        SurvivalItemType.MUSHROOM_KEY,
+        SurvivalItemType.CRYSTAL_KEY,
+        SurvivalItemType.RUINS_KEY,
+        SurvivalItemType.FIRE_KEY -> {
+            // Key shaft & bitting teeth
+            drawLine(p, Offset(w * 0.42f, cy), Offset(w * 0.86f, cy), strokeWidth = m * 0.09f, cap = StrokeCap.Round)
+            drawLine(a, Offset(w * 0.68f, cy), Offset(w * 0.68f, h * 0.69f), strokeWidth = m * 0.08f, cap = StrokeCap.Round)
+            drawLine(a, Offset(w * 0.82f, cy), Offset(w * 0.82f, h * 0.67f), strokeWidth = m * 0.08f, cap = StrokeCap.Round)
+            when (item) {
+                SurvivalItemType.MINE_KEY -> {
+                    // Pickaxe/gear bow silhouette
+                    drawRoundRect(p, Offset(w * 0.14f, h * 0.30f), Size(w * 0.32f, h * 0.40f), CornerRadius(m * 0.08f), style = Stroke(width = m * 0.085f))
+                    drawCircle(a, m * 0.07f, Offset(w * 0.30f, cy))
+                }
+                SurvivalItemType.MUSHROOM_KEY -> {
+                    // Spotted mushroom cap bow
+                    drawRoundRect(p, Offset(w * 0.12f, h * 0.28f), Size(w * 0.34f, h * 0.44f), CornerRadius(m * 0.18f))
+                    drawCircle(a, m * 0.055f, Offset(w * 0.24f, h * 0.42f))
+                    drawCircle(a, m * 0.05f, Offset(w * 0.36f, h * 0.56f))
+                }
+                SurvivalItemType.CRYSTAL_KEY -> {
+                    // Faceted diamond crystal bow
+                    val bow = Path().apply {
+                        moveTo(w * 0.29f, h * 0.24f)
+                        lineTo(w * 0.45f, cy)
+                        lineTo(w * 0.29f, h * 0.76f)
+                        lineTo(w * 0.13f, cy)
+                        close()
+                    }
+                    drawPath(bow, p)
+                    drawPath(bow, a, style = Stroke(width = m * 0.055f))
+                }
+                SurvivalItemType.FIRE_KEY -> {
+                    // Flame/trident bow
+                    drawCircle(p, m * 0.17f, Offset(w * 0.29f, cy))
+                    drawCircle(a, m * 0.09f, Offset(w * 0.29f, cy))
+                    drawLine(a, Offset(w * 0.82f, cy), Offset(w * 0.82f, h * 0.34f), strokeWidth = m * 0.07f, cap = StrokeCap.Round)
+                }
+                else -> {
+                    // Ruins / Ancient octagonal key bow
+                    drawCircle(p, m * 0.17f, Offset(w * 0.30f, cy), style = Stroke(width = m * 0.09f))
+                    drawCircle(a, m * 0.07f, Offset(w * 0.30f, cy))
+                }
+            }
+        }
+
+        // Altar Pointer (distinct arcane violet-gold astrolabe needle)
+        SurvivalItemType.ALTAR_POINTER -> {
+            drawCircle(p.copy(alpha = 0.26f), m * 0.40f, Offset(cx, cy))
+            drawCircle(p, m * 0.34f, Offset(cx, cy), style = Stroke(width = m * 0.07f))
+            val shrineDiamond = Path().apply {
+                moveTo(cx, h * 0.14f)
+                lineTo(w * 0.74f, cy)
+                lineTo(cx, h * 0.86f)
+                lineTo(w * 0.26f, cy)
+                close()
+            }
+            drawPath(shrineDiamond, Color(0xFF281D40))
+            drawPath(shrineDiamond, a, style = Stroke(width = m * 0.06f))
+            // Glowing pointer spire upward
+            val needle = Path().apply {
+                moveTo(cx, h * 0.20f)
+                lineTo(w * 0.62f, h * 0.60f)
+                lineTo(cx, h * 0.50f)
+                lineTo(w * 0.38f, h * 0.60f)
+                close()
+            }
+            drawPath(needle, a)
+            drawCircle(Color.White, m * 0.07f, Offset(cx, h * 0.46f))
         }
 
         // Compass
@@ -323,6 +389,24 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
             drawRoundRect(p, Offset(w * 0.16f, h * 0.20f), Size(w * 0.68f, h * 0.36f), CornerRadius(m * 0.18f))
             drawCircle(a, m * 0.07f, Offset(w * 0.36f, h * 0.34f))
             drawCircle(a, m * 0.06f, Offset(w * 0.60f, h * 0.38f))
+        }
+
+        // Raw Iron Ore (dark beveled slate rock studded with warm copper-rust metallic veins, distinct from Stone)
+        SurvivalItemType.IRON_ORE -> {
+            val ore = Path().apply {
+                moveTo(w * 0.26f, h * 0.18f)
+                lineTo(w * 0.72f, h * 0.20f)
+                lineTo(w * 0.86f, h * 0.54f)
+                lineTo(w * 0.68f, h * 0.82f)
+                lineTo(w * 0.24f, h * 0.78f)
+                lineTo(w * 0.14f, h * 0.44f)
+                close()
+            }
+            drawPath(ore, Color(0xFF39424F))
+            drawPath(ore, Color(0xFF202630), style = Stroke(width = m * 0.06f))
+            drawLine(Color(0xFFD98752), Offset(w * 0.26f, h * 0.42f), Offset(w * 0.70f, h * 0.60f), strokeWidth = m * 0.11f, cap = StrokeCap.Round)
+            drawRoundRect(Color(0xFFFFC58F), Offset(w * 0.34f, h * 0.30f), Size(w * 0.22f, h * 0.18f), CornerRadius(m * 0.05f))
+            drawRoundRect(Color(0xFFFFC58F), Offset(w * 0.56f, h * 0.54f), Size(w * 0.18f, h * 0.16f), CornerRadius(m * 0.05f))
         }
 
         // Ingots & Forged Plates

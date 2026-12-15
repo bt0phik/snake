@@ -225,15 +225,16 @@ object SurvivalMovementEngine {
             if (!node.type.requiresLoop || node.looted || node.regrowthRemainingSec > 0f) continue
             val nx = node.centerX()
             val ny = node.centerY()
-            val margin = 2.2f + (node.sizeTiles - 1) * 0.65f
+            val maxDim = maxOf(node.effectiveW, node.effectiveH)
+            val margin = 2.2f + (maxDim - 1) * 0.65f
             if (nx < minSx - margin || nx > maxSx + margin || ny < minSy - margin || ny > maxSy + margin) continue
 
-            val ratio = computeWrapRatio(points, nx, ny, node.sizeTiles)
+            val ratio = computeWrapRatio(points, nx, ny, maxDim)
             if (ratio >= 0.45f) {
                 wrapRatios[node.id] = ratio
             }
             if (ratio >= 1.0f) {
-                val reqLen = node.type.requiredSnakeLength + (node.sizeTiles - 1).coerceAtLeast(0) * 5
+                val reqLen = node.type.requiredSnakeLength + (maxDim - 1).coerceAtLeast(0) * 5
                 if (points.size >= reqLen) {
                     harvestable.add(node.id)
                 } else {
@@ -365,7 +366,9 @@ object SurvivalMovementEngine {
                 n.type.chestTier != null ||
                 n.type == ResourceNodeType.MINECART_PROP ||
                 n.type == ResourceNodeType.STUMP ||
-                n.type == ResourceNodeType.EVOLUTION_SHRINE
+                n.type == ResourceNodeType.EVOLUTION_SHRINE ||
+                n.type == ResourceNodeType.FROZEN_POND ||
+                n.type == ResourceNodeType.METEOR_CRATER
             ) continue
             if (n.type.requiresLoop && points.size < n.type.requiredSnakeLength) continue
             if (pointInPolygon(poly, count, n.centerX(), n.centerY())) {

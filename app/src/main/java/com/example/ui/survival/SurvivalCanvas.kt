@@ -287,9 +287,21 @@ fun SurvivalCanvas(
             )
         }
 
+        // 2.6 Persistent Meteorite Craters drawn underneath furniture, drops, items, and entities
+        if (!renderState.isUnderground) {
+            for (node in renderState.visibleNodes) {
+                if (node.type != ResourceNodeType.METEOR_CRATER || node.looted) continue
+                val nx = halfW + (node.centerX() - camX) * cellSize
+                val ny = halfH + (node.centerY() - camY) * cellSize
+                val biome = getSurfaceBiomeAt(node.gx, node.gy)
+                drawResourceNode(node, biome, nx, ny, cellSize, renderState.elapsedTime, renderState.dayPhase)
+            }
+        }
+
         // 3. Resource Nodes, Architectural Entrances, Evolution Shrines, Chests & Harvest Rings
         val oreRadarActive = renderState.equipmentBonuses.hasOreRadar
         for (node in renderState.visibleNodes) {
+            if (node.type == ResourceNodeType.METEOR_CRATER) continue
             if (node.looted && node.type != ResourceNodeType.STUMP) continue
             val nx = halfW + (node.centerX() - camX) * cellSize
             val ny = halfH + (node.centerY() - camY) * cellSize
@@ -314,7 +326,8 @@ fun SurvivalCanvas(
             }
             if (oreRadarActive && (node.type == ResourceNodeType.IRON_VEIN || node.type == ResourceNodeType.CRYSTAL_CLUSTER || node.type == ResourceNodeType.OBSIDIAN_NODE || node.type == ResourceNodeType.BASALT_VEIN || node.type == ResourceNodeType.METEORITE || node.type.chestTier != null || node.type == ResourceNodeType.EVOLUTION_SHRINE)) {
                 val radarPulse = 0.55f + 0.45f * sin(renderState.elapsedTime * 5f + node.gx)
-                val radarRadius = cellSize * (0.48f + (node.sizeTiles - 1) * 0.42f)
+                val maxDim = maxOf(node.effectiveW, node.effectiveH)
+                val radarRadius = cellSize * (0.48f + (maxDim - 1) * 0.42f)
                 drawCircle(
                     color = (if (node.type == ResourceNodeType.EVOLUTION_SHRINE) Color(0xFFD5A6FF) else Color(0xFF4BE6DC)).copy(alpha = 0.72f * radarPulse),
                     radius = radarRadius,
@@ -521,30 +534,41 @@ fun SurvivalCanvas(
                 val fade = (bolt.remainingSec / bolt.maxSec.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
                 val bx = halfW + (bolt.gx - camX) * cellSize
                 val by = halfH + (bolt.gy - camY) * cellSize
-                val topY = by - cellSize * 11f
-                val s = bolt.seed
-                val zig1X = bx + ((s % 5) - 2) * cellSize * 0.45f
-                val zig2X = bx + (((s / 7) % 5) - 2) * cellSize * 0.42f
-                val zig3X = bx + (((s / 13) % 5) - 2) * cellSize * 0.30f
+                val topY = by - cellSize * 12f
+                val s = bolt.seed and 0x7FFFFFFF
+                val zig1X = bx + ((s % 5) - 2) * cellSize * 0.48f
+                val zig2X = bx + (((s / 7) % 5) - 2) * cellSize * 0.44f
+                val zig3X = bx + (((s / 13) % 5) - 2) * cellSize * 0.32f
                 val boltPath = Path().apply {
                     moveTo(bx + ((s % 3) - 1) * cellSize * 0.5f, topY)
-                    lineTo(zig1X, by - cellSize * 7.6f)
-                    lineTo(zig2X, by - cellSize * 4.4f)
-                    lineTo(zig3X, by - cellSize * 1.8f)
+                    lineTo(zig1X, by - cellSize * 8.1f)
+                    lineTo(zig2X, by - cellSize * 4.7f)
+                    lineTo(zig3X, by - cellSize * 1.9f)
                     lineTo(bx, by)
                 }
+                // World-anchored atmospheric illumination & strike scorch ring (does not stick to screen)
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFCFF5FF).copy(alpha = 0.85f * fade), Color(0xFF66D1FF).copy(alpha = 0.35f * fade), Color.Transparent),
+                        colors = listOf(
+                            Color(0xFFDFF7FF).copy(alpha = 0.62f * fade),
+                            Color(0xFF66D1FF).copy(alpha = 0.24f * fade),
+                            Color.Transparent
+                        ),
                         center = Offset(bx, by),
-                        radius = cellSize * 2.2f
+                        radius = cellSize * 6.5f
                     ),
-                    radius = cellSize * 2.2f,
+                    radius = cellSize * 6.5f,
                     center = Offset(bx, by)
+                )
+                drawCircle(
+                    color = Color(0xFFB3F0FF).copy(alpha = 0.70f * fade),
+                    radius = cellSize * (0.45f + (1f - fade) * 1.45f),
+                    center = Offset(bx, by),
+                    style = Stroke(width = cellSize * 0.08f)
                 )
                 drawPath(
                     boltPath,
-                    Color(0xFF7BE2FF).copy(alpha = 0.55f * fade),
+                    Color(0xFF7BE2FF).copy(alpha = 0.58f * fade),
                     style = Stroke(width = cellSize * 0.24f, cap = StrokeCap.Round)
                 )
                 drawPath(
@@ -552,12 +576,19 @@ fun SurvivalCanvas(
                     Color.White.copy(alpha = 0.96f * fade),
                     style = Stroke(width = cellSize * 0.10f, cap = StrokeCap.Round)
                 )
-                // Side branch arc
+                // Secondary world-anchored fork branches
                 drawLine(
                     color = Color(0xFFCCFAFF).copy(alpha = 0.8f * fade),
-                    start = Offset(zig2X, by - cellSize * 4.4f),
-                    end = Offset(zig2X + (if ((s and 1) == 0) 1 else -1) * cellSize * 1.15f, by - cellSize * 2.5f),
+                    start = Offset(zig2X, by - cellSize * 4.7f),
+                    end = Offset(zig2X + (if ((s and 1) == 0) 1 else -1) * cellSize * 1.25f, by - cellSize * 2.6f),
                     strokeWidth = cellSize * 0.07f,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color(0xFFB2F0FF).copy(alpha = 0.65f * fade),
+                    start = Offset(zig1X, by - cellSize * 8.1f),
+                    end = Offset(zig1X + (if ((s and 2) == 0) -1 else 1) * cellSize * 1.05f, by - cellSize * 6.2f),
+                    strokeWidth = cellSize * 0.055f,
                     cap = StrokeCap.Round
                 )
             }
@@ -634,13 +665,16 @@ private fun DrawScope.drawResourceNode(
     time: Float,
     dayPhase: DayPhase
 ) {
-    val sizeMul = node.sizeTiles.coerceAtLeast(1).toFloat()
+    val effW = node.effectiveW.toFloat()
+    val effH = node.effectiveH.toFloat()
+    val sizeMul = maxOf(effW, effH)
+    val avgMul = (effW + effH) * 0.5f
     val nightGlowBoost = if (dayPhase == DayPhase.NIGHT || dayPhase == DayPhase.EVENING) 1.35f else 1f
     if (node.type.blocksMovement) {
-        drawCircle(
+        drawOval(
             color = Color.Black.copy(alpha = 0.18f),
-            radius = cell * (if (node.type == ResourceNodeType.LARGE_TREE) 0.48f else 0.34f * sizeMul),
-            center = Offset(cx + cell * 0.04f, cy + cell * 0.08f)
+            topLeft = Offset(cx - cell * 0.36f * effW + cell * 0.04f, cy - cell * 0.32f * effH + cell * 0.08f),
+            size = Size(cell * 0.72f * effW, cell * 0.64f * effH)
         )
     }
 
@@ -686,12 +720,24 @@ private fun DrawScope.drawResourceNode(
         }
 
         ResourceNodeType.CORAL_CLUSTER -> {
-            val c1 = if (h % 2 == 0) Color(0xFFFF6D8A) else Color(0xFF42D9C8)
-            val c2 = Color(0xFFFFB58A)
-            drawRoundRect(c1, Offset(cx - cell * 0.09f, cy - cell * 0.24f * scaleVar), Size(cell * 0.18f, cell * 0.50f * scaleVar), CornerRadius(cell * 0.09f))
-            drawRoundRect(c1, Offset(cx - cell * 0.28f * flipX.coerceAtLeast(0.4f), cy - cell * 0.28f), Size(cell * 0.14f, cell * 0.28f), CornerRadius(cell * 0.07f))
-            drawRoundRect(c2, Offset(cx + cell * 0.08f, cy - cell * 0.20f), Size(cell * 0.14f, cell * 0.26f), CornerRadius(cell * 0.07f))
-            drawCircle(Color(0xFFE0FFFC), cell * 0.05f, Offset(cx + cell * 0.14f * flipX, cy - cell * 0.30f))
+            val reefPalette = listOf(Color(0xFFFF6D8A), Color(0xFF42D9C8), Color(0xFFFFA55C), Color(0xFFFF7AA8))
+            val branchCount = if (effW >= 2f || effH >= 2f) 5 else 3
+            val spanX = cell * 0.36f * effW
+            val spanY = cell * 0.32f * effH
+            drawOval(Color(0xFF285C6E).copy(alpha = 0.36f), Offset(cx - spanX * 1.15f, cy - spanY * 0.45f), Size(spanX * 2.3f, spanY * 1.3f))
+            for (k in 0 until branchCount) {
+                val frac = if (branchCount == 1) 0f else (k.toFloat() / (branchCount - 1) - 0.5f)
+                val bx = cx + frac * spanX * 1.35f
+                val by = cy + (((h + k * 7) % 5) - 2) * cell * 0.06f
+                val col = reefPalette[(h + k) % reefPalette.size]
+                val bh = cell * (0.38f + avgMul * 0.14f) * scaleVar
+                val bw = cell * (0.14f + avgMul * 0.03f)
+                drawRoundRect(col, Offset(bx - bw * 0.5f, by - bh * 0.65f), Size(bw, bh), CornerRadius(bw * 0.5f))
+                drawCircle(lerpColor(col, Color.White, 0.35f), bw * 0.55f, Offset(bx, by - bh * 0.65f))
+                if (k % 2 == 0) {
+                    drawRoundRect(col, Offset(bx + bw * 0.25f, by - bh * 0.38f), Size(bw * 1.25f, bw * 0.72f), CornerRadius(bw * 0.35f))
+                }
+            }
         }
 
         ResourceNodeType.STUMP -> {
@@ -699,34 +745,52 @@ private fun DrawScope.drawResourceNode(
             drawCircle(node.type.accentColor, cell * 0.12f, Offset(cx, cy - cell * 0.05f))
         }
 
-        ResourceNodeType.ROCK, ResourceNodeType.ASH_ROCK, ResourceNodeType.IRON_VEIN, ResourceNodeType.COAL_VEIN, ResourceNodeType.OBSIDIAN_NODE, ResourceNodeType.BASALT_VEIN -> {
+        ResourceNodeType.IRON_VEIN -> {
+            // Distinct dark beveled metallic slate outcrop with bright warm copper-rust ore veins
+            val rw = cell * (0.64f * effW)
+            val rh = cell * (0.54f * effH)
+            rotate(degrees = rotDeg * 0.4f, pivot = Offset(cx, cy)) {
+                drawRoundRect(Color(0xFF2D343F), Offset(cx - rw * 0.50f, cy - rh * 0.50f), Size(rw, rh), CornerRadius(cell * 0.18f))
+                drawRoundRect(Color(0xFF465161), Offset(cx - rw * 0.42f, cy - rh * 0.42f), Size(rw * 0.78f, rh * 0.58f), CornerRadius(cell * 0.14f))
+                // Metallic copper/rust ore bands & crystalline nuggets (clearly distinct from plain ROCK)
+                val veinCol = Color(0xFFD98752)
+                val glintCol = Color(0xFFFFC58F)
+                drawLine(veinCol, Offset(cx - rw * 0.32f, cy - rh * 0.16f), Offset(cx + rw * 0.26f, cy + rh * 0.18f), cell * 0.09f * avgMul.coerceAtMost(1.8f), StrokeCap.Round)
+                drawLine(veinCol, Offset(cx - rw * 0.08f, cy + rh * 0.26f), Offset(cx + rw * 0.30f, cy - rh * 0.20f), cell * 0.075f * avgMul.coerceAtMost(1.8f), StrokeCap.Round)
+                drawRoundRect(glintCol, Offset(cx - rw * 0.22f, cy - rh * 0.12f), Size(rw * 0.20f, rh * 0.18f), CornerRadius(cell * 0.05f))
+                drawRoundRect(glintCol, Offset(cx + rw * 0.08f, cy + rh * 0.04f), Size(rw * 0.18f, rh * 0.16f), CornerRadius(cell * 0.05f))
+            }
+        }
+
+        ResourceNodeType.ROCK, ResourceNodeType.ASH_ROCK, ResourceNodeType.COAL_VEIN, ResourceNodeType.OBSIDIAN_NODE, ResourceNodeType.BASALT_VEIN -> {
             val rockPrimary = if (node.type == ResourceNodeType.ROCK && biome == BiomeType.DARK_WASTES) {
                 Color(0xFF333742)
             } else node.type.primaryColor
             val rockAccent = if (node.type == ResourceNodeType.ROCK && biome == BiomeType.DARK_WASTES) {
                 Color(0xFF565D6E)
             } else node.type.accentColor
-            rotate(degrees = rotDeg * 0.8f, pivot = Offset(cx, cy)) {
-                val rw = cell * (0.58f + (h % 4) * 0.03f)
-                val rh = cell * (0.48f + ((h / 4) % 3) * 0.03f)
-                drawRoundRect(rockPrimary, Offset(cx - rw * 0.5f, cy - rh * 0.5f), Size(rw, rh), CornerRadius(cell * 0.16f))
-                drawCircle(rockAccent, cell * 0.09f, Offset(cx - cell * 0.10f * flipX, cy - cell * 0.06f))
-                drawCircle(rockAccent, cell * 0.065f, Offset(cx + cell * 0.12f * flipX, cy + cell * 0.06f))
+            rotate(degrees = rotDeg * 0.45f, pivot = Offset(cx, cy)) {
+                val rw = cell * (0.58f + (h % 4) * 0.03f) * effW
+                val rh = cell * (0.48f + ((h / 4) % 3) * 0.03f) * effH
+                drawRoundRect(rockPrimary, Offset(cx - rw * 0.5f, cy - rh * 0.5f), Size(rw, rh), CornerRadius(cell * 0.18f * avgMul.coerceAtMost(1.8f)))
+                drawRoundRect(rockAccent.copy(alpha = 0.45f), Offset(cx - rw * 0.36f, cy - rh * 0.36f), Size(rw * 0.52f, rh * 0.42f), CornerRadius(cell * 0.12f))
+                drawCircle(rockAccent, cell * 0.09f * avgMul, Offset(cx - rw * 0.18f * flipX, cy - rh * 0.12f))
+                drawCircle(rockAccent, cell * 0.065f * avgMul, Offset(cx + rw * 0.20f * flipX, cy + rh * 0.12f))
                 if (node.type == ResourceNodeType.ASH_ROCK || node.type == ResourceNodeType.BASALT_VEIN || node.type == ResourceNodeType.OBSIDIAN_NODE) {
                     val glow = 0.72f + 0.28f * sin(time * 3.5f + node.gx)
                     drawLine(
                         Color(0xFFFF7A3B).copy(alpha = glow),
-                        Offset(cx - rw * 0.26f, cy + rh * 0.10f),
-                        Offset(cx + rw * 0.20f, cy - rh * 0.16f),
-                        cell * 0.05f,
+                        Offset(cx - rw * 0.28f, cy + rh * 0.12f),
+                        Offset(cx + rw * 0.22f, cy - rh * 0.18f),
+                        cell * 0.055f * avgMul.coerceAtMost(1.8f),
                         StrokeCap.Round
                     )
                     if (node.type == ResourceNodeType.BASALT_VEIN) {
                         drawLine(
                             Color(0xFFFFB74D).copy(alpha = glow),
-                            Offset(cx - rw * 0.12f, cy - rh * 0.22f),
-                            Offset(cx + rw * 0.16f, cy + rh * 0.18f),
-                            cell * 0.04f,
+                            Offset(cx - rw * 0.12f, cy - rh * 0.24f),
+                            Offset(cx + rw * 0.18f, cy + rh * 0.20f),
+                            cell * 0.045f * avgMul.coerceAtMost(1.8f),
                             StrokeCap.Round
                         )
                     }
@@ -735,50 +799,60 @@ private fun DrawScope.drawResourceNode(
         }
 
         ResourceNodeType.ICE_SPIRE -> {
-            val hScale = scaleVar * (0.95f + (h % 3) * 0.16f)
+            val wSpan = cell * 0.40f * effW
+            val hScale = scaleVar * (0.95f + (h % 3) * 0.16f) * avgMul
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFA0EBFF).copy(alpha = 0.34f), Color.Transparent),
+                    colors = listOf(Color(0xFFA0EBFF).copy(alpha = 0.38f), Color.Transparent),
                     center = Offset(cx, cy),
-                    radius = cell * 0.65f
+                    radius = cell * 0.68f * sizeMul
                 ),
-                radius = cell * 0.65f,
+                radius = cell * 0.68f * sizeMul,
                 center = Offset(cx, cy)
             )
-            val mainSpire = Path().apply {
-                moveTo(cx + flipX * cell * 0.04f, cy - cell * 0.44f * hScale)
-                lineTo(cx + cell * 0.24f, cy + cell * 0.08f)
-                lineTo(cx + cell * 0.14f, cy + cell * 0.30f)
-                lineTo(cx - cell * 0.18f, cy + cell * 0.30f)
-                lineTo(cx - cell * 0.24f, cy + cell * 0.04f)
-                close()
+            val spireCount = if (effW >= 2f || effH >= 2f) 3 else 2
+            for (k in 0 until spireCount) {
+                val frac = if (spireCount == 1) 0f else (k.toFloat() / (spireCount - 1) - 0.5f)
+                val sx = cx + frac * wSpan * 0.9f
+                val sy = cy + abs(frac) * cell * 0.16f * effH
+                val localH = cell * (0.44f - abs(frac) * 0.16f) * hScale
+                val localW = cell * (0.24f + avgMul * 0.06f)
+                val spire = Path().apply {
+                    moveTo(sx + flipX * cell * 0.04f, sy - localH)
+                    lineTo(sx + localW, sy + cell * 0.10f * effH)
+                    lineTo(sx + localW * 0.55f, sy + cell * 0.32f * effH)
+                    lineTo(sx - localW * 0.70f, sy + cell * 0.32f * effH)
+                    lineTo(sx - localW, sy + cell * 0.06f * effH)
+                    close()
+                }
+                drawPath(spire, if (k % 2 == 0) Color(0xFF7BE0FF) else Color(0xFF4BAAD9))
+                drawCircle(Color.White.copy(alpha = 0.80f), cell * 0.065f * avgMul.coerceAtMost(1.5f), Offset(sx - flipX * localW * 0.25f, sy - localH * 0.42f))
             }
-            val sideSpire = Path().apply {
-                moveTo(cx - flipX * cell * 0.22f, cy - cell * 0.26f * hScale)
-                lineTo(cx - flipX * cell * 0.06f, cy + cell * 0.22f)
-                lineTo(cx - flipX * cell * 0.28f, cy + cell * 0.24f)
-                close()
-            }
-            drawPath(sideSpire, Color(0xFF4BAAD9))
-            drawPath(mainSpire, Color(0xFF7BE0FF))
-            drawCircle(Color.White.copy(alpha = 0.78f), cell * 0.07f, Offset(cx - flipX * cell * 0.04f, cy - cell * 0.16f))
         }
 
         ResourceNodeType.FROZEN_POND -> {
-            drawRoundRect(
-                Color(0xFF66BCE3).copy(alpha = 0.85f),
-                Offset(cx - cell * 0.44f, cy - cell * 0.38f),
-                Size(cell * 0.88f, cell * 0.76f),
-                CornerRadius(cell * 0.34f)
+            // Varied multi-tile frozen pond (never 1x1) with snowy rim & ice sheen
+            val pw = cell * (0.90f * effW)
+            val ph = cell * (0.84f * effH)
+            drawOval(
+                Color(0xFFDFF4FF).copy(alpha = 0.68f),
+                Offset(cx - pw * 0.52f, cy - ph * 0.52f),
+                Size(pw * 1.04f, ph * 1.04f)
             )
             drawRoundRect(
-                Color(0xFFAEEBFF).copy(alpha = 0.75f),
-                Offset(cx - cell * 0.32f, cy - cell * 0.26f),
-                Size(cell * 0.56f, cell * 0.44f),
-                CornerRadius(cell * 0.24f)
+                Color(0xFF5FB4DC).copy(alpha = 0.88f),
+                Offset(cx - pw * 0.47f, cy - ph * 0.45f),
+                Size(pw * 0.94f, ph * 0.90f),
+                CornerRadius(minOf(pw, ph) * 0.42f)
             )
-            drawLine(Color.White.copy(alpha = 0.8f), Offset(cx - cell * 0.20f, cy - cell * 0.08f), Offset(cx + cell * 0.08f, cy + cell * 0.12f), cell * 0.035f, StrokeCap.Round)
-            drawLine(Color.White.copy(alpha = 0.7f), Offset(cx + cell * 0.02f, cy - cell * 0.18f), Offset(cx + cell * 0.24f, cy - cell * 0.02f), cell * 0.03f, StrokeCap.Round)
+            drawRoundRect(
+                Color(0xFF9DE6FF).copy(alpha = 0.76f),
+                Offset(cx - pw * 0.35f, cy - ph * 0.33f),
+                Size(pw * 0.64f, ph * 0.56f),
+                CornerRadius(minOf(pw, ph) * 0.34f)
+            )
+            drawLine(Color.White.copy(alpha = 0.82f), Offset(cx - pw * 0.22f, cy - ph * 0.12f), Offset(cx + pw * 0.10f, cy + ph * 0.16f), cell * 0.045f, StrokeCap.Round)
+            drawLine(Color.White.copy(alpha = 0.72f), Offset(cx + pw * 0.04f, cy - ph * 0.20f), Offset(cx + pw * 0.26f, cy - ph * 0.02f), cell * 0.038f, StrokeCap.Round)
         }
 
         ResourceNodeType.BLEAK_SHRUB -> {
@@ -856,31 +930,42 @@ private fun DrawScope.drawResourceNode(
             val glowR = cell * (0.64f + (sizeMul - 1f) * 0.55f)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(node.type.primaryColor.copy(alpha = 0.44f * pulse), Color.Transparent),
+                    colors = listOf(node.type.primaryColor.copy(alpha = 0.46f * pulse), Color.Transparent),
                     center = Offset(cx, cy),
                     radius = glowR
                 ),
                 radius = glowR,
                 center = Offset(cx, cy)
             )
-            val baseSpan = cell * (0.34f * sizeMul)
-            val spireCount = if (node.sizeTiles >= 3) 5 else if (node.sizeTiles == 2) 4 else 2
+            // Mineral rock bed underneath crystal spires
+            drawOval(Color(0xFF233240).copy(alpha = 0.72f), Offset(cx - cell * 0.36f * effW, cy + cell * 0.06f * effH), Size(cell * 0.72f * effW, cell * 0.34f * effH))
+            val baseSpan = cell * (0.34f * effW)
+            val spireCount = when {
+                effW >= 3f || effH >= 3f -> 5
+                effW >= 2f || effH >= 2f -> 4
+                else -> 3
+            }
             for (k in 0 until spireCount) {
                 val frac = if (spireCount == 1) 0f else (k.toFloat() / (spireCount - 1) - 0.5f)
-                val ox = cx + frac * baseSpan * 0.95f
-                val oy = cy + abs(frac) * baseSpan * 0.35f
-                val sh = baseSpan * (0.92f - abs(frac) * 0.45f)
-                val sw = cell * (0.20f + (sizeMul - 1f) * 0.10f)
-                val shard = Path().apply {
+                val ox = cx + frac * baseSpan * 0.92f
+                val oy = cy + abs(frac) * cell * 0.20f * effH
+                val sh = cell * (0.36f * avgMul) * (0.98f - abs(frac) * 0.42f)
+                val sw = cell * (0.18f + (avgMul - 1f) * 0.08f)
+                val leftFacet = Path().apply {
                     moveTo(ox + frac * cell * 0.14f, oy - sh)
-                    lineTo(ox + sw, oy + sh * 0.15f)
-                    lineTo(ox, oy + sh * 0.55f)
+                    lineTo(ox, oy + sh * 0.52f)
                     lineTo(ox - sw, oy + sh * 0.15f)
                     close()
                 }
-                val shadeCol = if (k % 2 == 0) node.type.primaryColor else lerpColor(node.type.primaryColor, node.type.accentColor, 0.35f)
-                drawPath(shard, shadeCol)
-                drawCircle(node.type.accentColor.copy(alpha = 0.85f), cell * 0.055f, Offset(ox - sw * 0.25f, oy - sh * 0.32f))
+                val rightFacet = Path().apply {
+                    moveTo(ox + frac * cell * 0.14f, oy - sh)
+                    lineTo(ox + sw, oy + sh * 0.15f)
+                    lineTo(ox, oy + sh * 0.52f)
+                    close()
+                }
+                drawPath(leftFacet, lerpColor(node.type.primaryColor, node.type.accentColor, 0.38f))
+                drawPath(rightFacet, node.type.primaryColor)
+                drawLine(Color.White.copy(alpha = 0.72f), Offset(ox + frac * cell * 0.14f, oy - sh), Offset(ox, oy + sh * 0.25f), cell * 0.03f, StrokeCap.Round)
             }
         }
 
@@ -1169,6 +1254,31 @@ private fun DrawScope.drawResourceNode(
                 StrokeCap.Round
             )
             drawCircle(Color(0xFFFFA94D).copy(alpha = 0.78f * heatPulse), cell * 0.09f * sizeMul, Offset(cx - mRadius * 0.16f, cy - mRadius * 0.12f))
+        }
+
+        ResourceNodeType.METEOR_CRATER -> {
+            // Persistent impact crater proportional to effectiveW x effectiveH, drawn beneath entities/drops
+            val rx = cell * (0.48f * effW)
+            val ry = cell * (0.44f * effH)
+            drawOval(
+                Color(0xFF423632).copy(alpha = 0.82f),
+                Offset(cx - rx * 1.05f, cy - ry * 1.05f),
+                Size(rx * 2.10f, ry * 2.10f)
+            )
+            drawOval(
+                Color(0xFF241D1B).copy(alpha = 0.92f),
+                Offset(cx - rx * 0.82f, cy - ry * 0.82f),
+                Size(rx * 1.64f, ry * 1.64f)
+            )
+            drawOval(
+                Color(0xFF15100E).copy(alpha = 0.85f),
+                Offset(cx - rx * 0.48f, cy - ry * 0.48f),
+                Size(rx * 0.96f, ry * 0.96f)
+            )
+            // Rim rock fragments & faint warm ember cracks
+            drawLine(Color(0xFF6B534B), Offset(cx - rx * 0.65f, cy - ry * 0.20f), Offset(cx - rx * 0.95f, cy - ry * 0.40f), cell * 0.06f, StrokeCap.Round)
+            drawLine(Color(0xFF6B534B), Offset(cx + rx * 0.55f, cy + ry * 0.30f), Offset(cx + rx * 0.90f, cy + ry * 0.50f), cell * 0.06f, StrokeCap.Round)
+            drawCircle(Color(0xFFFF7A3B).copy(alpha = 0.34f), cell * 0.12f * avgMul, Offset(cx, cy))
         }
 
         ResourceNodeType.PLANTED_CROP -> {
@@ -1684,46 +1794,72 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
     cell: Float
 ) {
     val wInt = state.weatherIntensity.coerceIn(0.25f, 1f)
+    val safeCell = cell.coerceAtLeast(8f)
+    val halfTilesW = halfW / safeCell + 5f
+    val halfTilesH = halfH / safeCell + 5f
+
     if (!state.isUnderground) {
         when (state.weather) {
             WeatherType.OVERCAST -> {
                 drawRect(Color(0xFF3E4A59).copy(alpha = 0.10f * wInt))
             }
             WeatherType.FOG -> {
-                drawRect(Color(0xFFD6E2EA).copy(alpha = 0.18f * wInt))
-                for (puff in 0 until 8) {
-                    val speed = 14f + (puff % 4) * 7f
-                    val radius = size.minDimension * (0.24f + (puff % 3) * 0.08f)
-                    val cx = ((state.elapsedTime * speed + puff * 210f) % (size.width + radius * 2f)) - radius
-                    val cy = size.height * (0.12f + (puff * 0.13f) % 0.78f) + sin(state.elapsedTime * 0.6f + puff) * 18f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFFF3F8FB).copy(alpha = 0.16f * wInt),
-                                Color(0xFFE0ECF2).copy(alpha = 0.07f * wInt),
-                                Color.Transparent
+                drawRect(Color(0xFFD6E2EA).copy(alpha = 0.16f * wInt))
+                val step = 9f
+                val cxMin = kotlin.math.floor((camX - halfTilesW) / step).toInt() - 1
+                val cxMax = kotlin.math.ceil((camX + halfTilesW) / step).toInt() + 1
+                val cyMin = kotlin.math.floor((camY - halfTilesH) / step).toInt() - 1
+                val cyMax = kotlin.math.ceil((camY + halfTilesH) / step).toInt() + 1
+                for (cy in cyMin..cyMax) {
+                    for (cx in cxMin..cxMax) {
+                        val u = weatherHash01(cx, cy, 0, 11)
+                        val v = weatherHash01(cx, cy, 0, 17)
+                        val wx = cx * step + u * step + state.elapsedTime * 0.35f
+                        val wy = cy * step + v * step + sin(state.elapsedTime * 0.4f + cx + cy) * 0.5f
+                        val sx = halfW + (wx - camX) * safeCell
+                        val sy = halfH + (wy - camY) * safeCell
+                        val radius = safeCell * (3.6f + weatherHash01(cx, cy, 0, 23) * 2.2f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFF3F8FB).copy(alpha = 0.16f * wInt),
+                                    Color(0xFFE0ECF2).copy(alpha = 0.07f * wInt),
+                                    Color.Transparent
+                                ),
+                                center = Offset(sx, sy),
+                                radius = radius
                             ),
-                            center = Offset(cx, cy),
-                            radius = radius
-                        ),
-                        radius = radius,
-                        center = Offset(cx, cy)
-                    )
+                            radius = radius,
+                            center = Offset(sx, sy)
+                        )
+                    }
                 }
             }
             WeatherType.SANDSTORM -> {
                 drawRect(Color(0xFFE5B45C).copy(alpha = 0.22f * wInt))
-                val streakCount = (18 * wInt).toInt().coerceAtLeast(8)
-                for (i in 0 until streakCount) {
-                    val sx = ((state.elapsedTime * 520f + i * 97f) % (size.width + 120f)) - 60f
-                    val sy = ((i * 83f + state.elapsedTime * 90f) % size.height)
-                    drawLine(
-                        Color(0xFFFFDE9E).copy(alpha = 0.28f),
-                        Offset(sx, sy),
-                        Offset(sx + 58f, sy + 14f),
-                        strokeWidth = 2.4f,
-                        cap = StrokeCap.Round
-                    )
+                val step = 4f
+                val cxMin = kotlin.math.floor((camX - halfTilesW) / step).toInt() - 1
+                val cxMax = kotlin.math.ceil((camX + halfTilesW) / step).toInt() + 1
+                val cyMin = kotlin.math.floor((camY - halfTilesH) / step).toInt() - 1
+                val cyMax = kotlin.math.ceil((camY + halfTilesH) / step).toInt() + 1
+                for (cy in cyMin..cyMax) {
+                    for (cx in cxMin..cxMax) {
+                        val u = weatherHash01(cx, cy, 0, 31)
+                        val v = weatherHash01(cx, cy, 0, 37)
+                        val cycle = ((state.elapsedTime * (1.25f + u * 0.35f)) + v) % 1f
+                        val wx = cx * step + u * step + cycle * step
+                        val wy = cy * step + v * step + cycle * 0.9f
+                        val sx = halfW + (wx - camX) * safeCell
+                        val sy = halfH + (wy - camY) * safeCell
+                        val fade = sin(cycle * PI.toFloat()).coerceIn(0f, 1f)
+                        drawLine(
+                            Color(0xFFFFDE9E).copy(alpha = 0.30f * wInt * fade),
+                            Offset(sx, sy),
+                            Offset(sx + safeCell * 1.15f, sy + safeCell * 0.28f),
+                            strokeWidth = (safeCell * 0.055f).coerceAtLeast(1.8f),
+                            cap = StrokeCap.Round
+                        )
+                    }
                 }
             }
             WeatherType.RAIN, WeatherType.HEAVY_RAIN, WeatherType.THUNDERSTORM, WeatherType.STORM, WeatherType.MAGIC_RAIN -> {
@@ -1734,61 +1870,114 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
                         alpha = (if (isHeavy) 0.18f else 0.08f) * wInt
                     )
                 )
-                val dropCount = (if (isHeavy) 46 else 24)
-                val speedY = if (isHeavy) 920f else 640f
-                val slantX = if (isHeavy) -180f else -95f
+                val step = 3.5f
+                val dropsPerCell = if (isHeavy) 2 else 1
+                val fallTilesPerSec = if (isHeavy) 12.5f else 9.0f
+                val fallDistTiles = 4.2f
+                val slantTilesX = if (isHeavy) -0.95f else -0.48f
                 val dropCol = if (isMagic) Color(0xFFD5A6FF) else Color(0xFFAAD8FF)
-                for (i in 0 until dropCount) {
-                    val seedX = ((i * 173 + 29) % 1000) / 1000f * (size.width + 200f)
-                    val seedY = ((i * 293 + 57) % 1000) / 1000f * size.height
-                    val t = (state.elapsedTime * (1.1f + (i % 5) * 0.12f) + seedY / size.height) % 1f
-                    val x = (seedX + t * slantX + size.width) % size.width
-                    val y = t * size.height
-                    drawLine(
-                        dropCol.copy(alpha = 0.42f * wInt),
-                        Offset(x, y),
-                        Offset(x + slantX * 0.07f, y + (if (isHeavy) 26f else 17f)),
-                        strokeWidth = if (isHeavy) 2.3f else 1.7f,
-                        cap = StrokeCap.Round
-                    )
-                    if (i % 4 == 0 && t > 0.88f) {
-                        val ripple = (t - 0.88f) / 0.12f
-                        drawCircle(
-                            dropCol.copy(alpha = 0.30f * (1f - ripple)),
-                            radius = 3f + ripple * 11f,
-                            center = Offset(x, y),
-                            style = Stroke(width = 1.3f)
-                        )
+                val cxMin = kotlin.math.floor((camX - halfTilesW) / step).toInt() - 1
+                val cxMax = kotlin.math.ceil((camX + halfTilesW) / step).toInt() + 1
+                val cyMin = kotlin.math.floor((camY - halfTilesH - fallDistTiles) / step).toInt() - 1
+                val cyMax = kotlin.math.ceil((camY + halfTilesH) / step).toInt() + 1
+                for (cy in cyMin..cyMax) {
+                    for (cx in cxMin..cxMax) {
+                        for (k in 0 until dropsPerCell) {
+                            val phase = weatherHash01(cx, cy, k, 101)
+                            val u = weatherHash01(cx, cy, k, 103)
+                            val v = weatherHash01(cx, cy, k, 107)
+                            val spdMult = 0.86f + weatherHash01(cx, cy, k, 109) * 0.28f
+                            val cycle = ((state.elapsedTime * (fallTilesPerSec * spdMult / fallDistTiles)) + phase) % 1f
+                            // Pure world coordinates: independent of camX/camY
+                            val wx = cx * step + u * step + cycle * slantTilesX
+                            val wy = cy * step + v * step + cycle * fallDistTiles
+                            val sx = halfW + (wx - camX) * safeCell
+                            val sy = halfH + (wy - camY) * safeCell
+                            val lenScale = if (isHeavy) 0.56f else 0.38f
+                            val dropFade = when {
+                                cycle < 0.14f -> cycle / 0.14f
+                                cycle > 0.86f -> (1f - cycle) / 0.14f
+                                else -> 1f
+                            }.coerceIn(0f, 1f)
+                            drawLine(
+                                dropCol.copy(alpha = 0.48f * wInt * dropFade),
+                                Offset(sx, sy),
+                                Offset(sx + slantTilesX * safeCell * 0.18f, sy + safeCell * lenScale),
+                                strokeWidth = if (isHeavy) 2.3f else 1.7f,
+                                cap = StrokeCap.Round
+                            )
+                            if (cycle > 0.84f) {
+                                val ripple = (cycle - 0.84f) / 0.16f
+                                drawCircle(
+                                    dropCol.copy(alpha = 0.34f * wInt * (1f - ripple)),
+                                    radius = safeCell * (0.07f + ripple * 0.26f),
+                                    center = Offset(sx, sy),
+                                    style = Stroke(width = 1.4f)
+                                )
+                            }
+                        }
                     }
                 }
             }
             WeatherType.LIGHT_SNOW, WeatherType.SNOW, WeatherType.BLIZZARD -> {
                 val isBlizzard = state.weather == WeatherType.BLIZZARD
                 drawRect(Color(0xFFDCEFFF).copy(alpha = (if (isBlizzard) 0.18f else 0.08f) * wInt))
-                val flakeCount = if (isBlizzard) 48 else 26
-                for (i in 0 until flakeCount) {
-                    val t = (state.elapsedTime * (if (isBlizzard) 0.55f else 0.24f) + i * 0.091f) % 1f
-                    val baseX = ((i * 151 + 19) % 1000) / 1000f * size.width
-                    val drift = if (isBlizzard) -t * 280f else sin(state.elapsedTime * 1.8f + i) * 22f
-                    val x = (baseX + drift + size.width) % size.width
-                    val y = t * size.height
-                    drawCircle(Color.White.copy(alpha = 0.65f * wInt), radius = if (isBlizzard) 3.4f else 2.6f, center = Offset(x, y))
+                val step = 3.8f
+                val flakesPerCell = if (isBlizzard) 2 else 1
+                val fallTilesPerSec = if (isBlizzard) 4.4f else 2.1f
+                val fallDistTiles = 3.8f
+                val cxMin = kotlin.math.floor((camX - halfTilesW) / step).toInt() - 1
+                val cxMax = kotlin.math.ceil((camX + halfTilesW) / step).toInt() + 1
+                val cyMin = kotlin.math.floor((camY - halfTilesH - fallDistTiles) / step).toInt() - 1
+                val cyMax = kotlin.math.ceil((camY + halfTilesH) / step).toInt() + 1
+                for (cy in cyMin..cyMax) {
+                    for (cx in cxMin..cxMax) {
+                        for (k in 0 until flakesPerCell) {
+                            val phase = weatherHash01(cx, cy, k, 211)
+                            val u = weatherHash01(cx, cy, k, 223)
+                            val v = weatherHash01(cx, cy, k, 227)
+                            val cycle = ((state.elapsedTime * (fallTilesPerSec / fallDistTiles)) + phase) % 1f
+                            val driftX = if (isBlizzard) -cycle * 2.8f else sin(state.elapsedTime * 1.6f + cx * 1.3f + cy) * 0.45f
+                            val wx = cx * step + u * step + driftX
+                            val wy = cy * step + v * step + cycle * fallDistTiles
+                            val sx = halfW + (wx - camX) * safeCell
+                            val sy = halfH + (wy - camY) * safeCell
+                            val fade = sin(cycle * PI.toFloat()).coerceIn(0f, 1f)
+                            drawCircle(
+                                Color.White.copy(alpha = 0.68f * wInt * fade),
+                                radius = (if (isBlizzard) 3.4f else 2.6f),
+                                center = Offset(sx, sy)
+                            )
+                        }
+                    }
                 }
             }
             WeatherType.LIGHT_WIND, WeatherType.STRONG_WIND -> {
                 val isStrong = state.weather == WeatherType.STRONG_WIND
-                val gusts = if (isStrong) 14 else 7
-                for (i in 0 until gusts) {
-                    val t = (state.elapsedTime * (if (isStrong) 1.2f else 0.55f) + i * 0.17f) % 1f
-                    val x = t * (size.width + 180f) - 90f
-                    val y = ((i * 137 + 41) % 1000) / 1000f * size.height
-                    drawLine(
-                        Color.White.copy(alpha = if (isStrong) 0.22f else 0.12f),
-                        Offset(x - 45f, y),
-                        Offset(x + 45f, y + (if (isStrong) 10f else 4f)),
-                        strokeWidth = if (isStrong) 2.5f else 1.6f,
-                        cap = StrokeCap.Round
-                    )
+                val step = 5.5f
+                val cxMin = kotlin.math.floor((camX - halfTilesW) / step).toInt() - 1
+                val cxMax = kotlin.math.ceil((camX + halfTilesW) / step).toInt() + 1
+                val cyMin = kotlin.math.floor((camY - halfTilesH) / step).toInt() - 1
+                val cyMax = kotlin.math.ceil((camY + halfTilesH) / step).toInt() + 1
+                for (cy in cyMin..cyMax) {
+                    for (cx in cxMin..cxMax) {
+                        val phase = weatherHash01(cx, cy, 0, 307)
+                        val u = weatherHash01(cx, cy, 0, 311)
+                        val v = weatherHash01(cx, cy, 0, 313)
+                        val cycle = ((state.elapsedTime * (if (isStrong) 0.9f else 0.45f)) + phase) % 1f
+                        val wx = cx * step + u * step + cycle * step
+                        val wy = cy * step + v * step
+                        val sx = halfW + (wx - camX) * safeCell
+                        val sy = halfH + (wy - camY) * safeCell
+                        val fade = sin(cycle * PI.toFloat()).coerceIn(0f, 1f)
+                        drawLine(
+                            Color.White.copy(alpha = (if (isStrong) 0.24f else 0.13f) * fade),
+                            Offset(sx - safeCell * 0.9f, sy),
+                            Offset(sx + safeCell * 0.9f, sy + (if (isStrong) safeCell * 0.20f else safeCell * 0.08f)),
+                            strokeWidth = if (isStrong) 2.4f else 1.6f,
+                            cap = StrokeCap.Round
+                        )
+                    }
                 }
             }
             else -> Unit
@@ -1881,8 +2070,9 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
         }
     }
 
-    if (!state.isUnderground && state.lightningFlashAlpha > 0.01f) {
-        drawRect(Color.White.copy(alpha = state.lightningFlashAlpha * 0.34f))
+    if (!state.isUnderground && state.lightningFlashAlpha > 0.01f && state.lightningBolts.isNotEmpty()) {
+        // Soft sky ambient tint weighted down compared to world-anchored bolt flashes so lightning stays spatially grounded
+        drawRect(Color(0xFFCDEEFF).copy(alpha = state.lightningFlashAlpha * 0.12f))
     }
 
     if (!state.isUnderground && state.dayPhase == DayPhase.NIGHT && state.skyDarknessAlpha > 0.45f) {
@@ -1893,6 +2083,13 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
             drawCircle(Color.White.copy(alpha = twinkle), 2.5f, Offset(sx, sy))
         }
     }
+}
+
+internal fun weatherHash01(cx: Int, cy: Int, idx: Int, salt: Int): Float {
+    var h = cx * 374761393 + cy * 668265263 + idx * 1442695041 + salt * 73856093
+    h = (h xor (h ushr 13)) * 1274126177
+    h = h xor (h ushr 16)
+    return ((h ushr 1) and 0x7FFFFFFF).toFloat() / 0x7FFFFFFF.toFloat()
 }
 
 private fun lerpColor(a: Color, b: Color, t: Float): Color {

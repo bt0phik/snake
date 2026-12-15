@@ -133,6 +133,7 @@ class SurvivalWorldManager(
     // Procedural Dungeons keyed by entrance node ID
     val dungeons = HashMap<String, DungeonInstance>(16)
     val savedDungeonSummaries = HashMap<String, PersistedDungeonSummary>(16)
+    val unlockedDungeonIds = HashSet<String>(16)
 
     class WorldCreatureWrapper(
         var data: com.example.survival.model.WorldCreature
@@ -183,6 +184,7 @@ class SurvivalWorldManager(
             merchants.clear()
             dungeons.clear()
             savedDungeonSummaries.clear()
+            unlockedDungeonIds.clear()
             chunkSurfaceCache.clear()
             chunkNodeCache.clear()
             cabinSectorCache.clear()
@@ -402,9 +404,10 @@ class SurvivalWorldManager(
         gy: Int,
         sizeTiles: Int = 1,
         isUnderground: Boolean = false,
-        dungeonId: String? = null
+        dungeonId: String? = null,
+        sizeH: Int = sizeTiles
     ): Boolean {
-        for (dy in 0 until sizeTiles.coerceAtLeast(1)) {
+        for (dy in 0 until sizeH.coerceAtLeast(1)) {
             for (dx in 0 until sizeTiles.coerceAtLeast(1)) {
                 if (hasFloorAt(gx + dx, gy + dy, isUnderground, dungeonId)) return true
             }
@@ -1006,11 +1009,11 @@ class SurvivalWorldManager(
             return null
         }
 
-        // Never overlap starter dungeons or evolution shrines
-        if (hypot((anchorGx - starterDungeon1.pos.x).toFloat(), (anchorGy - starterDungeon1.pos.y).toFloat()) < 11f ||
-            hypot((anchorGx - starterDungeon2.pos.x).toFloat(), (anchorGy - starterDungeon2.pos.y).toFloat()) < 11f ||
-            hypot((anchorGx - starterShrine1.pos.x).toFloat(), (anchorGy - starterShrine1.pos.y).toFloat()) < 10f ||
-            hypot((anchorGx - starterShrine2.pos.x).toFloat(), (anchorGy - starterShrine2.pos.y).toFloat()) < 10f
+        // Never overlap starter dungeons or evolution shrines (9x7 dungeon building clearance)
+        if (hypot((anchorGx - starterDungeon1.pos.x).toFloat(), (anchorGy - starterDungeon1.pos.y).toFloat()) < 14.0f ||
+            hypot((anchorGx - starterDungeon2.pos.x).toFloat(), (anchorGy - starterDungeon2.pos.y).toFloat()) < 14.0f ||
+            hypot((anchorGx - starterShrine1.pos.x).toFloat(), (anchorGy - starterShrine1.pos.y).toFloat()) < 10.5f ||
+            hypot((anchorGx - starterShrine2.pos.x).toFloat(), (anchorGy - starterShrine2.pos.y).toFloat()) < 10.5f
         ) {
             synchronized(terrainLock) { cabinSectorCache[key] = null }
             return null
@@ -1021,7 +1024,7 @@ class SurvivalWorldManager(
         for (ny in (dsy - 1)..(dsy + 1)) {
             for (nx in (dsx - 1)..(dsx + 1)) {
                 val dun = dungeonCandidatePosInSector(nx, ny) ?: continue
-                if (hypot((dun.x - anchorGx).toFloat(), (dun.y - anchorGy).toFloat()) < 12.5f) {
+                if (hypot((dun.x - anchorGx).toFloat(), (dun.y - anchorGy).toFloat()) < 14.5f) {
                     synchronized(terrainLock) { cabinSectorCache[key] = null }
                     return null
                 }
@@ -1032,7 +1035,7 @@ class SurvivalWorldManager(
         for (ny in (ssy - 1)..(ssy + 1)) {
             for (nx in (ssx - 1)..(ssx + 1)) {
                 val sh = shrineCandidateInSector(nx, ny)?.first ?: continue
-                if (hypot((sh.x - anchorGx).toFloat(), (sh.y - anchorGy).toFloat()) < 10f) {
+                if (hypot((sh.x - anchorGx).toFloat(), (sh.y - anchorGy).toFloat()) < 10.5f) {
                     synchronized(terrainLock) { cabinSectorCache[key] = null }
                     return null
                 }
@@ -1050,30 +1053,53 @@ class SurvivalWorldManager(
         val type = pickSurfaceStructureType(biome, h)
         val shapeVariant = when (biome) {
             BiomeType.ICE_LANDS, BiomeType.MUSHROOM_WASTES, BiomeType.CRYSTAL_CAVES, BiomeType.CORAL_REEF ->
-                if ((h / 7) % 3 == 0) 0 else 2
+                listOf(0, 2, 4, 5)[(h / 7) % 4]
             BiomeType.ENCHANTED_FOREST, BiomeType.DESERT, BiomeType.HONEY_HIVE, BiomeType.CHERRY_BLOSSOM ->
-                listOf(1, 2, 3)[(h / 11) % 3]
-            else -> (h / 5) % 4
+                listOf(1, 2, 3, 4, 5)[(h / 11) % 5]
+            else -> (h / 5) % 6
         }
+        val styleVariant = (h / 37) % 4
+        // Door side on any of the 4 walls: 0=North, 1=East, 2=South, 3=West
+        var doorSide = (h / 19) % 4
 
-        // Build interior floor mask by architectural shape (strictly within anchor +- 5 so sectors never collide)
+        // Build interior floor mask by architectural shape (strictly within anchor +- 4 so sectors never collide)
         val interiorTiles = LinkedHashSet<GridPos>()
-        var doorway = GridPos(anchorGx, anchorGy + 2)
-        var chestPos = GridPos(anchorGx, anchorGy - 1)
         val extraPartitionWalls = LinkedHashSet<GridPos>()
+        var doorway: GridPos
+        var chestPos: GridPos
 
         when (shapeVariant) {
             1 -> {
                 // L-shaped asymmetric timber lodge / cottage
-                val flipX = (h / 17) % 2 == 0
+                val cutQuad = (h / 17) % 4 // 0=NE, 1=NW, 2=SE, 3=SW
                 for (dy in -3..2) {
                     for (dx in -4..4) {
-                        val cut = if (flipX) (dx > 1 && dy < 0) else (dx < -1 && dy < 0)
+                        val cut = when (cutQuad) {
+                            0 -> dx > 1 && dy < 0
+                            1 -> dx < -1 && dy < 0
+                            2 -> dx > 1 && dy > 0
+                            else -> dx < -1 && dy > 0
+                        }
                         if (!cut) interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
                     }
                 }
-                doorway = GridPos(anchorGx, anchorGy + 2)
-                chestPos = if (flipX) GridPos(anchorGx - 2, anchorGy - 1) else GridPos(anchorGx + 2, anchorGy - 1)
+                doorway = when (doorSide) {
+                    0 -> GridPos(anchorGx, anchorGy - 3)
+                    1 -> if (cutQuad == 0 || cutQuad == 2) GridPos(anchorGx + 4, anchorGy) else GridPos(anchorGx + 4, anchorGy)
+                    3 -> GridPos(anchorGx - 4, anchorGy)
+                    else -> GridPos(anchorGx, anchorGy + 2)
+                }
+                // If doorway landed in cut corner, snap onto valid wall
+                if (doorway !in interiorTiles) {
+                    doorway = GridPos(anchorGx, anchorGy + 2)
+                    doorSide = 2
+                }
+                chestPos = when (cutQuad) {
+                    0 -> GridPos(anchorGx - 2, anchorGy - 1)
+                    1 -> GridPos(anchorGx + 2, anchorGy - 1)
+                    2 -> GridPos(anchorGx - 2, anchorGy)
+                    else -> GridPos(anchorGx + 2, anchorGy)
+                }
             }
             2 -> {
                 // Octagonal watchtower / mushroom dome / ice igloo
@@ -1083,12 +1109,18 @@ class SurvivalWorldManager(
                         interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
                     }
                 }
-                doorway = when ((h / 23) % 3) {
+                doorway = when (doorSide) {
+                    0 -> GridPos(anchorGx, anchorGy - 3)
                     1 -> GridPos(anchorGx + 3, anchorGy)
-                    2 -> GridPos(anchorGx - 3, anchorGy)
+                    3 -> GridPos(anchorGx - 3, anchorGy)
                     else -> GridPos(anchorGx, anchorGy + 3)
                 }
-                chestPos = GridPos(anchorGx, anchorGy - 1)
+                chestPos = when (doorSide) {
+                    0 -> GridPos(anchorGx, anchorGy + 1)
+                    1 -> GridPos(anchorGx - 1, anchorGy)
+                    3 -> GridPos(anchorGx + 1, anchorGy)
+                    else -> GridPos(anchorGx, anchorGy - 1)
+                }
             }
             3 -> {
                 // Twin-room sanctuary villa with interior dividing archway
@@ -1097,27 +1129,80 @@ class SurvivalWorldManager(
                         interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
                     }
                 }
-                // Interior partition at dx == 0 with archway gap at dy == 0
                 for (dy in -2..1) {
                     if (dy != 0) extraPartitionWalls.add(GridPos(anchorGx, anchorGy + dy))
                 }
-                doorway = GridPos(anchorGx - 2, anchorGy + 2)
-                chestPos = GridPos(anchorGx + 2, anchorGy - 1)
+                doorway = when (doorSide) {
+                    0 -> GridPos(anchorGx - 2, anchorGy - 3)
+                    1 -> GridPos(anchorGx + 4, anchorGy)
+                    3 -> GridPos(anchorGx - 4, anchorGy)
+                    else -> GridPos(anchorGx - 2, anchorGy + 2)
+                }
+                chestPos = if (doorSide == 1) GridPos(anchorGx - 2, anchorGy - 1) else GridPos(anchorGx + 2, anchorGy - 1)
+            }
+            4 -> {
+                // Recessed portico courtyard cottage (wider hall with alcove entrance on doorSide)
+                for (dy in -3..3) {
+                    for (dx in -4..4) {
+                        val isCornerNotch = abs(dx) == 4 && abs(dy) == 3
+                        if (!isCornerNotch) interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
+                    }
+                }
+                doorway = when (doorSide) {
+                    0 -> GridPos(anchorGx, anchorGy - 3)
+                    1 -> GridPos(anchorGx + 4, anchorGy)
+                    3 -> GridPos(anchorGx - 4, anchorGy)
+                    else -> GridPos(anchorGx, anchorGy + 3)
+                }
+                chestPos = when (doorSide) {
+                    0 -> GridPos(anchorGx + 2, anchorGy + 1)
+                    1 -> GridPos(anchorGx - 2, anchorGy - 1)
+                    3 -> GridPos(anchorGx + 2, anchorGy - 1)
+                    else -> GridPos(anchorGx - 2, anchorGy - 1)
+                }
+            }
+            5 -> {
+                // Cross-wing outpost (9x7 cruciform / winged lodge)
+                for (dy in -3..3) {
+                    for (dx in -4..4) {
+                        if (abs(dx) >= 3 && abs(dy) >= 2) continue
+                        interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
+                    }
+                }
+                doorway = when (doorSide) {
+                    0 -> GridPos(anchorGx, anchorGy - 3)
+                    1 -> GridPos(anchorGx + 4, anchorGy)
+                    3 -> GridPos(anchorGx - 4, anchorGy)
+                    else -> GridPos(anchorGx, anchorGy + 3)
+                }
+                chestPos = when (doorSide) {
+                    0 -> GridPos(anchorGx, anchorGy + 1)
+                    1 -> GridPos(anchorGx - 2, anchorGy)
+                    3 -> GridPos(anchorGx + 2, anchorGy)
+                    else -> GridPos(anchorGx, anchorGy - 1)
+                }
             }
             else -> {
-                // Varied wide or compact rectangular cabin (9x6 or 7x5)
+                // Varied wide or compact rectangular cabin (9x5 or 7x5 or 7x7)
                 val rx = if ((h / 13) % 2 == 0) 4 else 3
-                for (dy in -2..2) {
+                val ry = if ((h / 29) % 3 == 0) 3 else 2
+                for (dy in -ry..ry) {
                     for (dx in -rx..rx) {
                         interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
                     }
                 }
-                doorway = when ((h / 19) % 3) {
-                    1 -> GridPos(anchorGx - rx, anchorGy)
-                    2 -> GridPos(anchorGx + rx, anchorGy)
-                    else -> GridPos(anchorGx, anchorGy + 2)
+                doorway = when (doorSide) {
+                    0 -> GridPos(anchorGx, anchorGy - ry)
+                    1 -> GridPos(anchorGx + rx, anchorGy)
+                    3 -> GridPos(anchorGx - rx, anchorGy)
+                    else -> GridPos(anchorGx, anchorGy + ry)
                 }
-                chestPos = if (doorway.x == anchorGx) GridPos(anchorGx, anchorGy - 1) else GridPos(anchorGx, anchorGy)
+                chestPos = when (doorSide) {
+                    0 -> GridPos(anchorGx, anchorGy + 1)
+                    1 -> GridPos(anchorGx - 1, anchorGy)
+                    3 -> GridPos(anchorGx + 1, anchorGy)
+                    else -> GridPos(anchorGx, anchorGy - 1)
+                }
             }
         }
 
@@ -1145,7 +1230,7 @@ class SurvivalWorldManager(
 
         // Pick open interior tiles away from doorway and chest for bespoke furniture
         val candidates = floor.filter {
-            it != doorway && it != chestPos && hypot((it.x - doorway.x).toFloat(), (it.y - doorway.y).toFloat()) > 1.2f
+            it != doorway && it != chestPos && hypot((it.x - doorway.x).toFloat(), (it.y - doorway.y).toFloat()) > 1.35f
         }
         val furnKinds = listOf(
             when (type) {
@@ -1164,7 +1249,7 @@ class SurvivalWorldManager(
         for ((idx, pos) in candidates.withIndex()) {
             if (furniture.size >= 3) break
             if (idx % 2 == 0 || candidates.size <= 3) {
-                furniture.add(pos to furnKinds[furniture.size % furnKinds.size])
+                furniture.add(pos to furnKinds[(furniture.size + styleVariant) % furnKinds.size])
             }
         }
 
@@ -1174,7 +1259,7 @@ class SurvivalWorldManager(
         val minY = allPoints.minOf { it.y }
         val maxY = allPoints.maxOf { it.y }
 
-        val (wallCol, roofCol, floorCol) = cabinPaletteFor(biome, type)
+        val (wallCol, roofCol, floorCol) = cabinPaletteFor(biome, type, styleVariant)
         val layout = SurfaceCabinLayout(
             id = "cab_${anchorGx}_$anchorGy",
             anchorGx = anchorGx,
@@ -1190,7 +1275,9 @@ class SurvivalWorldManager(
             wallColorArgb = wallCol,
             roofColorArgb = roofCol,
             floorColorArgb = floorCol,
-            roofShapeKind = shapeVariant
+            roofShapeKind = shapeVariant,
+            doorSide = doorSide,
+            styleVariant = styleVariant
         )
         synchronized(terrainLock) { cabinSectorCache[key] = layout }
         return layout
@@ -1234,24 +1321,35 @@ class SurvivalWorldManager(
         return SurfaceStructureInfo(cabin.styleType, cabin.anchorGx, cabin.anchorGy)
     }
 
-    private fun cabinPaletteFor(biome: BiomeType, type: SurfaceStructureType): Triple<Int, Int, Int> = when (biome) {
-        BiomeType.DESERT -> Triple(0xFFC29C6B.toInt(), 0xFFD4AD7A.toInt(), 0xFF9C7B50.toInt())
-        BiomeType.ICE_LANDS -> Triple(0xFF6B8DA8.toInt(), 0xFF8AB5D4.toInt(), 0xFF47637A.toInt())
-        BiomeType.FIRE_LANDS -> Triple(0xFF2B211E.toInt(), 0xFFA13B1E.toInt(), 0xFF211A17.toInt())
-        BiomeType.DARK_WASTES -> Triple(0xFF2E333B.toInt(), 0xFF464D59.toInt(), 0xFF23272E.toInt())
-        BiomeType.ENCHANTED_FOREST -> Triple(0xFF5D537D.toInt(), 0xFF7B63B3.toInt(), 0xFF433D5E.toInt())
-        BiomeType.CRYSTAL_CAVES -> Triple(0xFF25566E.toInt(), 0xFF3E98B8.toInt(), 0xFF1D3E4F.toInt())
-        BiomeType.MUSHROOM_WASTES -> Triple(0xFF8A4C72.toInt(), 0xFFC25E96.toInt(), 0xFF5A374C.toInt())
-        BiomeType.TOXIC_SWAMPS -> Triple(0xFF495E47.toInt(), 0xFF3C543A.toInt(), 0xFF354534.toInt())
-        BiomeType.HONEY_HIVE -> Triple(0xFFBA7A22.toInt(), 0xFFE3A232.toInt(), 0xFF9C661A.toInt())
-        BiomeType.AUTUMN_FOREST -> Triple(0xFF825035.toInt(), 0xFFB8542E.toInt(), 0xFF69422B.toInt())
-        BiomeType.CORAL_REEF -> Triple(0xFF3B7A8C.toInt(), 0xFFD96B84.toInt(), 0xFF2D5E6E.toInt())
-        BiomeType.SKY_ISLANDS -> Triple(0xFF8CA6B8.toInt(), 0xFF5BBCE0.toInt(), 0xFF6E8A9E.toInt())
-        BiomeType.LAVENDER_FIELDS, BiomeType.CHERRY_BLOSSOM -> Triple(0xFF85685A.toInt(), 0xFFA66B8A.toInt(), 0xFF6E574B.toInt())
-        else -> when (type) {
-            SurfaceStructureType.WATCHTOWER, SurfaceStructureType.MINER_POST ->
-                Triple(0xFF67707D.toInt(), 0xFF4B5566.toInt(), 0xFF535963.toInt())
-            else -> Triple(0xFF7E5739.toInt(), 0xFF9E5138.toInt(), 0xFF6E4B32.toInt())
+    private fun cabinPaletteFor(biome: BiomeType, type: SurfaceStructureType, styleVariant: Int = 0): Triple<Int, Int, Int> {
+        val base = when (biome) {
+            BiomeType.DESERT -> Triple(0xFFC29C6B.toInt(), 0xFFD4AD7A.toInt(), 0xFF9C7B50.toInt())
+            BiomeType.ICE_LANDS -> Triple(0xFF6B8DA8.toInt(), 0xFF8AB5D4.toInt(), 0xFF47637A.toInt())
+            BiomeType.FIRE_LANDS -> Triple(0xFF2B211E.toInt(), 0xFFA13B1E.toInt(), 0xFF211A17.toInt())
+            BiomeType.DARK_WASTES -> Triple(0xFF2E333B.toInt(), 0xFF464D59.toInt(), 0xFF23272E.toInt())
+            BiomeType.ENCHANTED_FOREST -> Triple(0xFF5D537D.toInt(), 0xFF7B63B3.toInt(), 0xFF433D5E.toInt())
+            BiomeType.CRYSTAL_CAVES -> Triple(0xFF25566E.toInt(), 0xFF3E98B8.toInt(), 0xFF1D3E4F.toInt())
+            BiomeType.MUSHROOM_WASTES -> Triple(0xFF8A4C72.toInt(), 0xFFC25E96.toInt(), 0xFF5A374C.toInt())
+            BiomeType.TOXIC_SWAMPS -> Triple(0xFF495E47.toInt(), 0xFF3C543A.toInt(), 0xFF354534.toInt())
+            BiomeType.HONEY_HIVE -> Triple(0xFFBA7A22.toInt(), 0xFFE3A232.toInt(), 0xFF9C661A.toInt())
+            BiomeType.AUTUMN_FOREST -> Triple(0xFF825035.toInt(), 0xFFB8542E.toInt(), 0xFF69422B.toInt())
+            BiomeType.CORAL_REEF -> Triple(0xFF3B7A8C.toInt(), 0xFFD96B84.toInt(), 0xFF2D5E6E.toInt())
+            BiomeType.SKY_ISLANDS -> Triple(0xFF8CA6B8.toInt(), 0xFF5BBCE0.toInt(), 0xFF6E8A9E.toInt())
+            BiomeType.LAVENDER_FIELDS, BiomeType.CHERRY_BLOSSOM -> Triple(0xFF85685A.toInt(), 0xFFA66B8A.toInt(), 0xFF6E574B.toInt())
+            else -> when (styleVariant % 3) {
+                1 -> Triple(0xFF67707D.toInt(), 0xFF4B5566.toInt(), 0xFF535963.toInt())
+                2 -> Triple(0xFF6E503B.toInt(), 0xFF4F7A54.toInt(), 0xFF5C4330.toInt())
+                else -> when (type) {
+                    SurfaceStructureType.WATCHTOWER, SurfaceStructureType.MINER_POST ->
+                        Triple(0xFF67707D.toInt(), 0xFF4B5566.toInt(), 0xFF535963.toInt())
+                    else -> Triple(0xFF7E5739.toInt(), 0xFF9E5138.toInt(), 0xFF6E4B32.toInt())
+                }
+            }
+        }
+        return when (styleVariant) {
+            1 -> Triple(base.first, 0xFF586578.toInt(), base.third) // slate stone roof trim
+            2 -> Triple(base.first, 0xFF9E5A36.toInt(), base.third) // warm terracotta/shingle roof trim
+            else -> base
         }
     }
 
@@ -1267,29 +1365,38 @@ class SurvivalWorldManager(
     fun getNodeAt(gx: Int, gy: Int, isUnderground: Boolean, activeDungeon: DungeonInstance? = null): ResourceNode? {
         if (isUnderground && activeDungeon != null) {
             return activeDungeon.nodes.values.firstOrNull { n ->
-                gx in n.gx until (n.gx + n.sizeTiles) && gy in n.gy until (n.gy + n.sizeTiles)
+                gx in n.gx until (n.gx + n.effectiveW) && gy in n.gy until (n.gy + n.effectiveH)
             }
         }
         val k = keyAt(false, gx, gy)
-        nodeOverrides[k]?.let { return it }
-        dynamicNodes[k]?.let { return it }
+        nodeOverrides[k]?.takeIf { it.type != ResourceNodeType.METEOR_CRATER }?.let { return it }
+        dynamicNodes[k]?.takeIf { it.type != ResourceNodeType.METEOR_CRATER }?.let { return it }
         for ((dk, dn) in dynamicNodes) {
-            if (!dn.isUnderground && dn.sizeTiles > 1 && dn.occupies(gx, gy)) {
+            if (!dn.isUnderground && dn.type != ResourceNodeType.METEOR_CRATER &&
+                (dn.effectiveW > 1 || dn.effectiveH > 1) && dn.occupies(gx, gy)
+            ) {
                 return nodeOverrides[dk] ?: dn
             }
         }
         val cx = Math.floorDiv(gx, CHUNK_SIZE)
         val cy = Math.floorDiv(gy, CHUNK_SIZE)
-        val base = getBaseSurfaceChunkNodes(cx, cy).firstOrNull { it.occupies(gx, gy) } ?: return null
-        val resolved = nodeOverrides[base.id] ?: base
-        if (!resolved.looted &&
-            resolved.type != ResourceNodeType.UNDERGROUND_ENTRANCE &&
-            resolved.type != ResourceNodeType.EVOLUTION_SHRINE &&
-            isFloorCoveredArea(resolved.gx, resolved.gy, resolved.sizeTiles, false, null)
-        ) {
-            return null
+        val base = getBaseSurfaceChunkNodes(cx, cy).firstOrNull { it.occupies(gx, gy) }
+        if (base != null) {
+            val resolved = nodeOverrides[base.id] ?: base
+            if (resolved.looted ||
+                resolved.type == ResourceNodeType.UNDERGROUND_ENTRANCE ||
+                resolved.type == ResourceNodeType.EVOLUTION_SHRINE ||
+                !isFloorCoveredArea(resolved.gx, resolved.gy, resolved.effectiveW, false, null, resolved.effectiveH)
+            ) {
+                return resolved
+            }
         }
-        return resolved
+        for ((dk, dn) in dynamicNodes) {
+            if (!dn.isUnderground && dn.type == ResourceNodeType.METEOR_CRATER && dn.occupies(gx, gy)) {
+                return nodeOverrides[dk] ?: dn
+            }
+        }
+        return null
     }
 
     fun obstacleHalfExtentAt(gx: Int, gy: Int, isUnderground: Boolean, activeDungeon: DungeonInstance? = null): Float {
@@ -1323,7 +1430,7 @@ class SurvivalWorldManager(
         val node = getNodeAt(gx, gy, isUnderground, activeDungeon) ?: return 0f
         if (!node.type.blocksMovement || node.looted || node.regrowthRemainingSec > 0f) return 0f
         return when {
-            node.sizeTiles > 1 -> 0.47f
+            node.effectiveW > 1 || node.effectiveH > 1 -> 0.47f
             node.type == ResourceNodeType.LARGE_TREE -> 0.40f
             else -> 0.34f
         }
@@ -1485,8 +1592,8 @@ class SurvivalWorldManager(
     ): List<ResourceNode> {
         if (isUnderground && activeDungeon != null) {
             return activeDungeon.nodes.values.filter { n ->
-                val endX = n.gx + n.sizeTiles - 1
-                val endY = n.gy + n.sizeTiles - 1
+                val endX = n.gx + n.effectiveW - 1
+                val endY = n.gy + n.effectiveH - 1
                 endX >= minGx && n.gx <= maxGx && endY >= minGy && n.gy <= maxGy
             }
         }
@@ -1499,14 +1606,14 @@ class SurvivalWorldManager(
         for (cy in minCy..maxCy) {
             for (cx in minCx..maxCx) {
                 for (n in getBaseSurfaceChunkNodes(cx, cy)) {
-                    val endX = n.gx + n.sizeTiles - 1
-                    val endY = n.gy + n.sizeTiles - 1
+                    val endX = n.gx + n.effectiveW - 1
+                    val endY = n.gy + n.effectiveH - 1
                     if (endX >= minGx && n.gx <= maxGx && endY >= minGy && n.gy <= maxGy) {
                         val resolved = nodeOverrides[n.id] ?: n
                         if (!resolved.looted &&
                             resolved.type != ResourceNodeType.UNDERGROUND_ENTRANCE &&
                             resolved.type != ResourceNodeType.EVOLUTION_SHRINE &&
-                            isFloorCoveredArea(resolved.gx, resolved.gy, resolved.sizeTiles, false, null)
+                            isFloorCoveredArea(resolved.gx, resolved.gy, resolved.effectiveW, false, null, resolved.effectiveH)
                         ) {
                             continue
                         }
@@ -1516,8 +1623,8 @@ class SurvivalWorldManager(
             }
         }
         for ((k, dn) in dynamicNodes) {
-            val endX = dn.gx + dn.sizeTiles - 1
-            val endY = dn.gy + dn.sizeTiles - 1
+            val endX = dn.gx + dn.effectiveW - 1
+            val endY = dn.gy + dn.effectiveH - 1
             if (!dn.isUnderground && endX >= minGx && dn.gx <= maxGx && endY >= minGy && dn.gy <= maxGy) {
                 seen[k] = nodeOverrides[k] ?: dn
             }
@@ -1537,7 +1644,7 @@ class SurvivalWorldManager(
         val maxX = baseX + CHUNK_SIZE - 1
         val maxY = baseY + CHUNK_SIZE - 1
 
-        // Precompute sector-based dungeons and shrines falling inside or having courtyards touching this chunk ONCE
+        // Precompute sector-based dungeons (9x7 courtyards) and shrines (3x3) touching this chunk
         val chunkDungeons = HashMap<Long, ResourceNode>(2)
         val nearbyCourtyardDungeons = ArrayList<GridPos>(2)
         fun considerDungeon(gx: Int, gy: Int) {
@@ -1545,16 +1652,16 @@ class SurvivalWorldManager(
             if (gx in baseX..maxX && gy in baseY..maxY) {
                 chunkDungeons[packPos(gx, gy)] = node
             }
-            if (gx in (baseX - 3)..(maxX + 3) && gy in (baseY - 3)..(maxY + 3)) {
+            if (gx in (baseX - 4)..(maxX + 4) && gy in (baseY - 4)..(maxY + 4)) {
                 nearbyCourtyardDungeons.add(GridPos(gx, gy))
             }
         }
         considerDungeon(starterDungeon1.pos.x, starterDungeon1.pos.y)
         considerDungeon(starterDungeon2.pos.x, starterDungeon2.pos.y)
-        val minDsx = Math.floorDiv(baseX - 3, DUNGEON_SECTOR_SIZE)
-        val maxDsx = Math.floorDiv(maxX + 3, DUNGEON_SECTOR_SIZE)
-        val minDsy = Math.floorDiv(baseY - 3, DUNGEON_SECTOR_SIZE)
-        val maxDsy = Math.floorDiv(maxY + 3, DUNGEON_SECTOR_SIZE)
+        val minDsx = Math.floorDiv(baseX - 4, DUNGEON_SECTOR_SIZE)
+        val maxDsx = Math.floorDiv(maxX + 4, DUNGEON_SECTOR_SIZE)
+        val minDsy = Math.floorDiv(baseY - 4, DUNGEON_SECTOR_SIZE)
+        val maxDsy = Math.floorDiv(maxY + 4, DUNGEON_SECTOR_SIZE)
         for (dsy in minDsy..maxDsy) {
             for (dsx in minDsx..maxDsx) {
                 val cand = dungeonCandidatePosInSector(dsx, dsy) ?: continue
@@ -1592,7 +1699,7 @@ class SurvivalWorldManager(
         fun isTileReservedForSpecial(tx: Int, ty: Int): Boolean {
             val tpKey = packPos(tx, ty)
             if (tpKey in chunkDungeons || tpKey in chunkShrines) return true
-            if (nearbyCourtyardDungeons.any { abs(tx - it.x) <= 2 && abs(ty - it.y) <= 2 }) return true
+            if (nearbyCourtyardDungeons.any { abs(tx - it.x) <= 4 && abs(ty - it.y) <= 3 }) return true
             if (nearbyCourtyardShrines.any { abs(tx - it.x) <= 1 && abs(ty - it.y) <= 1 }) return true
             if (hypot(tx.toFloat(), ty.toFloat()) < 4.5f) return true
             if (isInsideCabinClearing(tx, ty)) return true
@@ -1626,8 +1733,8 @@ class SurvivalWorldManager(
 
                 if (occupiedInChunk[cellIdx]) continue
 
-                // Clear 5x5 courtyard around every dungeon entrance and 3x3 courtyard around every shrine
-                if (nearbyCourtyardDungeons.any { abs(gx - it.x) <= 2 && abs(gy - it.y) <= 2 }) {
+                // Clear 9x7 architectural courtyard around every dungeon building and 3x3 courtyard around every shrine
+                if (nearbyCourtyardDungeons.any { abs(gx - it.x) <= 4 && abs(gy - it.y) <= 3 }) {
                     continue
                 }
                 if (nearbyCourtyardShrines.any { abs(gx - it.x) <= 1 && abs(gy - it.y) <= 1 }) {
@@ -1681,30 +1788,38 @@ class SurvivalWorldManager(
                 val r2 = WorldNoise.hashFloat01(gx, gy, seed + 2203L)
                 val node = SurvivalEcosystems.pickSurfaceNode(id, gx, gy, biome, r1, r2) ?: continue
 
-                if (node.sizeTiles > 1) {
-                    val maxFit = minOf(node.sizeTiles, CHUNK_SIZE - lx, CHUNK_SIZE - ly)
-                    var validSize = maxFit
-                    if (validSize > 1) {
-                        outer@ for (dy in 0 until validSize) {
-                            for (dx in 0 until validSize) {
+                val reqW = node.effectiveW
+                val reqH = node.effectiveH
+                if (reqW > 1 || reqH > 1) {
+                    fun canFitRect(w: Int, h: Int): Boolean {
+                        if (lx + w > CHUNK_SIZE || ly + h > CHUNK_SIZE) return false
+                        for (dy in 0 until h) {
+                            for (dx in 0 until w) {
                                 if (occupiedInChunk[(ly + dy) * CHUNK_SIZE + (lx + dx)] ||
                                     isTileReservedForSpecial(gx + dx, gy + dy)
                                 ) {
-                                    validSize = 1
-                                    break@outer
+                                    return false
                                 }
                             }
                         }
+                        return true
                     }
-                    if (validSize > 1) {
-                        for (dy in 0 until validSize) {
-                            for (dx in 0 until validSize) {
+                    if (canFitRect(reqW, reqH)) {
+                        for (dy in 0 until reqH) {
+                            for (dx in 0 until reqW) {
                                 occupiedInChunk[(ly + dy) * CHUNK_SIZE + (lx + dx)] = true
                             }
                         }
-                        list.add(node.copy(sizeTiles = validSize))
-                    } else {
-                        list.add(node.copy(sizeTiles = 1))
+                        list.add(node)
+                    } else if (canFitRect(2, 2)) {
+                        for (dy in 0 until 2) {
+                            for (dx in 0 until 2) {
+                                occupiedInChunk[(ly + dy) * CHUNK_SIZE + (lx + dx)] = true
+                            }
+                        }
+                        list.add(node.copy(sizeTiles = 2, sizeW = 2, sizeH = 2))
+                    } else if (node.type != ResourceNodeType.FROZEN_POND) {
+                        list.add(node.copy(sizeTiles = 1, sizeW = 1, sizeH = 1))
                     }
                 } else {
                     list.add(node)
@@ -1800,10 +1915,44 @@ class SurvivalWorldManager(
         return npc
     }
 
+    fun findNearestAvailableShrine(
+        fromGx: Int,
+        fromGy: Int,
+        completedShrineIds: Set<String>
+    ): Pair<GridPos, EvolutionBranch>? {
+        var best: Pair<GridPos, EvolutionBranch>? = null
+        var bestDist = Float.MAX_VALUE
+        fun consider(pos: GridPos, branch: EvolutionBranch) {
+            val id = keyAt(false, pos.x, pos.y)
+            if (id in completedShrineIds) return
+            val d = hypot((pos.x - fromGx).toFloat(), (pos.y - fromGy).toFloat())
+            if (d < bestDist) {
+                bestDist = d
+                best = pos to branch
+            }
+        }
+        consider(starterShrine1.pos, starterShrine1.branch)
+        consider(starterShrine2.pos, starterShrine2.branch)
+        val baseSx = Math.floorDiv(fromGx + 28, SHRINE_SECTOR_SIZE)
+        val baseSy = Math.floorDiv(fromGy + 28, SHRINE_SECTOR_SIZE)
+        for (sy in (baseSy - 10)..(baseSy + 10)) {
+            for (sx in (baseSx - 10)..(baseSx + 10)) {
+                val cand = shrineCandidateInSector(sx, sy) ?: continue
+                consider(cand.first, cand.second)
+            }
+        }
+        return best
+    }
+
     fun createMerchant(id: String, gx: Int, gy: Int, biome: BiomeType, random: Random): MerchantNpc {
         val names = listOf("Путник Тихон", "Торговец Лис", "Странник Орион", "Купец Янтарь")
         val offers = listOf(
-            MerchantOffer("buy_ancient_key", costCoins = 22, rewardItem = SurvivalItemType.ANCIENT_KEY, rewardCount = 1),
+            MerchantOffer("buy_altar_pointer", costCoins = 30, rewardItem = SurvivalItemType.ALTAR_POINTER, rewardCount = 1),
+            MerchantOffer("buy_mine_key", costCoins = 22, rewardItem = SurvivalItemType.MINE_KEY, rewardCount = 1),
+            MerchantOffer("buy_mushroom_key", costCoins = 24, rewardItem = SurvivalItemType.MUSHROOM_KEY, rewardCount = 1),
+            MerchantOffer("buy_crystal_key", costCoins = 28, rewardItem = SurvivalItemType.CRYSTAL_KEY, rewardCount = 1),
+            MerchantOffer("buy_ruins_key", costCoins = 28, rewardItem = SurvivalItemType.RUINS_KEY, rewardCount = 1),
+            MerchantOffer("buy_fire_key", costCoins = 32, rewardItem = SurvivalItemType.FIRE_KEY, rewardCount = 1),
             MerchantOffer("buy_healing_potion", costCoins = 16, rewardItem = SurvivalItemType.HEALING_POTION, rewardCount = 1),
             MerchantOffer("buy_player_teleport_potion", costCoins = 34, rewardItem = SurvivalItemType.PLAYER_TELEPORT_POTION, rewardCount = 1),
             MerchantOffer("buy_teleport_crystal", costCoins = 26, rewardItem = SurvivalItemType.TELEPORT_CRYSTAL, rewardCount = 1),

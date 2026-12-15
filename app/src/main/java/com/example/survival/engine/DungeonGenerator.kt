@@ -16,8 +16,7 @@ import kotlin.random.Random
 
 object DungeonGenerator {
 
-    private const val BULKHEAD_Y_TOP = 23
-    private const val BULKHEAD_Y_BOT = 24
+    private const val BULKHEAD_Y = 23
 
     private data class Room(val x: Int, val y: Int, val w: Int, val h: Int) {
         val cx: Int get() = x + w / 2
@@ -90,18 +89,24 @@ object DungeonGenerator {
         carveCorridorClamped(tiles, width, height, northSideRoom.cx, northSideRoom.cy, puzzleRoom.cx, puzzleRoom.cy - 2, minY = 3, maxY = 21)
         carveCorridorClamped(tiles, width, height, miniBossRoom.cx, miniBossRoom.cy, northAlcove.cx, northAlcove.cy, minY = 3, maxY = 21)
 
-        // Short landing corridor down to Bulkhead Gate
-        for (gy in (puzzleRoom.y + puzzleRoom.h) until BULKHEAD_Y_TOP) {
+        // Short open landing corridor down to 1-tile-thick architectural Bulkhead Gate (y = BULKHEAD_Y - 1 is open FLOOR)
+        for (gy in (puzzleRoom.y + puzzleRoom.h) until BULKHEAD_Y) {
             for (dx in -1..1) {
                 tiles[gy * width + (gateCx + dx)] = DungeonTileKind.FLOOR
             }
         }
 
         // ============================================================
-        // SOUTH SEALED WING (y in 26..54, reachable ONLY through PUZZLE_GATE)
+        // SOUTH SEALED WING (y in 24..54, reachable ONLY through 1-tile PUZZLE_GATE at y = 23)
         // ============================================================
-        val vaultRoom = Room(gateCx - 7, 26, 15, 8)
+        val vaultRoom = Room(gateCx - 7, 25, 15, 9)
         carveRoom(tiles, width, vaultRoom, type, rng, addPillars = false)
+        // Open vestibule directly south of PUZZLE_GATE (y = BULKHEAD_Y + 1) leading cleanly into vaultRoom
+        for (gy in (BULKHEAD_Y + 1) until vaultRoom.y) {
+            for (dx in -1..1) {
+                tiles[gy * width + (gateCx + dx)] = DungeonTileKind.FLOOR
+            }
+        }
 
         val southWestRoom = when (variantIndex) {
             0 -> Room(5, 28, 12, 9)
@@ -150,16 +155,14 @@ object DungeonGenerator {
             }
         }
 
-        // Enforce unbroken FULL-WIDTH solid WALL bulkhead on y = BULKHEAD_Y_TOP..BULKHEAD_Y_BOT,
-        // with ONLY the 3-tile wide PUZZLE_GATE at gateCx - 1 .. gateCx + 1.
-        for (by in BULKHEAD_Y_TOP..BULKHEAD_Y_BOT) {
-            for (bx in 0 until width) {
-                val idx = by * width + bx
-                tiles[idx] = if (bx in (gateCx - 1)..(gateCx + 1)) {
-                    if (puzzleSolved) DungeonTileKind.TEMP_BRIDGE else DungeonTileKind.PUZZLE_GATE
-                } else {
-                    DungeonTileKind.WALL
-                }
+        // Enforce unbroken FULL-WIDTH 1-tile-thick solid WALL bulkhead on y = BULKHEAD_Y,
+        // with ONLY the 3-tile wide PUZZLE_GATE at gateCx - 1 .. gateCx + 1 joining y=22 and y=24 directly.
+        for (bx in 0 until width) {
+            val idx = BULKHEAD_Y * width + bx
+            tiles[idx] = if (bx in (gateCx - 1)..(gateCx + 1)) {
+                if (puzzleSolved) DungeonTileKind.TEMP_BRIDGE else DungeonTileKind.PUZZLE_GATE
+            } else {
+                DungeonTileKind.WALL
             }
         }
 
@@ -192,6 +195,7 @@ object DungeonGenerator {
             id = id,
             type = type,
             room = puzzleRoom,
+            gateCx = gateCx,
             tiles = tiles,
             width = width,
             puzzleSolved = puzzleSolved,
@@ -386,6 +390,7 @@ object DungeonGenerator {
         id: String,
         type: DungeonType,
         room: Room,
+        gateCx: Int,
         tiles: Array<DungeonTileKind>,
         width: Int,
         puzzleSolved: Boolean,
@@ -455,9 +460,9 @@ object DungeonGenerator {
                 )
             }
             DungeonType.FIRE_CATACOMBS -> {
-                for (lx in (room.x + 2)..(room.x + room.w - 3)) {
-                    val idx = (room.y + room.h - 2) * width + lx
-                    if (abs(lx - room.cx) > 2 && idx in tiles.indices) {
+                for (dx in -1..1) {
+                    val idx = (BULKHEAD_Y - 1) * width + (gateCx + dx)
+                    if (idx in tiles.indices) {
                         tiles[idx] = if (puzzleSolved) DungeonTileKind.TEMP_BRIDGE else DungeonTileKind.HEATED_FLOOR
                     }
                 }

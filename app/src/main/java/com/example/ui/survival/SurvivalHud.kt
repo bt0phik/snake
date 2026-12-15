@@ -237,6 +237,53 @@ fun SurvivalHud(
                         }
                     }
 
+                    // Altar Pointer active HUD arrow indicator
+                    state.altarPointerBearing?.let { (abx, aby) ->
+                        val distTiles = kotlin.math.hypot(abx, aby).toInt().coerceAtLeast(1)
+                        val bearingRad = atan2(aby, abx)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xFF28183D).copy(alpha = 0.92f),
+                            tonalElevation = 4.dp,
+                            modifier = Modifier
+                                .border(1.dp, Color(0xFFD08CFF).copy(alpha = 0.72f), RoundedCornerShape(14.dp))
+                                .testTag("altar_pointer_indicator")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Canvas(modifier = Modifier.size(18.dp)) {
+                                    val c = Offset(size.width * 0.5f, size.height * 0.5f)
+                                    val dx = cos(bearingRad)
+                                    val dy = sin(bearingRad)
+                                    val px = -dy
+                                    val py = dx
+                                    val r = size.minDimension * 0.44f
+                                    val tip = Offset(c.x + dx * r, c.y + dy * r)
+                                    val left = Offset(c.x - dx * r * 0.65f + px * r * 0.58f, c.y - dy * r * 0.65f + py * r * 0.58f)
+                                    val notch = Offset(c.x - dx * r * 0.28f, c.y - dy * r * 0.28f)
+                                    val right = Offset(c.x - dx * r * 0.65f - px * r * 0.58f, c.y - dy * r * 0.65f - py * r * 0.58f)
+                                    val arrowPath = androidx.compose.ui.graphics.Path().apply {
+                                        moveTo(tip.x, tip.y)
+                                        lineTo(left.x, left.y)
+                                        lineTo(notch.x, notch.y)
+                                        lineTo(right.x, right.y)
+                                        close()
+                                    }
+                                    drawPath(arrowPath, Color(0xFFE0B4FF))
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Алтарь • ${distTiles}м",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFFF3DCFF),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
                     // Multiplayer Room & Teammates Bar (tap player chip to trade!)
                     if (state.multiplayerRole != MultiplayerRole.SOLO) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

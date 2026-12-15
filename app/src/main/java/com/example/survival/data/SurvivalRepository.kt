@@ -77,7 +77,9 @@ data class SurvivalSaveData(
     val exploredUndergroundKeys: List<Long> = emptyList(),
     val mapPins: List<MapPin> = emptyList(),
     val furnaces: List<FurnaceState> = emptyList(),
-    val worldGenVersion: Int = 2
+    val worldGenVersion: Int = 2,
+    val unlockedDungeonIds: Set<String> = emptySet(),
+    val altarPointerTarget: GridPos? = null
 )
 
 data class SurvivalSlotSummary(
@@ -430,6 +432,11 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             })
         }
         root.put("furnaces", furnArr)
+        root.put("unlkDuns", JSONArray(data.unlockedDungeonIds.toList()))
+        data.altarPointerTarget?.let { ptr ->
+            root.put("altarPtrX", ptr.x)
+            root.put("altarPtrY", ptr.y)
+        }
 
         return root.toString()
     }
@@ -460,6 +467,9 @@ class SurvivalRepository(private val dao: SurvivalDao) {
                 put("reg", n.regrowthRemainingSec.toDouble())
                 put("loot", n.looted)
                 if (n.sizeTiles > 1) put("sz", n.sizeTiles)
+                if (n.sizeW != n.sizeTiles) put("sw", n.sizeW)
+                if (n.sizeH != n.sizeTiles) put("sh", n.sizeH)
+                if (n.variant != 0) put("var", n.variant)
                 if (n.isScorched) put("sc", true)
             })
         }
@@ -802,6 +812,18 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             }
         }
 
+        val unlockedDungeons = mutableSetOf<String>()
+        root.optJSONArray("unlkDuns")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                arr.optString(i, "").takeIf { it.isNotEmpty() }?.let { unlockedDungeons.add(it) }
+            }
+        }
+        // Backward compatibility: dungeons already visited/persisted in pre-10.0 saves remain unlocked
+        dungeons.forEach { unlockedDungeons.add(it.id) }
+        val altarPtr = if (root.has("altarPtrX") && root.has("altarPtrY")) {
+            GridPos(root.optInt("altarPtrX"), root.optInt("altarPtrY"))
+        } else null
+
         return SurvivalSaveData(
             seed = seed,
             segments = segs.ifEmpty { (0 until 14).map { GridPos(-it, 0) } },
@@ -846,7 +868,9 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             exploredUndergroundKeys = expUg,
             mapPins = pins,
             furnaces = furnaces,
-            worldGenVersion = worldGenVersion
+            worldGenVersion = worldGenVersion,
+            unlockedDungeonIds = unlockedDungeons,
+            altarPointerTarget = altarPtr
         )
     }
 
@@ -875,6 +899,9 @@ class SurvivalRepository(private val dao: SurvivalDao) {
             val type = runCatching { ResourceNodeType.valueOf(o.optString("t", "")) }.getOrNull() ?: continue
             val nodeId = o.optString("id", "").ifBlank { continue }
             val sub = o.optString("sub", "").let { if (it.isNotEmpty()) SurvivalItemType.fromId(it) else null }
+            val sz = o.optInt("sz", 1).coerceIn(1, 5)
+            val sw = o.optInt("sw", sz).coerceIn(1, 5)
+            val sh = o.optInt("sh", sz).coerceIn(1, 5)
             list.add(
                 ResourceNode(
                     id = nodeId,
@@ -885,8 +912,11 @@ class SurvivalRepository(private val dao: SurvivalDao) {
                     subtypeItem = sub,
                     regrowthRemainingSec = o.optDouble("reg", 0.0).toFloat(),
                     looted = o.optBoolean("loot", false),
-                    sizeTiles = o.optInt("sz", 1).coerceIn(1, 5),
-                    isScorched = o.optBoolean("sc", false)
+                    sizeTiles = sz,
+                    isScorched = o.optBoolean("sc", false),
+                    sizeW = sw,
+                    sizeH = sh,
+                    variant = o.optInt("var", 0)
                 )
             )
         }

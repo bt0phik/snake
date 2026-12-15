@@ -60,6 +60,22 @@ enum class DungeonType(
         Color(0xFFFF6D3B)
     );
 
+    fun requiredKey(): SurvivalItemType = when (this) {
+        ABANDONED_MINE -> SurvivalItemType.MINE_KEY
+        MUSHROOM_DUNGEON -> SurvivalItemType.MUSHROOM_KEY
+        CRYSTAL_LABYRINTH -> SurvivalItemType.CRYSTAL_KEY
+        ANCIENT_RUINS -> SurvivalItemType.RUINS_KEY
+        FIRE_CATACOMBS -> SurvivalItemType.FIRE_KEY
+    }
+
+    fun acceptsKey(item: SurvivalItemType): Boolean = when (this) {
+        ABANDONED_MINE -> item == SurvivalItemType.MINE_KEY
+        MUSHROOM_DUNGEON -> item == SurvivalItemType.MUSHROOM_KEY
+        CRYSTAL_LABYRINTH -> item == SurvivalItemType.CRYSTAL_KEY
+        ANCIENT_RUINS -> item == SurvivalItemType.RUINS_KEY || item == SurvivalItemType.ANCIENT_KEY
+        FIRE_CATACOMBS -> item == SurvivalItemType.FIRE_KEY
+    }
+
     companion object {
         fun fromId(id: String): DungeonType = entries.firstOrNull { it.id == id } ?: ABANDONED_MINE
     }
@@ -121,7 +137,7 @@ enum class ResourceNodeType(
     COAL_VEIN("Угольная жила", requiresLoop = true, blocksMovement = true, Color(0xFF2D3138), Color(0xFF6B7382), 0.70f, requiredSnakeLength = 8),
     CRYSTAL_CLUSTER("Кристальная формация", requiresLoop = true, blocksMovement = true, Color(0xFF39E6DC), Color(0xFFC2FFF9), 0.85f, requiredSnakeLength = 10),
     OBSIDIAN_NODE("Залежи базальта", requiresLoop = true, blocksMovement = true, Color(0xFF28201E), Color(0xFFFF7A3B), 0.95f, requiredSnakeLength = 14),
-    CORAL_CLUSTER("Коралловый риф", requiresLoop = true, blocksMovement = true, Color(0xFFFF6D8A), Color(0xFF70F5FF), 0.75f, requiredSnakeLength = 8),
+    CORAL_CLUSTER("Кораллы", requiresLoop = true, blocksMovement = true, Color(0xFFFF6D8A), Color(0xFF70F5FF), 0.75f, requiredSnakeLength = 8),
     HONEY_HIVE_NODE("Пчелиный улей", requiresLoop = false, blocksMovement = false, Color(0xFFF5B82E), Color(0xFFFFF0A1)),
     NECTAR_FLOWER("Нектарный цветок", requiresLoop = false, blocksMovement = false, Color(0xFFFFD147), Color(0xFFFF8AA8)),
     SWAMP_REED("Болотный камыш", requiresLoop = false, blocksMovement = false, Color(0xFF689E4A), Color(0xFF9CD46A)),
@@ -150,6 +166,7 @@ enum class ResourceNodeType(
     CHEST_ANCIENT("Древний сундук", requiresLoop = false, blocksMovement = false, ChestTier.ANCIENT.primaryColor, ChestTier.ANCIENT.accentColor, chestTier = ChestTier.ANCIENT),
     MINECART_PROP("Старая вагонетка", requiresLoop = false, blocksMovement = true, Color(0xFF565F6B), Color(0xFFE0A958)),
     METEORITE("Метеорит", requiresLoop = true, blocksMovement = true, Color(0xFF4B475C), Color(0xFFFF8C42), 0.95f, requiredSnakeLength = 12),
+    METEOR_CRATER("Метеоритный кратер", requiresLoop = false, blocksMovement = false, Color(0xFF423A3B), Color(0xFFFF7A3B)),
     PLANTED_CROP("Росток", requiresLoop = false, blocksMovement = false, Color(0xFF63BA68), Color(0xFFA8EBA6)),
     EVOLUTION_SHRINE("Место силы", requiresLoop = false, blocksMovement = false, Color(0xFFA66BFF), Color(0xFFFFE082));
 
@@ -176,12 +193,17 @@ data class ResourceNode(
     val evolutionBranch: EvolutionBranch? = null,
     val sizeTiles: Int = 1,
     val isScorched: Boolean = false,
-    val spawnTimeSec: Float = -10f
+    val spawnTimeSec: Float = -10f,
+    val sizeW: Int = sizeTiles,
+    val sizeH: Int = sizeTiles,
+    val variant: Int = 0
 ) {
-    fun centerX(): Float = gx + (sizeTiles - 1) * 0.5f
-    fun centerY(): Float = gy + (sizeTiles - 1) * 0.5f
+    val effectiveW: Int get() = maxOf(sizeW, sizeTiles).coerceAtLeast(1)
+    val effectiveH: Int get() = maxOf(sizeH, sizeTiles).coerceAtLeast(1)
+    fun centerX(): Float = gx + (effectiveW - 1) * 0.5f
+    fun centerY(): Float = gy + (effectiveH - 1) * 0.5f
     fun occupies(tx: Int, ty: Int): Boolean =
-        tx >= gx && tx < gx + sizeTiles && ty >= gy && ty < gy + sizeTiles
+        tx >= gx && tx < gx + effectiveW && ty >= gy && ty < gy + effectiveH
 }
 
 enum class WorldDifficulty(
@@ -689,7 +711,9 @@ data class SurfaceCabinLayout(
     val wallColorArgb: Int,
     val roofColorArgb: Int,
     val floorColorArgb: Int,
-    val roofShapeKind: Int = 0
+    val roofShapeKind: Int = 0,
+    val doorSide: Int = 2, // 0=North, 1=East, 2=South, 3=West
+    val styleVariant: Int = 0
 ) {
     val minX: Int
         get() = minOf(
@@ -1036,5 +1060,7 @@ data class SurvivalRenderState(
     val lightningBolts: List<WorldLightningBolt> = emptyList(),
     val teleportEffects: List<TeleportEffectEvent> = emptyList(),
     val screenShakeMagnitude: Float = 0f,
-    val mapExploredBounds: MapExploredBounds = MapExploredBounds()
+    val mapExploredBounds: MapExploredBounds = MapExploredBounds(),
+    val altarPointerTarget: GridPos? = null,
+    val altarPointerBearing: Pair<Float, Float>? = null
 )

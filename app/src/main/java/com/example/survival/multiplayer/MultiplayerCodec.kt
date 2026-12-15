@@ -84,6 +84,9 @@ object MultiplayerCodec {
         n.dungeonType?.let { put("dt", it.id) }
         n.entranceStyle?.let { put("es", it.name) }
         if (n.sizeTiles > 1) put("sz", n.sizeTiles)
+        if (n.sizeW != n.sizeTiles) put("sw", n.sizeW)
+        if (n.sizeH != n.sizeTiles) put("sh", n.sizeH)
+        if (n.variant != 0) put("var", n.variant)
         if (n.isScorched) put("sc", true)
     }
 
@@ -92,6 +95,9 @@ object MultiplayerCodec {
         val sub = o.optString("sub", "").let { if (it.isNotEmpty()) SurvivalItemType.fromId(it) else null }
         val dt = o.optString("dt", "").let { if (it.isNotEmpty()) DungeonType.fromId(it) else null }
         val es = o.optString("es", "").let { if (it.isNotEmpty()) runCatching { DungeonEntranceStyle.valueOf(it) }.getOrNull() else null }
+        val sz = o.optInt("sz", 1).coerceIn(1, 5)
+        val sw = o.optInt("sw", sz).coerceIn(1, 5)
+        val sh = o.optInt("sh", sz).coerceIn(1, 5)
         return ResourceNode(
             id = o.getString("id"),
             gx = o.getInt("gx"),
@@ -103,8 +109,11 @@ object MultiplayerCodec {
             looted = o.optBoolean("loot", false),
             dungeonType = dt,
             entranceStyle = es,
-            sizeTiles = o.optInt("sz", 1).coerceIn(1, 5),
-            isScorched = o.optBoolean("sc", false)
+            sizeTiles = sz,
+            isScorched = o.optBoolean("sc", false),
+            sizeW = sw,
+            sizeH = sh,
+            variant = o.optInt("var", 0)
         )
     }
 

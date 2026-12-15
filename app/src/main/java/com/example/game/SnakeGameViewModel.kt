@@ -87,7 +87,7 @@ data class GameRenderState(
     val barrierMaxDurationSec: Float = 3.0f,
     val barrierSpawnProgress: Float = 1f,
     val barrierCooldownRemainingSec: Float = 0f,
-    val barrierMaxCooldownSec: Float = 6.5f,
+    val barrierMaxCooldownSec: Float = 30.0f,
     val barrierExplosions: List<BarrierExplosionEvent> = emptyList()
 )
 
@@ -139,7 +139,7 @@ class SnakeGameViewModel(
     private var ambientSpawnTimer = 0f
     private var cachedMinimap = MinimapSnapshot()
     private val barrierMaxDurationSec = 3.0f
-    private val barrierMaxCooldownSec = 6.5f
+    private val barrierMaxCooldownSec = 30.0f
     private var barrierActiveRemainingSec = 0f
     private var barrierSpawnElapsedSec = 0f
     private var barrierCooldownRemainingSec = 0f
@@ -815,6 +815,7 @@ class SnakeGameViewModel(
         val shards = ArrayList<BarrierDestroyedShard>(9)
         for (dy in -1..1) {
             for (dx in -1..1) {
+                if (dx * dx + dy * dy > 2) continue
                 val tx = impact.x + dx
                 val ty = impact.y + dy
                 val removed = worldRepo.destroyObstacleAt(tx, ty)

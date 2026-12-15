@@ -1602,21 +1602,28 @@ private fun DrawScope.drawBarrierExplosion(
     val cx = halfW + (explosion.centerGx - camX) * cell
     val cy = halfH + (explosion.centerGy - camY) * cell
 
-    // 3x3 cell blast highlight
-    val flashAlpha = (1f - p * 1.6f).coerceIn(0f, 1f)
+    // Circular radial blast wave matching destruction radius (~1.65 tiles)
+    val flashAlpha = (1f - p * 1.45f).coerceIn(0f, 1f)
     if (flashAlpha > 0.01f) {
-        drawRoundRect(
-            color = Color(0xFF42F5FF).copy(alpha = 0.24f * flashAlpha),
-            topLeft = Offset(cx - cell * 1.5f, cy - cell * 1.5f),
-            size = Size(cell * 3f, cell * 3f),
-            cornerRadius = CornerRadius(cell * 0.28f)
+        val blastRadius = cell * (0.95f + ease * 0.95f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF9DFBFF).copy(alpha = 0.42f * flashAlpha),
+                    Color(0xFF42F5FF).copy(alpha = 0.24f * flashAlpha),
+                    Color.Transparent
+                ),
+                center = Offset(cx, cy),
+                radius = blastRadius
+            ),
+            radius = blastRadius,
+            center = Offset(cx, cy)
         )
-        drawRoundRect(
-            color = Color(0xFF9DFBFF).copy(alpha = 0.45f * flashAlpha),
-            topLeft = Offset(cx - cell * 1.5f, cy - cell * 1.5f),
-            size = Size(cell * 3f, cell * 3f),
-            cornerRadius = CornerRadius(cell * 0.28f),
-            style = Stroke(width = cell * 0.06f)
+        drawCircle(
+            color = Color(0xFF9DFBFF).copy(alpha = 0.52f * flashAlpha),
+            radius = blastRadius * 0.92f,
+            center = Offset(cx, cy),
+            style = Stroke(width = cell * 0.065f)
         )
     }
 
@@ -1638,10 +1645,10 @@ private fun DrawScope.drawBarrierExplosion(
         )
     }
 
-    // Expanding circular shockwave rings covering the 3x3 radius
+    // Expanding circular shockwave rings
     drawCircle(
         color = Color(0xFF3BF5FF).copy(alpha = 0.85f * alpha),
-        radius = cell * (0.38f + ease * 1.88f),
+        radius = cell * (0.38f + ease * 1.72f),
         center = Offset(cx, cy),
         style = Stroke(width = cell * 0.14f * alpha)
     )

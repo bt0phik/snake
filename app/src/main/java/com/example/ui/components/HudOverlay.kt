@@ -240,9 +240,9 @@ private fun BarrierStatusPill(renderState: GameRenderState) {
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
     }
     val label = when {
-        isActive -> "Барьер ${ceil(active).toInt()}с"
+        isActive -> "Барьер • ${ceil(active).toInt()}с"
         isReady -> "Барьер • 2× тап"
-        else -> "Барьер ${ceil(cooldown).toInt()}с"
+        else -> "КД ${ceil(cooldown).toInt()}с"
     }
     val fraction = when {
         isActive -> (active / renderState.barrierMaxDurationSec).coerceIn(0f, 1f)
