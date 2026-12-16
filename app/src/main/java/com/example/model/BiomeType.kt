@@ -137,8 +137,8 @@ enum class BiomeType(
     LAVENDER_FIELDS(
         id = "lavender_fields",
         titleRu = "Лавандовые поля",
-        subtitleRu = "Прованский горизонт",
-        descriptionRu = "Бархатные фиалковые луга с душистыми кустами лаванды, серебристыми кипарисами и золотыми бабочками на закате.",
+        subtitleRu = "Ароматный край",
+        descriptionRu = "Нежные сиреневые поля с душистыми кустами лаванды, мягкими фиалковыми деревьями и цветами.",
         lightTile = Color(0xFFE7DAFD),
         darkTile = Color(0xFFCCB2F7),
         accentColor = Color(0xFF8352DB),

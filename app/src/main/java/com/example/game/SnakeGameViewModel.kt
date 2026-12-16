@@ -244,6 +244,7 @@ class SnakeGameViewModel(
         }
         _currentScreen.value = screen
         if (screen == ScreenRoute.LEADERBOARD && _cloudAccountState.value.isSignedIn) {
+            syncCloudProgressNow()
             refreshLeaderboard()
         }
     }
@@ -305,6 +306,7 @@ class SnakeGameViewModel(
             return
         }
         viewModelScope.launch {
+            cloudSyncJob?.join()
             if (_leaderboardUiState.value !is LeaderboardUiState.Success) {
                 _leaderboardUiState.value = LeaderboardUiState.Loading
             }

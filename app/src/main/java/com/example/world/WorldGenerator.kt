@@ -432,8 +432,8 @@ class WorldGenerator(
                 else -> DecorType.NONE
             }
             BiomeType.LAVENDER_FIELDS -> when {
-                patchNoise > 0.42f -> DecorType.LAVENDER_PATCH
-                rDecor < 0.14f -> DecorType.LAVENDER_FLOWER
+                patchNoise > 0.58f -> DecorType.LAVENDER_PATCH
+                rDecor < 0.12f -> DecorType.LAVENDER_FLOWER
                 else -> DecorType.NONE
             }
             BiomeType.DARK_WASTES -> when {

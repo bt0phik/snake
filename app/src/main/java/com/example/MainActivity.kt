@@ -82,6 +82,7 @@ import com.example.survival.model.SurvivalPanel
 import com.example.survival.multiplayer.FirestoreMultiplayerTransport
 import com.example.survival.multiplayer.attemptSilentGoogleSignIn
 import com.example.survival.multiplayer.authStateFlow
+import com.example.survival.multiplayer.isFirebaseConfigured
 import com.example.ui.components.HudOverlay
 import com.example.ui.components.WorldCanvas
 import com.example.ui.screens.CodexScreen
@@ -117,7 +118,7 @@ class MainActivity : ComponentActivity() {
                             val db = SnakeDatabase.getInstance(app)
                             val repository = LocalProgressRepository(db.progressDao())
                             val survivalRepo = SurvivalRepository(db.survivalDao())
-                            val cloudRepo = if (FirebaseApp.getApps(app).isNotEmpty()) {
+                            val cloudRepo = if (isFirebaseConfigured(app)) {
                                 runCatching {
                                     val firestoreDb = FirebaseFirestore.getInstance(
                                         app.getString(R.string.firestore_database_id)
@@ -142,7 +143,7 @@ class MainActivity : ComponentActivity() {
                                 "APPLICATION_KEY missing from CreationExtras"
                             }
                             val db = SnakeDatabase.getInstance(app)
-                            val transport = if (FirebaseApp.getApps(app).isNotEmpty()) {
+                            val transport = if (isFirebaseConfigured(app)) {
                                 runCatching {
                                     val firestoreDb = FirebaseFirestore.getInstance(
                                         app.getString(R.string.firestore_database_id)
@@ -199,7 +200,7 @@ fun SnakeWorldApp(
     }
 
     LaunchedEffect(Unit) {
-        if (FirebaseApp.getApps(appContext).isNotEmpty()) {
+        if (isFirebaseConfigured(appContext)) {
             attemptSilentGoogleSignIn(activityContext, this) { user ->
                 if (user != null) {
                     survivalViewModel.syncFirebaseAuthUser(user)

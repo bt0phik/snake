@@ -360,6 +360,9 @@ private fun DrawScope.drawSmoothTubePath(
         }
     }
 
+    val tailSpanPx = minOf(totalLen * 0.20f, cell * 1.35f)
+    val tailStartFrac = (1f - tailSpanPx / totalLen.coerceAtLeast(1f)).coerceIn(0.76f, 0.96f)
+
     for (i in 0..steps) {
         val frac = i.toFloat() / steps.toFloat()
         val dist = (frac * totalLen).coerceIn(0f, totalLen)
@@ -368,11 +371,11 @@ private fun DrawScope.drawSmoothTubePath(
         val tLen = hypot(tan.x, tan.y)
         tan = if (tLen > 0.001f) Offset(tan.x / tLen, tan.y / tLen) else Offset(1f, 0f)
 
-        // Smooth organic taper toward the tail tip
-        val tailFactor = if (frac > 0.70f) {
-            val tf = ((frac - 0.70f) / 0.30f).coerceIn(0f, 1f)
-            val smooth = tf * tf * (3f - 2f * tf)
-            1f - smooth * 0.72f
+        // Uniform plump body with a short, natural convex taper only at the very tail end
+        val bodyTaper = 1f - 0.08f * frac
+        val tailFactor = if (frac > tailStartFrac) {
+            val tf = ((frac - tailStartFrac) / (1f - tailStartFrac).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+            1f - 0.36f * (tf * tf)
         } else 1f
 
         var bulgeMult = 1f
@@ -387,7 +390,7 @@ private fun DrawScope.drawSmoothTubePath(
 
         centers.add(pos)
         tangents.add(tan)
-        radii[i] = (baseRadius * tailFactor * bulgeMult).coerceAtLeast(cell * 0.08f)
+        radii[i] = (baseRadius * bodyTaper * tailFactor * bulgeMult).coerceAtLeast(cell * 0.14f)
     }
 
     // Refine corner normals gently where curvature is high to avoid inner crease twists
@@ -414,17 +417,17 @@ private fun DrawScope.drawSmoothTubePath(
         for (i in 1..steps) {
             lineTo(leftPts[i].x, leftPts[i].y)
         }
-        // Smooth rounded tail tip cap
-        val tailTip = tailScreen + Offset(tailTan.x * tailR * 0.92f, tailTan.y * tailR * 0.92f)
+        // Compact rounded tail tip cap
+        val tailTip = tailScreen + Offset(tailTan.x * tailR * 0.58f, tailTan.y * tailR * 0.58f)
         quadraticTo(
-            tailTip.x - tailTan.y * tailR * 0.55f,
-            tailTip.y + tailTan.x * tailR * 0.55f,
+            tailTip.x - tailTan.y * tailR * 0.44f,
+            tailTip.y + tailTan.x * tailR * 0.44f,
             tailTip.x,
             tailTip.y
         )
         quadraticTo(
-            tailTip.x + tailTan.y * tailR * 0.55f,
-            tailTip.y - tailTan.x * tailR * 0.55f,
+            tailTip.x + tailTan.y * tailR * 0.44f,
+            tailTip.y - tailTan.x * tailR * 0.44f,
             rightPts[steps].x,
             rightPts[steps].y
         )

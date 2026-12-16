@@ -759,6 +759,15 @@ private fun DrawScope.drawResourceNode(
                 drawLine(veinCol, Offset(cx - rw * 0.08f, cy + rh * 0.26f), Offset(cx + rw * 0.30f, cy - rh * 0.20f), cell * 0.075f * avgMul.coerceAtMost(1.8f), StrokeCap.Round)
                 drawRoundRect(glintCol, Offset(cx - rw * 0.22f, cy - rh * 0.12f), Size(rw * 0.20f, rh * 0.18f), CornerRadius(cell * 0.05f))
                 drawRoundRect(glintCol, Offset(cx + rw * 0.08f, cy + rh * 0.04f), Size(rw * 0.18f, rh * 0.16f), CornerRadius(cell * 0.05f))
+                if (biome == BiomeType.DARK_WASTES) {
+                    drawRoundRect(
+                        Color.White.copy(alpha = 0.88f),
+                        Offset(cx - rw * 0.50f, cy - rh * 0.50f),
+                        Size(rw, rh),
+                        CornerRadius(cell * 0.18f),
+                        style = Stroke(width = (cell * 0.048f).coerceAtLeast(1.3f))
+                    )
+                }
             }
         }
 
@@ -776,6 +785,15 @@ private fun DrawScope.drawResourceNode(
                 drawRoundRect(rockAccent.copy(alpha = 0.45f), Offset(cx - rw * 0.36f, cy - rh * 0.36f), Size(rw * 0.52f, rh * 0.42f), CornerRadius(cell * 0.12f))
                 drawCircle(rockAccent, cell * 0.09f * avgMul, Offset(cx - rw * 0.18f * flipX, cy - rh * 0.12f))
                 drawCircle(rockAccent, cell * 0.065f * avgMul, Offset(cx + rw * 0.20f * flipX, cy + rh * 0.12f))
+                if (biome == BiomeType.DARK_WASTES) {
+                    drawRoundRect(
+                        Color.White.copy(alpha = 0.88f),
+                        Offset(cx - rw * 0.5f, cy - rh * 0.5f),
+                        Size(rw, rh),
+                        CornerRadius(cell * 0.18f * avgMul.coerceAtMost(1.8f)),
+                        style = Stroke(width = (cell * 0.048f).coerceAtLeast(1.3f))
+                    )
+                }
                 if (node.type == ResourceNodeType.ASH_ROCK || node.type == ResourceNodeType.BASALT_VEIN || node.type == ResourceNodeType.OBSIDIAN_NODE) {
                     val glow = 0.72f + 0.28f * sin(time * 3.5f + node.gx)
                     drawLine(
@@ -858,8 +876,14 @@ private fun DrawScope.drawResourceNode(
         ResourceNodeType.BLEAK_SHRUB -> {
             val bushCol = Color(0xFF3A3F4B)
             val twigCol = Color(0xFF5E6575)
+            val whiteOutline = Color(0xE0FFFFFF)
+            val outlineW = (cell * 0.042f).coerceAtLeast(1.2f)
             drawCircle(bushCol, cell * 0.22f * scaleVar, Offset(cx, cy + cell * 0.02f))
+            drawCircle(whiteOutline, cell * 0.22f * scaleVar, Offset(cx, cy + cell * 0.02f), style = Stroke(width = outlineW))
             drawCircle(twigCol, cell * 0.14f * scaleVar, Offset(cx - cell * 0.14f * flipX, cy - cell * 0.08f))
+            drawCircle(whiteOutline, cell * 0.14f * scaleVar, Offset(cx - cell * 0.14f * flipX, cy - cell * 0.08f), style = Stroke(width = outlineW))
+            drawLine(whiteOutline, Offset(cx, cy + cell * 0.10f), Offset(cx - cell * 0.24f * flipX, cy - cell * 0.22f), cell * 0.05f + outlineW * 1.4f, StrokeCap.Round)
+            drawLine(whiteOutline, Offset(cx, cy + cell * 0.06f), Offset(cx + cell * 0.22f * flipX, cy - cell * 0.20f), cell * 0.045f + outlineW * 1.4f, StrokeCap.Round)
             drawLine(twigCol, Offset(cx, cy + cell * 0.10f), Offset(cx - cell * 0.24f * flipX, cy - cell * 0.22f), cell * 0.05f, StrokeCap.Round)
             drawLine(twigCol, Offset(cx, cy + cell * 0.06f), Offset(cx + cell * 0.22f * flipX, cy - cell * 0.20f), cell * 0.045f, StrokeCap.Round)
         }
@@ -1155,32 +1179,22 @@ private fun DrawScope.drawResourceNode(
         }
 
         ResourceNodeType.FLOWER_PATCH -> {
-            if (biome == BiomeType.LAVENDER_FIELDS) {
-                // Tall swaying lavender spikes with fragrant violet florets
-                val sway = sin(time * 2.2f + node.gx) * cell * 0.03f
-                for (dxOff in listOf(-0.12f, 0f, 0.12f)) {
-                    val bx = cx + cell * dxOff
-                    val topY = cy - cell * (0.20f - abs(dxOff) * 0.3f) * scaleVar
-                    drawLine(Color(0xFF5D7E5B), Offset(bx, cy + cell * 0.22f), Offset(bx + sway, topY), cell * 0.038f, StrokeCap.Round)
-                    drawCircle(Color(0xFFA478EB), cell * 0.065f, Offset(bx + sway, topY + cell * 0.05f))
-                    drawCircle(Color(0xFFD5BFFF), cell * 0.055f, Offset(bx + sway * 1.2f, topY - cell * 0.02f))
+            val petalColor = when (biome) {
+                BiomeType.LAVENDER_FIELDS -> Color(0xFFB388FF)
+                BiomeType.HONEY_HIVE -> Color(0xFFFFD147)
+                BiomeType.CHERRY_BLOSSOM -> Color(0xFFFF9EC7)
+                BiomeType.SKY_ISLANDS -> Color(0xFF70F5FF)
+                else -> node.type.primaryColor
+            }
+            val centerCol = if (biome == BiomeType.LAVENDER_FIELDS) Color(0xFFF3E8FF) else node.type.accentColor
+            val petals = if (h % 2 == 0) 5 else 4
+            rotate(degrees = rotDeg * 2.5f, pivot = Offset(cx, cy)) {
+                val r = cell * 0.082f * scaleVar
+                for (k in 0 until petals) {
+                    val a = k * (2f * PI.toFloat() / petals)
+                    drawCircle(petalColor, r, Offset(cx + cos(a) * r, cy + sin(a) * r))
                 }
-            } else {
-                val petalColor = when (biome) {
-                    BiomeType.HONEY_HIVE -> Color(0xFFFFD147)
-                    BiomeType.CHERRY_BLOSSOM -> Color(0xFFFF9EC7)
-                    BiomeType.SKY_ISLANDS -> Color(0xFF70F5FF)
-                    else -> node.type.primaryColor
-                }
-                val petals = if (h % 2 == 0) 5 else 4
-                rotate(degrees = rotDeg * 2.5f, pivot = Offset(cx, cy)) {
-                    val r = cell * 0.082f * scaleVar
-                    for (k in 0 until petals) {
-                        val a = k * (2f * PI.toFloat() / petals)
-                        drawCircle(petalColor, r, Offset(cx + cos(a) * r, cy + sin(a) * r))
-                    }
-                    drawCircle(node.type.accentColor, r * 0.72f, Offset(cx, cy))
-                }
+                drawCircle(centerCol, r * 0.72f, Offset(cx, cy))
             }
         }
 
@@ -1229,10 +1243,9 @@ private fun DrawScope.drawResourceNode(
                     drawCircle(Color(0xFF66D9B2), cell * 0.055f, Offset(cx, cy + cell * 0.06f))
                 }
                 BiomeType.LAVENDER_FIELDS -> {
-                    drawLine(Color(0xFF5D7A5B), Offset(cx, cy + cell * 0.22f), Offset(cx - cell * 0.10f, cy - cell * 0.18f), cell * 0.045f, StrokeCap.Round)
-                    drawLine(Color(0xFF5D7A5B), Offset(cx, cy + cell * 0.22f), Offset(cx + cell * 0.11f, cy - cell * 0.16f), cell * 0.045f, StrokeCap.Round)
-                    drawCircle(Color(0xFFB388FF), cell * 0.08f, Offset(cx - cell * 0.10f, cy - cell * 0.18f))
-                    drawCircle(Color(0xFFE0C8FF), cell * 0.07f, Offset(cx + cell * 0.11f, cy - cell * 0.16f))
+                    drawCircle(Color(0xFF9E6CEB), cell * 0.085f, Offset(cx - cell * 0.08f, cy - cell * 0.04f))
+                    drawCircle(Color(0xFFC29CFF), cell * 0.075f, Offset(cx + cell * 0.09f, cy - cell * 0.06f))
+                    drawCircle(Color(0xFFF3E8FF), cell * 0.055f, Offset(cx, cy + cell * 0.07f))
                 }
                 BiomeType.FIRE_LANDS -> {
                     // Cinder ember-blossom
@@ -1828,11 +1841,11 @@ private fun DrawScope.drawContinuousSnake(
             }
         }
 
-        val taper = if (i > n - 4 && n > 6) {
+        val taper = if (i > n - 3 && n > 5) {
             val tailIdx = (n - 1 - i).coerceAtLeast(0)
-            0.42f + tailIdx * 0.14f
+            0.72f + tailIdx * 0.12f
         } else 1f
-        val sizeScale = ((if (i == 0) 0.90f else (0.76f - ratio * 0.18f)) * taper) + growthWave + bulgeBoost
+        val sizeScale = ((if (i == 0) 0.90f else (0.82f - ratio * 0.18f)) * taper) + growthWave + bulgeBoost
         val radius = cell * sizeScale * 0.5f
 
         val segColor = when {

@@ -1237,27 +1237,20 @@ fun DrawScope.drawBiomeStylizedTree(
             drawLine(Color(0xFF83B84E).copy(alpha = 0.85f), Offset(cx + cell * 0.20f * scale, cy - cell * 0.02f), Offset(cx + cell * 0.20f * scale, cy + cell * 0.20f * scale), cell * 0.05f, StrokeCap.Round)
         }
         BiomeType.LAVENDER_FIELDS -> {
-            // Tiered Mediterranean lavender cypress & fragrant lilac blossoms at base
-            val trunkScale = scale * (1f + (node.effectiveW - 1) * 0.28f)
-            drawRoundRect(Color(0xFF6B526E), Offset(cx - cell * 0.065f * trunkScale, cy + cell * 0.08f * trunkScale), Size(cell * 0.13f * trunkScale, cell * 0.24f * trunkScale), CornerRadius(cell * 0.04f))
-            drawCircle(Color(0xFF9C79DB).copy(alpha = 0.85f), cell * 0.12f * trunkScale, Offset(cx - cell * 0.14f * trunkScale, cy + cell * 0.18f * trunkScale))
-            drawCircle(Color(0xFFB799F2).copy(alpha = 0.85f), cell * 0.11f * trunkScale, Offset(cx + cell * 0.14f * trunkScale, cy + cell * 0.16f * trunkScale))
-            val lowTier = Path().apply {
-                moveTo(cx, cy - cell * 0.22f * trunkScale)
-                lineTo(cx + cell * 0.24f * trunkScale, cy + cell * 0.14f * trunkScale)
-                lineTo(cx - cell * 0.24f * trunkScale, cy + cell * 0.14f * trunkScale)
-                close()
-            }
-            val topTier = Path().apply {
-                moveTo(cx, cy - cell * 0.50f * trunkScale)
-                lineTo(cx + cell * 0.17f * trunkScale, cy - cell * 0.06f * trunkScale)
-                lineTo(cx - cell * 0.17f * trunkScale, cy - cell * 0.06f * trunkScale)
-                close()
-            }
-            drawPath(lowTier, Color(0xFF6D4EA0))
-            drawPath(topTier, Color(0xFF8C6BC4))
-            drawCircle(Color(0xFFD9C4FF), cell * 0.075f * trunkScale, Offset(cx - cell * 0.04f * trunkScale, cy - cell * 0.24f * trunkScale))
-            drawCircle(Color(0xFFEBDFFF), cell * 0.065f * trunkScale, Offset(cx + cell * 0.06f * trunkScale, cy - cell * 0.02f * trunkScale))
+            val s = scale * (1f + (node.effectiveW - 1) * 0.28f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(Color(0xFFCBA6FF).copy(alpha = 0.28f * nightBoost), Color.Transparent),
+                    Offset(cx, cy - cell * 0.10f * s),
+                    cell * 0.58f * s
+                ),
+                radius = cell * 0.58f * s,
+                center = Offset(cx, cy - cell * 0.10f * s)
+            )
+            drawRoundRect(Color(0xFF735449), Offset(cx - cell * 0.08f * s, cy + cell * 0.04f * s), Size(cell * 0.16f * s, cell * 0.26f * s), CornerRadius(cell * 0.04f))
+            drawCircle(Color(0xFF7D54C7), cell * 0.31f * s, Offset(cx, cy - cell * 0.15f * s))
+            drawCircle(Color(0xFFA478F0), cell * 0.21f * s, Offset(cx - cell * 0.11f * s, cy - cell * 0.20f * s))
+            drawCircle(Color(0xFFDFC7FF), cell * 0.11f * s, Offset(cx + cell * 0.10f * s, cy - cell * 0.20f * s))
         }
         BiomeType.CHERRY_BLOSSOM -> {
             drawRoundRect(Color(0xFF613D4E), Offset(cx - cell * 0.08f * scale, cy + cell * 0.04f), Size(cell * 0.16f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.04f))
@@ -1367,8 +1360,13 @@ fun DrawScope.drawBiomeStylizedTree(
             drawCircle(Color(0xFFE0FFFC), cell * 0.08f * scale, Offset(cx - cell * 0.05f * scale, cy - cell * 0.16f * scale))
         }
         BiomeType.DARK_WASTES -> {
+            val whiteOutline = Color(0xEBFFFFFF)
+            val outlinePad = (cell * 0.048f).coerceAtLeast(1.3f)
             val bark = Color(0xFF4B4F5C)
+            drawLine(whiteOutline, Offset(cx, cy - cell * 0.06f), Offset(cx - cell * 0.24f * scale, cy - cell * 0.28f * scale), cell * 0.08f + outlinePad * 1.6f, StrokeCap.Round)
+            drawLine(whiteOutline, Offset(cx, cy - cell * 0.12f), Offset(cx + cell * 0.22f * scale, cy - cell * 0.30f * scale), cell * 0.07f + outlinePad * 1.6f, StrokeCap.Round)
             drawRoundRect(bark, Offset(cx - cell * 0.07f * scale, cy - cell * 0.24f * scale), Size(cell * 0.14f * scale, cell * 0.56f * scale), CornerRadius(cell * 0.04f))
+            drawRoundRect(whiteOutline, Offset(cx - cell * 0.07f * scale, cy - cell * 0.24f * scale), Size(cell * 0.14f * scale, cell * 0.56f * scale), CornerRadius(cell * 0.04f), style = Stroke(width = outlinePad))
             drawLine(bark, Offset(cx, cy - cell * 0.06f), Offset(cx - cell * 0.24f * scale, cy - cell * 0.28f * scale), cell * 0.08f, StrokeCap.Round)
             drawLine(bark, Offset(cx, cy - cell * 0.12f), Offset(cx + cell * 0.22f * scale, cy - cell * 0.30f * scale), cell * 0.07f, StrokeCap.Round)
         }
