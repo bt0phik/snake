@@ -80,49 +80,64 @@ class SoundEngine {
 
                 track.play()
 
-                // Calm minimalist pentatonic pad chords (Fmaj7 - Dm7 - Bbmaj7 - Csus4)
+                // Lush 8-chord warm atmospheric progression (Fmaj7 - Dm9 - Bbmaj7 - C6 - Am7 - Dm7 - Gm7 - Csus4)
                 val chords = arrayOf(
-                    floatArrayOf(174.61f, 261.63f, 329.63f, 440.00f),
-                    floatArrayOf(146.83f, 220.00f, 261.63f, 349.23f),
-                    floatArrayOf(116.54f, 174.61f, 220.00f, 293.66f),
-                    floatArrayOf(130.81f, 196.00f, 261.63f, 349.23f)
+                    floatArrayOf(87.31f, 174.61f, 261.63f, 329.63f, 440.00f),
+                    floatArrayOf(73.42f, 146.83f, 220.00f, 261.63f, 329.63f),
+                    floatArrayOf(116.54f, 174.61f, 233.08f, 293.66f, 440.00f),
+                    floatArrayOf(130.81f, 196.00f, 261.63f, 329.63f, 440.00f),
+                    floatArrayOf(110.00f, 164.81f, 220.00f, 261.63f, 392.00f),
+                    floatArrayOf(73.42f, 146.83f, 220.00f, 261.63f, 349.23f),
+                    floatArrayOf(98.00f, 196.00f, 233.08f, 293.66f, 349.23f),
+                    floatArrayOf(65.41f, 130.81f, 196.00f, 261.63f, 349.23f)
                 )
+                val melodyPattern = intArrayOf(4, 2, 3, 4, 2, 1, 3, 4)
 
                 val chunkSamples = 2048
                 val pcm = ShortArray(chunkSamples)
                 var sampleIndex = 0L
-                val chordDurationSamples = sampleRate * 6L // 6 seconds per serene chord
+                val chordDurationSamples = sampleRate * 5L // 5s per chord
+                val stepDurationSamples = sampleRate / 2L // 0.5s gentle chime pulse
 
                 while (isActive && settings.musicEnabled && isForeground) {
-                    val vol = (settings.musicVolume * 0.14f).coerceIn(0f, 0.2f)
+                    val vol = (settings.musicVolume * 0.16f).coerceIn(0f, 0.24f)
                     for (i in 0 until chunkSamples) {
                         val t = sampleIndex.toDouble() / sampleRate.toDouble()
                         val chordIdx = ((sampleIndex / chordDurationSamples) % chords.size).toInt()
                         val nextChordIdx = (chordIdx + 1) % chords.size
                         val posInChord = (sampleIndex % chordDurationSamples).toFloat() / chordDurationSamples.toFloat()
 
-                        // Smooth crossfade in the final 25% of each chord
-                        val blend = if (posInChord > 0.75f) {
-                            val u = (posInChord - 0.75f) / 0.25f
+                        val blend = if (posInChord > 0.72f) {
+                            val u = (posInChord - 0.72f) / 0.28f
                             u * u * (3f - 2f * u)
                         } else 0f
 
                         val c1 = chords[chordIdx]
                         val c2 = chords[nextChordIdx]
 
-                        var sum = 0.0
-                        for (n in c1.indices) {
-                            val breath = 0.7 + 0.3 * sin(2.0 * PI * (0.14 + n * 0.03) * t)
-                            val s1 = sin(2.0 * PI * c1[n] * t) * (1.0 - blend)
-                            val s2 = sin(2.0 * PI * c2[n] * t) * blend
-                            sum += (s1 + s2) * breath * (1.0 / (1.0 + n * 0.25))
+                        // Warm deep bass root + detuned pad voices
+                        var sum = (sin(2.0 * PI * c1[0] * t) * (1.0 - blend) +
+                            sin(2.0 * PI * c2[0] * t) * blend) * 0.55
+
+                        for (n in 1 until c1.size) {
+                            val breath = 0.72 + 0.28 * sin(2.0 * PI * (0.12 + n * 0.035) * t)
+                            val vibrato = 1.0 + 0.0014 * sin(2.0 * PI * 3.8 * t + n)
+                            val s1 = (sin(2.0 * PI * c1[n] * vibrato * t) + 0.18 * sin(4.0 * PI * c1[n] * t)) * (1.0 - blend)
+                            val s2 = (sin(2.0 * PI * c2[n] * vibrato * t) + 0.18 * sin(4.0 * PI * c2[n] * t)) * blend
+                            sum += (s1 + s2) * breath * (0.68 / (1.0 + n * 0.22))
                         }
 
-                        // Subtle high sparkle shimmer
-                        val sparkleEnv = (0.5 + 0.5 * sin(2.0 * PI * 0.09 * t))
-                        sum += 0.18 * sparkleEnv * sin(2.0 * PI * c1[3] * 2.0 * t)
+                        // Soft pentatonic kalimba/bell arpeggio overlay
+                        val stepIdx = (sampleIndex / stepDurationSamples).toInt()
+                        val stepLocalT = (sampleIndex % stepDurationSamples).toDouble() / sampleRate.toDouble()
+                        val noteSlot = melodyPattern[stepIdx % melodyPattern.size]
+                        val bellFreq = c1[noteSlot.coerceIn(1, c1.lastIndex)] * 2.0
+                        val bellAttack = (stepLocalT / 0.015).coerceIn(0.0, 1.0)
+                        val bellEnv = bellAttack * exp(-4.8 * stepLocalT)
+                        val bellTone = (sin(2.0 * PI * bellFreq * t) + 0.25 * sin(4.0 * PI * bellFreq * t)) * bellEnv
+                        sum += bellTone * 0.22
 
-                        val sampleValue = (sum * 0.24 * vol * Short.MAX_VALUE).toInt()
+                        val sampleValue = (sum * 0.23 * vol * Short.MAX_VALUE).toInt()
                             .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                         pcm[i] = sampleValue.toShort()
                         sampleIndex++
@@ -309,9 +324,13 @@ class SoundEngine {
                     val len = totalSamples - start
                     for (i in 0 until len) {
                         val t = i.toFloat() / sampleRate.toFloat()
-                        val attack = (i / (sampleRate * 0.008f)).coerceIn(0f, 1f)
+                        val attack = (i / (sampleRate * 0.007f)).coerceIn(0f, 1f)
                         val env = attack * exp(-decay * t)
-                        val wave = (sin(2.0 * PI * freq * t) + 0.22 * sin(4.0 * PI * freq * t)).toFloat()
+                        val wave = (
+                            0.72 * sin(2.0 * PI * freq * t) +
+                                0.20 * sin(3.0 * PI * freq * t) +
+                                0.16 * sin(4.0 * PI * freq * t)
+                            ).toFloat()
                         val added = (wave * env * vol * Short.MAX_VALUE).toInt()
                         val pos = start + i
                         pcm[pos] = (pcm[pos] + added).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()

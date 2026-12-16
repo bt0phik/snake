@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -100,13 +101,16 @@ fun SurvivalHud(
     onDismissTrialPrompt: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val compactLandscape = maxHeight < 480.dp
+        val minimapSizeDp = if (compactLandscape) 64.dp else 80.dp
+
         // TOP STATUS BAR & MINIMAP
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = if (compactLandscape) 4.dp else 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
@@ -395,6 +399,7 @@ fun SurvivalHud(
 
                     SurvivalMinimapCard(
                         state = state,
+                        sizeDp = minimapSizeDp,
                         onClick = onOpenMapModal,
                         modifier = Modifier.testTag("survival_minimap")
                     )
@@ -601,8 +606,8 @@ fun SurvivalHud(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = if (compactLandscape) 5.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compactLandscape) 4.dp else 8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -827,7 +832,8 @@ private fun HudTabButton(
 private fun SurvivalMinimapCard(
     state: SurvivalRenderState,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    sizeDp: androidx.compose.ui.unit.Dp = 80.dp
 ) {
     Surface(
         onClick = onClick,
@@ -835,7 +841,7 @@ private fun SurvivalMinimapCard(
         color = Color(0xFF161D26).copy(alpha = 0.86f),
         tonalElevation = 4.dp,
         modifier = modifier
-            .size(80.dp)
+            .size(sizeDp)
             .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
     ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {

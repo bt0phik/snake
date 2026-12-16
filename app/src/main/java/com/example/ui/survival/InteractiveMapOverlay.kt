@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -157,10 +158,17 @@ fun InteractiveMapOverlay(
                 }
 
                 // Zoomable / Pannable Map Viewport (Fog of War preserved + tap to place/remove Pin)
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(min = 160.dp, max = 360.dp)
+                ) {
+                    val mapHeight = minOf(maxHeight, 330.dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .size(width = 500.dp, height = 330.dp)
+                        .height(mapHeight)
                         .clip(RoundedCornerShape(18.dp))
                         .background(Color(0xFF0E141D))
                         .border(
@@ -213,18 +221,11 @@ fun InteractiveMapOverlay(
                         }
                         .pointerInput(Unit) {
                             detectTransformGestures { _, pan, gestureZoom, _ ->
-                                zoom = (zoom * gestureZoom).coerceIn(0.12f, 5.0f)
+                                zoom = (zoom * gestureZoom).coerceIn(0.10f, 5.0f)
                                 val scalePx = (minOf(size.width, size.height).toFloat() / 74f) * zoom
-                                if (scalePx > 0.25f) {
-                                    val b = latestBounds
-                                    val px = latestPlayerX
-                                    val py = latestPlayerY
-                                    val minPanX = if (b.hasData) (b.minGx - px - 24f).coerceAtMost(-45f) else -140f
-                                    val maxPanX = if (b.hasData) (b.maxGx - px + 24f).coerceAtLeast(45f) else 140f
-                                    val minPanY = if (b.hasData) (b.minGy - py - 24f).coerceAtMost(-45f) else -140f
-                                    val maxPanY = if (b.hasData) (b.maxGy - py + 24f).coerceAtLeast(45f) else 140f
-                                    panX = (panX - pan.x / scalePx).coerceIn(minPanX, maxPanX)
-                                    panY = (panY - pan.y / scalePx).coerceIn(minPanY, maxPanY)
+                                if (scalePx > 0.20f) {
+                                    panX -= pan.x / scalePx
+                                    panY -= pan.y / scalePx
                                 }
                             }
                         }
@@ -235,18 +236,24 @@ fun InteractiveMapOverlay(
                         val cy = size.height * 0.5f
                         val centerWorldX = playerX + panX
                         val centerWorldY = playerY + panY
-                        val tileSpan = if (state.isUnderground) basePx * 1.15f else basePx * 2.15f
+                        val stride = state.mapTileStride.coerceAtLeast(1)
+                        val tileSpan = if (state.isUnderground) {
+                            basePx + 1.2f
+                        } else {
+                            basePx * 2f * stride + 1.2f
+                        }
+                        val bucketOffset = if (state.isUnderground) 0f else stride.toFloat() - 0.5f
 
-                        // Draw terrain explored tiles first
+                        // Draw terrain explored tiles first (aligned to bucket center, zero gaps)
                         for (t in state.mapSnapshotTiles) {
                             if (t.kind != 0) continue
-                            val sx = cx + (t.gx - centerWorldX) * basePx
-                            val sy = cy + (t.gy - centerWorldY) * basePx
+                            val sx = cx + (t.gx + bucketOffset - centerWorldX) * basePx
+                            val sy = cy + (t.gy + bucketOffset - centerWorldY) * basePx
                             if (sx < -tileSpan || sx > size.width + tileSpan || sy < -tileSpan || sy > size.height + tileSpan) continue
                             drawRect(
                                 color = Color(t.colorArgb),
                                 topLeft = Offset(sx - tileSpan * 0.5f, sy - tileSpan * 0.5f),
-                                size = Size(tileSpan + 0.5f, tileSpan + 0.5f)
+                                size = Size(tileSpan, tileSpan)
                             )
                         }
 
@@ -350,6 +357,7 @@ fun InteractiveMapOverlay(
                             Icon(Icons.Rounded.MyLocation, contentDescription = "К змейке")
                         }
                     }
+                }
                 }
 
                 // Multiplayer Teammate Selector Chips

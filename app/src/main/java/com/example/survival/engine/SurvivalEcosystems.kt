@@ -121,7 +121,7 @@ object SurvivalEcosystems {
                         val (cw, ch) = if (r1 < 0.09f) rect else 2 to 2
                         multiNode(id, gx, gy, ResourceNodeType.CRYSTAL_CLUSTER, SurvivalItemType.CRYSTAL, cw, ch, variant)
                     }
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.IRON_VEIN, SurvivalItemType.IRON_ORE, variant = variant)
+                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.CRYSTAL_CLUSTER, SurvivalItemType.CRYSTAL, variant = variant)
                 }
 
                 BiomeType.AUTUMN_FOREST -> when {
@@ -140,10 +140,10 @@ object SurvivalEcosystems {
                 }
 
                 BiomeType.LAVENDER_FIELDS -> when {
-                    isMulti && r2 < 0.60f -> multiNode(id, gx, gy, ResourceNodeType.MAGIC_TREE, SurvivalItemType.LAVENDER_WOOD, 2, 2, variant)
-                    isMulti -> multiNode(id, gx, gy, ResourceNodeType.CRYSTAL_CLUSTER, SurvivalItemType.CRYSTAL, 2, 2, variant)
-                    r2 < 0.68f -> ResourceNode(id, gx, gy, false, ResourceNodeType.MAGIC_TREE, SurvivalItemType.LAVENDER_WOOD, variant = variant)
-                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.CRYSTAL_CLUSTER, SurvivalItemType.CRYSTAL, variant = variant)
+                    isMulti && r2 < 0.72f -> multiNode(id, gx, gy, ResourceNodeType.MAGIC_TREE, SurvivalItemType.LAVENDER_WOOD, 2, 2, variant)
+                    isMulti -> multiNode(id, gx, gy, ResourceNodeType.ROCK, SurvivalItemType.STONE, 2, 2, variant)
+                    r2 < 0.80f -> ResourceNode(id, gx, gy, false, ResourceNodeType.MAGIC_TREE, SurvivalItemType.LAVENDER_WOOD, variant = variant)
+                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.ROCK, SurvivalItemType.STONE, variant = variant)
                 }
 
                 BiomeType.DARK_WASTES -> when {
@@ -240,7 +240,8 @@ object SurvivalEcosystems {
                 }
 
                 BiomeType.LAVENDER_FIELDS -> when {
-                    r2 < 0.66f -> ResourceNode(id, gx, gy, false, ResourceNodeType.FLOWER_PATCH, SurvivalItemType.FLOWER_DYE, variant = variant)
+                    r2 < 0.56f -> ResourceNode(id, gx, gy, false, ResourceNodeType.FLOWER_PATCH, SurvivalItemType.FLOWER_DYE, variant = variant)
+                    r2 < 0.80f -> ResourceNode(id, gx, gy, false, ResourceNodeType.RARE_HERB, SurvivalItemType.FLOWER_DYE, variant = variant)
                     else -> ResourceNode(id, gx, gy, false, ResourceNodeType.BERRY_BUSH, SurvivalItemType.BLUEBERRY, variant = variant)
                 }
 

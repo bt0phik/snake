@@ -48,7 +48,7 @@ data class MultiplayerLobbyState(
     val mode: MultiplayerMode = MultiplayerMode.ONLINE_CLOUD,
     val role: MultiplayerRole = MultiplayerRole.SOLO,
     val playerId: String = "",
-    val playerName: String = "Игрок",
+    val playerName: String = "",
     val selectedColorArgb: Int = LanProtocol.PRESET_PLAYER_COLORS.first(),
     val isRoomOpen: Boolean = false,
     val isScanning: Boolean = false,

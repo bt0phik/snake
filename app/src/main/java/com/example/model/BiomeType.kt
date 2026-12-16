@@ -137,13 +137,13 @@ enum class BiomeType(
     LAVENDER_FIELDS(
         id = "lavender_fields",
         titleRu = "Лавандовые поля",
-        subtitleRu = "Тихий горизонт",
-        descriptionRu = "Светло-сиреневые и нежно-фиолетовые луга с бескрайней лавандой, цветами и тихим сиянием в воздухе.",
-        lightTile = Color(0xFFDFCCFA),
-        darkTile = Color(0xFFC4A7F2),
-        accentColor = Color(0xFF936CD9),
-        particleColor = Color(0xFFCBB2FA),
-        glowColor = Color(0xFFE2D1FF),
+        subtitleRu = "Прованский горизонт",
+        descriptionRu = "Бархатные фиалковые луга с душистыми кустами лаванды, серебристыми кипарисами и золотыми бабочками на закате.",
+        lightTile = Color(0xFFE7DAFD),
+        darkTile = Color(0xFFCCB2F7),
+        accentColor = Color(0xFF8352DB),
+        particleColor = Color(0xFFE0C8FF),
+        glowColor = Color(0xFFEDDFFF),
         isDarkBiome = false
     ),
     DARK_WASTES(

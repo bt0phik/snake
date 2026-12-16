@@ -15,9 +15,11 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 class WorldRepository(
-    seed: Long = FIXED_WORLD_SEED
+    seed: Long = FIXED_WORLD_SEED,
+    private val smallBiomes: Boolean = false
 ) {
-    private var generator = WorldGenerator(seed)
+    private var generator = WorldGenerator(seed, worldGenVersion = if (smallBiomes) 2 else 1, smallBiomes = smallBiomes)
+    private var noObstacles: Boolean = false
 
     // LRU chunk cache keeping up to 120 nearby chunks in memory so backtracking is instant
     private val chunkCache = object : LinkedHashMap<Long, WorldChunk>(128, 0.75f, true) {
@@ -32,11 +34,17 @@ class WorldRepository(
     private val visitedTrailCells = HashSet<Long>(2048)
     private val discoveredSecretPositions = HashSet<Long>()
     private val spawnedRewardGroves = HashSet<Long>()
-    private val destroyedObstacles = HashSet<Long>()
+    private val destroyedObstacles = HashMap<Long, ObstacleType>()
     private val activeApples = LinkedHashMap<Long, AppleItem>()
 
-    fun resetForNewRun(seed: Long = FIXED_WORLD_SEED) {
-        generator = WorldGenerator(seed)
+    fun resetForNewRun(seed: Long = FIXED_WORLD_SEED, noObstacles: Boolean = false) {
+        this.noObstacles = noObstacles
+        generator = WorldGenerator(
+            seed = seed,
+            worldGenVersion = if (smallBiomes) 2 else 1,
+            smallBiomes = smallBiomes,
+            noObstacles = noObstacles
+        )
         chunkCache.clear()
         exploredCells.clear()
         visitedTrailCells.clear()
@@ -94,8 +102,30 @@ class WorldRepository(
         if (!isDestructibleObstacle(tile.obstacle)) return null
         val removed = tile.obstacle
         chunk.tiles[idx] = tile.copy(obstacle = ObstacleType.NONE)
-        destroyedObstacles.add(packPos(gx, gy))
+        destroyedObstacles[packPos(gx, gy)] = removed
         return removed
+    }
+
+    fun restoreDestroyedObstacle(
+        gx: Int,
+        gy: Int,
+        snakeBodySet: Set<Long> = emptySet()
+    ): ObstacleType? {
+        if (noObstacles) return null
+        val key = packPos(gx, gy)
+        val original = destroyedObstacles[key] ?: return null
+        if (key in snakeBodySet || key in activeApples) return null
+        val cx = Math.floorDiv(gx, CHUNK_SIZE)
+        val cy = Math.floorDiv(gy, CHUNK_SIZE)
+        val lx = Math.floorMod(gx, CHUNK_SIZE)
+        val ly = Math.floorMod(gy, CHUNK_SIZE)
+        val chunk = chunkCache[packPos(cx, cy)]
+        if (chunk != null) {
+            val idx = ly * CHUNK_SIZE + lx
+            chunk.tiles[idx] = chunk.tiles[idx].copy(obstacle = original)
+        }
+        destroyedObstacles.remove(key)
+        return original
     }
 
     fun ensureChunksAround(centerGx: Int, centerGy: Int, chunkRadius: Int = 2, elapsedTimeSec: Float = 0f) {
@@ -208,6 +238,8 @@ class WorldRepository(
 
     fun getApplesSnapshot(): List<AppleItem> = activeApples.values.toList()
 
+    fun hasAppleAt(gx: Int, gy: Int): Boolean = packPos(gx, gy) in activeApples
+
     fun consumeAppleAt(pos: GridPos): AppleItem? {
         return activeApples.remove(packPos(pos.x, pos.y))
     }
@@ -216,7 +248,7 @@ class WorldRepository(
         head: GridPos,
         snakeBodySet: Set<Long>,
         random: Random,
-        targetCount: Int = 24,
+        targetCount: Int = 16,
         elapsedTimeSec: Float = 0f
     ) {
         val iterator = activeApples.entries.iterator()
@@ -225,39 +257,46 @@ class WorldRepository(
             val entry = iterator.next()
             val pos = entry.value.pos
             val dist = hypot((pos.x - head.x).toFloat(), (pos.y - head.y).toFloat())
-            if (dist > 42f) {
+            if (dist > 36f) {
                 iterator.remove()
-            } else if (dist <= 13f) {
+            } else if (dist <= 14f) {
                 nearbyCount++
             }
         }
 
+        val initialSeedBudget = if (activeApples.size < 4) targetCount else 2
+        var spawnedThisStep = 0
+
         var attempts = 0
-        while (nearbyCount < 3 && attempts < 40) {
+        while (nearbyCount < 2 && spawnedThisStep < initialSeedBudget && attempts < 36) {
             attempts++
             val angle = random.nextFloat() * 6.283185f
-            val r = 4f + random.nextFloat() * 7f
+            val r = 5f + random.nextFloat() * 8f
             val ax = head.x + round(cos(angle) * r).toInt()
             val ay = head.y + round(sin(angle) * r).toInt()
-            if (tryPlaceApple(ax, ay, snakeBodySet, random, forceStarterVariety = activeApples.isEmpty(), elapsedTimeSec = elapsedTimeSec)) {
+            if (tryPlaceApple(ax, ay, head, snakeBodySet, random, forceStarterVariety = activeApples.isEmpty(), elapsedTimeSec = elapsedTimeSec)) {
                 nearbyCount++
+                spawnedThisStep++
             }
         }
 
         attempts = 0
-        while (activeApples.size < targetCount && attempts < 80) {
+        while (activeApples.size < targetCount && spawnedThisStep < initialSeedBudget && attempts < 60) {
             attempts++
             val angle = random.nextFloat() * 6.283185f
-            val r = 7f + random.nextFloat() * 20f
+            val r = 9f + random.nextFloat() * 17f
             val ax = head.x + round(cos(angle) * r).toInt()
             val ay = head.y + round(sin(angle) * r).toInt()
-            tryPlaceApple(ax, ay, snakeBodySet, random, forceStarterVariety = false, elapsedTimeSec = elapsedTimeSec)
+            if (tryPlaceApple(ax, ay, head, snakeBodySet, random, forceStarterVariety = false, elapsedTimeSec = elapsedTimeSec)) {
+                spawnedThisStep++
+            }
         }
     }
 
     private fun tryPlaceApple(
         gx: Int,
         gy: Int,
+        head: GridPos,
         snakeBodySet: Set<Long>,
         random: Random,
         forceStarterVariety: Boolean,
@@ -265,6 +304,14 @@ class WorldRepository(
     ): Boolean {
         val key = packPos(gx, gy)
         if (key in activeApples || key in snakeBodySet) return false
+        if (!forceStarterVariety && hypot((gx - head.x).toFloat(), (gy - head.y).toFloat()) < 3.2f) return false
+        if (!forceStarterVariety) {
+            for (existing in activeApples.values) {
+                if (abs(existing.pos.x - gx) <= 2 && abs(existing.pos.y - gy) <= 2) {
+                    return false
+                }
+            }
+        }
         val tile = getTile(gx, gy)
         if (tile.obstacle != ObstacleType.NONE) return false
 

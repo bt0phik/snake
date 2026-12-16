@@ -754,7 +754,10 @@ data class SurvivalQuest(
     val progress: Int,
     val rewardCoins: Int,
     val rewardXp: Int,
-    val completed: Boolean
+    val completed: Boolean,
+    val rewardSkinId: String? = null,
+    val rewardItem: SurvivalItemType? = null,
+    val rewardItemCount: Int = 0
 )
 
 data class SurvivalBuffState(
@@ -1061,6 +1064,7 @@ data class SurvivalRenderState(
     val teleportEffects: List<TeleportEffectEvent> = emptyList(),
     val screenShakeMagnitude: Float = 0f,
     val mapExploredBounds: MapExploredBounds = MapExploredBounds(),
+    val mapTileStride: Int = 1,
     val altarPointerTarget: GridPos? = null,
     val altarPointerBearing: Pair<Float, Float>? = null
 )

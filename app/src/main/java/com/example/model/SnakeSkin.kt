@@ -338,6 +338,176 @@ enum class SnakeSkin(
         bodyEndColor = Color(0xFFFFD54F),
         glowColor = Color(0x774BE6DC),
         bandColors = listOf(Color(0xFF6754D6), Color(0xFF4BE6DC), Color(0xFFFFD54F))
+    ),
+    TRAILBLAZER(
+        id = "trailblazer",
+        titleRu = "Первопроходец",
+        unlockHintRu = "Задание: Откройте 3 биома в Классике",
+        headColor = Color(0xFF3DA66C),
+        bodyStartColor = Color(0xFF7AD98A),
+        bodyEndColor = Color(0xFFE0B85A),
+        glowColor = Color(0x557AD98A),
+        bandColors = listOf(Color(0xFF3DA66C), Color(0xFF7AD98A), Color(0xFFE0B85A))
+    ),
+    CONTINENT_VOYAGER(
+        id = "continent_voyager",
+        titleRu = "Странник земель",
+        unlockHintRu = "Задание: Откройте 6 биомов в Классике",
+        headColor = Color(0xFF2D8EC4),
+        bodyStartColor = Color(0xFF6BC9F2),
+        bodyEndColor = Color(0xFF3FB87B),
+        glowColor = Color(0x556BC9F2),
+        bandColors = listOf(Color(0xFF2D8EC4), Color(0xFF6BC9F2), Color(0xFF3FB87B))
+    ),
+    WORLD_WALKER(
+        id = "world_walker",
+        titleRu = "Звезда горизонтов",
+        unlockHintRu = "Задание: Откройте 12 биомов в Классике",
+        headColor = Color(0xFF624CE0),
+        bodyStartColor = Color(0xFF53C9F0),
+        bodyEndColor = Color(0xFFF2B84B),
+        glowColor = Color(0x6653C9F0),
+        bandColors = listOf(Color(0xFF624CE0), Color(0xFF53C9F0), Color(0xFFF2B84B))
+    ),
+    CROWN_ATLAS(
+        id = "crown_atlas",
+        titleRu = "Владыка земель",
+        unlockHintRu = "Задание: Откройте все 15 биомов",
+        headColor = Color(0xFFCC8B1F),
+        bodyStartColor = Color(0xFF4AE3B5),
+        bodyEndColor = Color(0xFF4A6CF7),
+        glowColor = Color(0x77FFE066),
+        bandColors = listOf(Color(0xFFFFD54F), Color(0xFF4AE3B5), Color(0xFF4A6CF7), Color(0xFFB77CFF))
+    ),
+    RELIC_HUNTER(
+        id = "relic_hunter",
+        titleRu = "Искатель реликвий",
+        unlockHintRu = "Задание: Найдите 3 редкие находки",
+        headColor = Color(0xFF4F877D),
+        bodyStartColor = Color(0xFF83C9BA),
+        bodyEndColor = Color(0xFFE3C076),
+        glowColor = Color(0x5583C9BA),
+        bandColors = listOf(Color(0xFF4F877D), Color(0xFF83C9BA), Color(0xFFE3C076))
+    ),
+    RUIN_CHRONICLER(
+        id = "ruin_chronicler",
+        titleRu = "Летописец руин",
+        unlockHintRu = "Задание: Найдите 8 редких находок",
+        headColor = Color(0xFF596A85),
+        bodyStartColor = Color(0xFF7BE8D8),
+        bodyEndColor = Color(0xFF323C4D),
+        glowColor = Color(0x667BE8D8),
+        bandColors = listOf(Color(0xFF596A85), Color(0xFF7BE8D8), Color(0xFF323C4D))
+    ),
+    LEGEND_MASTER(
+        id = "legend_master",
+        titleRu = "Мастер легенд",
+        unlockHintRu = "Задание: Найдите 12 редких находок",
+        headColor = Color(0xFF8C4DE6),
+        bodyStartColor = Color(0xFFFFCF5C),
+        bodyEndColor = Color(0xFF40D9D0),
+        glowColor = Color(0x77FFCF5C),
+        bandColors = listOf(Color(0xFF8C4DE6), Color(0xFFFFCF5C), Color(0xFF40D9D0))
+    ),
+    SERPENT_TITAN(
+        id = "serpent_titan",
+        titleRu = "Длинный след",
+        unlockHintRu = "Задание: Достигните длины 25 в Классике",
+        headColor = Color(0xFF1F9E77),
+        bodyStartColor = Color(0xFF4CE39C),
+        bodyEndColor = Color(0xFF135C45),
+        glowColor = Color(0x664CE39C),
+        bandColors = listOf(Color(0xFF1F9E77), Color(0xFF4CE39C), Color(0xFF135C45))
+    ),
+    ORCHARD_GUARD(
+        id = "orchard_guard",
+        titleRu = "Садовник мира",
+        unlockHintRu = "Задание: Соберите 50 яблок",
+        headColor = Color(0xFFD94A38),
+        bodyStartColor = Color(0xFF66C957),
+        bodyEndColor = Color(0xFFF2B63D),
+        glowColor = Color(0x5566C957),
+        bandColors = listOf(Color(0xFFD94A38), Color(0xFF66C957), Color(0xFFF2B63D))
+    ),
+    HARVEST_PHOENIX(
+        id = "harvest_phoenix",
+        titleRu = "Феникс урожая",
+        unlockHintRu = "Задание: Соберите 100 яблок",
+        headColor = Color(0xFFE63E2E),
+        bodyStartColor = Color(0xFFFFAE38),
+        bodyEndColor = Color(0xFFFFEB7A),
+        glowColor = Color(0x77FFAE38),
+        bandColors = listOf(Color(0xFFE63E2E), Color(0xFFFFAE38), Color(0xFFFFEB7A))
+    ),
+    FOREST_RANGER(
+        id = "forest_ranger",
+        titleRu = "Лесничий",
+        unlockHintRu = "Выживание: Квест «Лесоруб»",
+        headColor = Color(0xFF3E8C49),
+        bodyStartColor = Color(0xFF8CC95B),
+        bodyEndColor = Color(0xFF735133),
+        glowColor = Color(0x558CC95B),
+        bandColors = listOf(Color(0xFF3E8C49), Color(0xFF8CC95B), Color(0xFF735133))
+    ),
+    SPORE_GUARD(
+        id = "spore_guard",
+        titleRu = "Хранитель спор",
+        unlockHintRu = "Выживание: Квест «Грибник»",
+        headColor = Color(0xFFC94B8B),
+        bodyStartColor = Color(0xFFF5A3D0),
+        bodyEndColor = Color(0xFF56D4A6),
+        glowColor = Color(0x66F5A3D0),
+        bandColors = listOf(Color(0xFFC94B8B), Color(0xFFF5A3D0), Color(0xFF56D4A6))
+    ),
+    HORIZON_SCOUT(
+        id = "horizon_scout",
+        titleRu = "Разведчик",
+        unlockHintRu = "Выживание: Квест «Первооткрыватель»",
+        headColor = Color(0xFF28A4BA),
+        bodyStartColor = Color(0xFF7AE5D8),
+        bodyEndColor = Color(0xFFE6C86E),
+        glowColor = Color(0x557AE5D8),
+        bandColors = listOf(Color(0xFF28A4BA), Color(0xFF7AE5D8), Color(0xFFE6C86E))
+    ),
+    FORGE_ARTISAN(
+        id = "forge_artisan",
+        titleRu = "Кузнец-мастер",
+        unlockHintRu = "Выживание: Квест «Мастерская»",
+        headColor = Color(0xFF5C6673),
+        bodyStartColor = Color(0xFFF28B38),
+        bodyEndColor = Color(0xFF363D47),
+        glowColor = Color(0x66F28B38),
+        bandColors = listOf(Color(0xFF5C6673), Color(0xFFF28B38), Color(0xFF363D47))
+    ),
+    CAVE_DELVER(
+        id = "cave_delver",
+        titleRu = "Тень глубин",
+        unlockHintRu = "Выживание: Квест «Исследователь глубин»",
+        headColor = Color(0xFF2C3E66),
+        bodyStartColor = Color(0xFF4BE0DE),
+        bodyEndColor = Color(0xFF1A233A),
+        glowColor = Color(0x664BE0DE),
+        bandColors = listOf(Color(0xFF2C3E66), Color(0xFF4BE0DE), Color(0xFF1A233A))
+    ),
+    BEAST_TAMER(
+        id = "beast_tamer",
+        titleRu = "Друг зверей",
+        unlockHintRu = "Выживание: Квест «Друг зверей»",
+        headColor = Color(0xFFD68836),
+        bodyStartColor = Color(0xFFFFD178),
+        bodyEndColor = Color(0xFF56B87A),
+        glowColor = Color(0x55FFD178),
+        bandColors = listOf(Color(0xFFD68836), Color(0xFFFFD178), Color(0xFF56B87A))
+    ),
+    TREASURE_BARON(
+        id = "treasure_baron",
+        titleRu = "Кладоискатель",
+        unlockHintRu = "Выживание: Квест «Искатель кладов»",
+        headColor = Color(0xFFE0A419),
+        bodyStartColor = Color(0xFFFFE566),
+        bodyEndColor = Color(0xFFBD2E59),
+        glowColor = Color(0x77FFE566),
+        bandColors = listOf(Color(0xFFE0A419), Color(0xFFFFE566), Color(0xFFBD2E59))
     );
 
     companion object {

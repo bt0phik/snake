@@ -69,6 +69,77 @@ service cloud.firestore {
         && data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    function isValidLeaderboardEntrySchema(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'highScore', 'bestLength', 'totalApples',
+          'unlockedBiomesCount', 'unlockedSkinsCount', 'selectedSkinId',
+          'survivalMaxLevel', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'highScore', 'bestLength', 'totalApples',
+          'unlockedBiomesCount', 'unlockedSkinsCount', 'selectedSkinId',
+          'survivalMaxLevel', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.highScore is int && data.highScore >= 0
+        && data.bestLength is int && data.bestLength >= 4
+        && data.totalApples is int && data.totalApples >= 0
+        && data.unlockedBiomesCount is int && data.unlockedBiomesCount >= 1
+        && data.unlockedSkinsCount is int && data.unlockedSkinsCount >= 1
+        && data.selectedSkinId is string && data.selectedSkinId.size() >= 1 && data.selectedSkinId.size() <= 40
+        && data.survivalMaxLevel is int && data.survivalMaxLevel >= 1
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCloudClassicSaveSchema(data) {
+      return data.keys().hasAll([
+          'uid', 'highScore', 'totalApplesCollected', 'bestLength', 'totalRuns',
+          'selectedSkinId', 'selectedSkinStyle', 'unlockedBiomesCsv',
+          'appleCountsJson', 'discoveredSecretsCsv', 'completedQuestsCsv',
+          'unlockedSpecialSkinsCsv', 'settingsJson', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'highScore', 'totalApplesCollected', 'bestLength', 'totalRuns',
+          'selectedSkinId', 'selectedSkinStyle', 'unlockedBiomesCsv',
+          'appleCountsJson', 'discoveredSecretsCsv', 'completedQuestsCsv',
+          'unlockedSpecialSkinsCsv', 'settingsJson', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128
+        && data.highScore is int && data.highScore >= 0
+        && data.totalApplesCollected is int && data.totalApplesCollected >= 0
+        && data.bestLength is int && data.bestLength >= 4
+        && data.totalRuns is int && data.totalRuns >= 0
+        && data.selectedSkinId is string && data.selectedSkinId.size() >= 1 && data.selectedSkinId.size() <= 40
+        && data.selectedSkinStyle is string && data.selectedSkinStyle.size() >= 1 && data.selectedSkinStyle.size() <= 24
+        && data.unlockedBiomesCsv is string && data.unlockedBiomesCsv.size() <= 4096
+        && data.appleCountsJson is string && data.appleCountsJson.size() <= 8192
+        && data.discoveredSecretsCsv is string && data.discoveredSecretsCsv.size() <= 8192
+        && data.completedQuestsCsv is string && data.completedQuestsCsv.size() <= 8192
+        && data.unlockedSpecialSkinsCsv is string && data.unlockedSpecialSkinsCsv.size() <= 8192
+        && data.settingsJson is string && data.settingsJson.size() <= 4096
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCloudSurvivalWorldSchema(data) {
+      return data.keys().hasAll([
+          'uid', 'worldKey', 'slotName', 'seed', 'level',
+          'updatedAtMs', 'statePayload', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'worldKey', 'slotName', 'seed', 'level',
+          'updatedAtMs', 'statePayload', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128
+        && data.worldKey is string && data.worldKey.size() >= 1 && data.worldKey.size() <= 64
+        && data.slotName is string && data.slotName.size() >= 1 && data.slotName.size() <= 32
+        && data.seed is int
+        && data.level is int && data.level >= 1
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && data.statePayload is string && data.statePayload.size() <= 850000
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     function isRoomMember(roomId) {
       return isAuthenticated()
         && exists(/databases/$(database)/documents/online_rooms/$(roomId))
@@ -147,6 +218,40 @@ service cloud.firestore {
         allow delete: if isRoomHost(roomId)
           || (isRoomMember(roomId) && existing().senderUid == request.auth.uid);
       }
+    }
+
+    match /leaderboard/{uid} {
+      allow get: if isAuthenticated();
+      allow list: if isAuthenticated() && resource.data.highScore >= 0;
+      allow create, update: if isAuthenticated()
+        && uid == request.auth.uid
+        && isValidLeaderboardEntrySchema(incoming())
+        && incoming().uid == request.auth.uid;
+      allow delete: if isAuthenticated() && uid == request.auth.uid;
+    }
+
+    match /users/{userId} {
+      match /cloud_saves/{saveId} {
+        allow get, list: if isAuthenticated() && request.auth.uid == userId;
+        allow create, update: if isAuthenticated()
+          && request.auth.uid == userId
+          && isValidCloudClassicSaveSchema(incoming())
+          && incoming().uid == request.auth.uid;
+        allow delete: if isAuthenticated() && request.auth.uid == userId;
+      }
+
+      match /survival_worlds/{worldKey} {
+        allow get, list: if isAuthenticated() && request.auth.uid == userId;
+        allow create, update: if isAuthenticated()
+          && request.auth.uid == userId
+          && isValidCloudSurvivalWorldSchema(incoming())
+          && incoming().uid == request.auth.uid;
+        allow delete: if isAuthenticated() && request.auth.uid == userId;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

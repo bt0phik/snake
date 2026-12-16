@@ -165,6 +165,14 @@ class SurvivalWorldManager(
         }
     }
 
+    var lastInteractiveMapStride: Int = 1
+        private set
+    private var surfaceMinGx = Int.MAX_VALUE
+    private var surfaceMaxGx = Int.MIN_VALUE
+    private var surfaceMinGy = Int.MAX_VALUE
+    private var surfaceMaxGy = Int.MIN_VALUE
+    private var hasSurfaceBounds = false
+
     fun reset(newSeed: Long, newWorldGenVersion: Int = 2) {
         synchronized(terrainLock) {
             seed = newSeed
@@ -179,6 +187,12 @@ class SurvivalWorldManager(
             chestInventories.clear()
             exploredSurface.clear()
             exploredUnderground.clear()
+            surfaceMinGx = Int.MAX_VALUE
+            surfaceMaxGx = Int.MIN_VALUE
+            surfaceMinGy = Int.MAX_VALUE
+            surfaceMaxGy = Int.MIN_VALUE
+            hasSurfaceBounds = false
+            lastInteractiveMapStride = 1
             mapPins.clear()
             creatures.clear()
             merchants.clear()
@@ -515,6 +529,34 @@ class SurvivalWorldManager(
         return out.values.toList()
     }
 
+    fun recomputeSurfaceBoundsFromSet() {
+        if (exploredSurface.isEmpty()) {
+            surfaceMinGx = Int.MAX_VALUE
+            surfaceMaxGx = Int.MIN_VALUE
+            surfaceMinGy = Int.MAX_VALUE
+            surfaceMaxGy = Int.MIN_VALUE
+            hasSurfaceBounds = false
+            return
+        }
+        var minX = Int.MAX_VALUE
+        var maxX = Int.MIN_VALUE
+        var minY = Int.MAX_VALUE
+        var maxY = Int.MIN_VALUE
+        for (packed in exploredSurface) {
+            val gx = unpackX(packed) * 2
+            val gy = unpackY(packed) * 2
+            if (gx < minX) minX = gx
+            if (gx + 1 > maxX) maxX = gx + 1
+            if (gy < minY) minY = gy
+            if (gy + 1 > maxY) maxY = gy + 1
+        }
+        surfaceMinGx = minX
+        surfaceMaxGx = maxX
+        surfaceMinGy = minY
+        surfaceMaxGy = maxY
+        hasSurfaceBounds = true
+    }
+
     fun markExploredAround(gx: Int, gy: Int, radiusTiles: Int, isUnderground: Boolean) {
         val targetSet = if (isUnderground) exploredUnderground else exploredSurface
         if (targetSet.size > 1_000_000) return
@@ -522,7 +564,24 @@ class SurvivalWorldManager(
         for (dy in -radiusTiles..radiusTiles) {
             for (dx in -radiusTiles..radiusTiles) {
                 if (dx * dx + dy * dy <= rSq) {
-                    targetSet.add(packPos(Math.floorDiv(gx + dx, 2), Math.floorDiv(gy + dy, 2)))
+                    val bx = Math.floorDiv(gx + dx, 2)
+                    val by = Math.floorDiv(gy + dy, 2)
+                    if (targetSet.add(packPos(bx, by)) && !isUnderground) {
+                        val bGx = bx * 2
+                        val bGy = by * 2
+                        if (!hasSurfaceBounds) {
+                            surfaceMinGx = bGx
+                            surfaceMaxGx = bGx + 1
+                            surfaceMinGy = bGy
+                            surfaceMaxGy = bGy + 1
+                            hasSurfaceBounds = true
+                        } else {
+                            if (bGx < surfaceMinGx) surfaceMinGx = bGx
+                            if (bGx + 1 > surfaceMaxGx) surfaceMaxGx = bGx + 1
+                            if (bGy < surfaceMinGy) surfaceMinGy = bGy
+                            if (bGy + 1 > surfaceMaxGy) surfaceMaxGy = bGy + 1
+                        }
+                    }
                 }
             }
         }
@@ -545,19 +604,14 @@ class SurvivalWorldManager(
         if (exploredSurface.isEmpty()) {
             return MapExploredBounds(fallbackX - 24, fallbackX + 24, fallbackY - 24, fallbackY + 24)
         }
-        var minGx = fallbackX
-        var maxGx = fallbackX
-        var minGy = fallbackY
-        var maxGy = fallbackY
-        for (packed in exploredSurface) {
-            val gx = unpackX(packed) * 2
-            val gy = unpackY(packed) * 2
-            if (gx < minGx) minGx = gx
-            if (gx + 1 > maxGx) maxGx = gx + 1
-            if (gy < minGy) minGy = gy
-            if (gy + 1 > maxGy) maxGy = gy + 1
+        if (!hasSurfaceBounds) {
+            recomputeSurfaceBoundsFromSet()
         }
-        return MapExploredBounds(minGx, maxGx, minGy, maxGy)
+        return if (hasSurfaceBounds) {
+            MapExploredBounds(surfaceMinGx, surfaceMaxGx, surfaceMinGy, surfaceMaxGy)
+        } else {
+            MapExploredBounds(fallbackX - 24, fallbackX + 24, fallbackY - 24, fallbackY + 24)
+        }
     }
 
     /**
@@ -586,7 +640,7 @@ class SurvivalWorldManager(
                     val tile = activeDungeon.tiles[gy * activeDungeon.width + gx]
                     if (tile == DungeonTileKind.VOID) continue
                     pts.add(SurvivalMinimapPoint(dx, dy, dungeonTileMapArgb(tile, activeDungeon.type), 0))
-                } else if (((gx + gy) and 1) == 0) {
+                } else {
                     val cabin = getSurfaceCabinForTile(gx, gy)
                     if (cabin != null) {
                         val c = if (GridPos(gx, gy) in cabin.wallPositions) {
@@ -705,6 +759,7 @@ class SurvivalWorldManager(
     ): List<MapSnapshotTile> {
         val result = ArrayList<MapSnapshotTile>(2400)
         if (isUnderground && activeDungeon != null) {
+            lastInteractiveMapStride = 1
             for (gy in 0 until activeDungeon.height) {
                 for (gx in 0 until activeDungeon.width) {
                     if (!isExplored(gx, gy, true)) continue
@@ -733,6 +788,7 @@ class SurvivalWorldManager(
         }
 
         if (exploredSurface.isEmpty()) {
+            lastInteractiveMapStride = 1
             activePins.filter { !it.isUnderground }.forEach { pin ->
                 result.add(MapSnapshotTile(pin.gx, pin.gy, pin.colorArgb, 6))
             }
@@ -749,6 +805,8 @@ class SurvivalWorldManager(
         } else {
             1
         }
+        lastInteractiveMapStride = stride
+        val emittedTerrainBuckets = if (stride > 1) HashSet<Long>(exploredSurface.size / stride + 64) else null
         for (packed in exploredSurface) {
             val bx = unpackX(packed)
             val by = unpackY(packed)
@@ -759,10 +817,23 @@ class SurvivalWorldManager(
             if (gy < minGy) minGy = gy
             if (gy + 1 > maxGy) maxGy = gy + 1
             exploredChunks.add(packPos(Math.floorDiv(gx, CHUNK_SIZE), Math.floorDiv(gy, CHUNK_SIZE)))
-            if (stride == 1 || (Math.floorMod(bx, stride) == 0 && Math.floorMod(by, stride) == 0)) {
+            if (stride == 1) {
                 result.add(MapSnapshotTile(gx, gy, surfaceTileArgb(gx, gy), 0))
+            } else {
+                val coarseX = Math.floorDiv(bx, stride)
+                val coarseY = Math.floorDiv(by, stride)
+                if (emittedTerrainBuckets!!.add(packPos(coarseX, coarseY))) {
+                    val snapGx = coarseX * stride * 2
+                    val snapGy = coarseY * stride * 2
+                    result.add(MapSnapshotTile(snapGx, snapGy, surfaceTileArgb(snapGx, snapGy), 0))
+                }
             }
         }
+        surfaceMinGx = minGx
+        surfaceMaxGx = maxGx
+        surfaceMinGy = minGy
+        surfaceMaxGy = maxGy
+        hasSurfaceBounds = true
 
         val cabins = getVisibleCabinsInArea(minGx, maxGx, minGy, maxGy)
         for (cabin in cabins) {
@@ -1428,6 +1499,7 @@ class SurvivalWorldManager(
             return 0.43f
         }
         val node = getNodeAt(gx, gy, isUnderground, activeDungeon) ?: return 0f
+        if (node.type == ResourceNodeType.EVOLUTION_SHRINE) return 0.62f
         if (!node.type.blocksMovement || node.looted || node.regrowthRemainingSec > 0f) return 0f
         return when {
             node.effectiveW > 1 || node.effectiveH > 1 -> 0.47f

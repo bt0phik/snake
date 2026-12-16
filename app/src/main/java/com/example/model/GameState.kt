@@ -7,6 +7,7 @@ enum class ScreenRoute {
     GAME,
     SURVIVAL,
     MULTIPLAYER,
+    LEADERBOARD,
     SKINS,
     CODEX,
     SETTINGS
@@ -79,7 +80,9 @@ data class AudioSettings(
     val controlMode: String = "swipe",
     val graphicsQuality: String = "high",
     val language: String = "ru",
-    val showHudHints: Boolean = true
+    val showHudHints: Boolean = true,
+    val menuSnakeCount: Int = 5,
+    val classicNoWalls: Boolean = false
 )
 
 data class PlayerProgress(
@@ -105,7 +108,7 @@ data class PlayerProgress(
         SnakeSkin.PINK_CANDY,
         SnakeSkin.GOLD_BRIGHT,
         SnakeSkin.RAINBOW_FLOW -> true
-        SnakeSkin.AMBER_DUNE -> totalApplesCollected >= 10
+        SnakeSkin.AMBER_DUNE -> totalApplesCollected >= 10 || skin.id in unlockedSpecialSkins
         SnakeSkin.AMETHYST -> BiomeType.ENCHANTED_FOREST.id in unlockedBiomes
         SnakeSkin.GLACIER -> BiomeType.ICE_LANDS.id in unlockedBiomes
         SnakeSkin.EMBER -> BiomeType.FIRE_LANDS.id in unlockedBiomes
@@ -119,13 +122,30 @@ data class PlayerProgress(
         SnakeSkin.SAKURA_SILK -> BiomeType.CHERRY_BLOSSOM.id in unlockedBiomes
         SnakeSkin.CORAL_WAVE -> BiomeType.CORAL_REEF.id in unlockedBiomes
         SnakeSkin.GOLDEN_NECTAR -> BiomeType.HONEY_HIVE.id in unlockedBiomes
-        SnakeSkin.PRISM -> (appleCollectionCounts[AppleType.RAINBOW.id] ?: 0) >= 1 || bestLength >= 25
+        SnakeSkin.PRISM -> (appleCollectionCounts[AppleType.RAINBOW.id] ?: 0) >= 1 || bestLength >= 25 || skin.id in unlockedSpecialSkins
+        SnakeSkin.TRAILBLAZER -> skin.id in unlockedSpecialSkins || "biomes_3" in completedQuests || unlockedBiomes.size >= 3
+        SnakeSkin.CONTINENT_VOYAGER -> skin.id in unlockedSpecialSkins || "biomes_6" in completedQuests || unlockedBiomes.size >= 6
+        SnakeSkin.WORLD_WALKER -> skin.id in unlockedSpecialSkins || "biomes_12" in completedQuests || unlockedBiomes.size >= 12
+        SnakeSkin.CROWN_ATLAS -> skin.id in unlockedSpecialSkins || "biomes_15" in completedQuests || unlockedBiomes.size >= 15
+        SnakeSkin.RELIC_HUNTER -> skin.id in unlockedSpecialSkins || "secrets_3" in completedQuests || discoveredSecrets.size >= 3
+        SnakeSkin.RUIN_CHRONICLER -> skin.id in unlockedSpecialSkins || "secrets_8" in completedQuests || discoveredSecrets.size >= 8
+        SnakeSkin.LEGEND_MASTER -> skin.id in unlockedSpecialSkins || "secrets_12" in completedQuests || discoveredSecrets.size >= 12
+        SnakeSkin.SERPENT_TITAN -> skin.id in unlockedSpecialSkins || "length_25" in completedQuests || bestLength >= 25
+        SnakeSkin.ORCHARD_GUARD -> skin.id in unlockedSpecialSkins || "apples_50" in completedQuests || totalApplesCollected >= 50
+        SnakeSkin.HARVEST_PHOENIX -> skin.id in unlockedSpecialSkins || "apples_100" in completedQuests || totalApplesCollected >= 100
         SnakeSkin.GOLEM_FORGE,
         SnakeSkin.SHROOM_MYCELIUM,
         SnakeSkin.CRYSTAL_WYRM,
         SnakeSkin.RUNIC_SENTINEL,
         SnakeSkin.INFERNO_WYVERN,
         SnakeSkin.ARCHITECT_GOLD,
-        SnakeSkin.PUZZLE_MASTER -> skin.id in unlockedSpecialSkins
+        SnakeSkin.PUZZLE_MASTER,
+        SnakeSkin.FOREST_RANGER,
+        SnakeSkin.SPORE_GUARD,
+        SnakeSkin.HORIZON_SCOUT,
+        SnakeSkin.FORGE_ARTISAN,
+        SnakeSkin.CAVE_DELVER,
+        SnakeSkin.BEAST_TAMER,
+        SnakeSkin.TREASURE_BARON -> skin.id in unlockedSpecialSkins
     }
 }

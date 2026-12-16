@@ -242,7 +242,7 @@ private fun BarrierStatusPill(renderState: GameRenderState) {
     val label = when {
         isActive -> "Барьер • ${ceil(active).toInt()}с"
         isReady -> "Барьер • 2× тап"
-        else -> "КД ${ceil(cooldown).toInt()}с"
+        else -> "Барьер ${ceil(cooldown).toInt()}с"
     }
     val fraction = when {
         isActive -> (active / renderState.barrierMaxDurationSec).coerceIn(0f, 1f)

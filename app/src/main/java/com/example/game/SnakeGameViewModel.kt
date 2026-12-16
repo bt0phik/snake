@@ -6,7 +6,10 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.SoundEngine
+import com.example.data.CloudProgressRepository
 import com.example.data.LocalProgressRepository
+import com.example.data.LeaderboardEntry
+import com.example.data.mergeCloudProgressMonotonic
 import com.example.model.ActiveEffects
 import com.example.model.AppleItem
 import com.example.model.AppleType
@@ -30,8 +33,11 @@ import com.example.model.SpeedEffectType
 import com.example.model.SwallowedFoodPulse
 import com.example.model.WorldBannerEvent
 import com.example.model.packPos
+import com.example.survival.data.SurvivalRepository
 import com.example.world.TileData
 import com.example.world.WorldRepository
+import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,8 +97,26 @@ data class GameRenderState(
     val barrierExplosions: List<BarrierExplosionEvent> = emptyList()
 )
 
+data class CloudAccountUiState(
+    val isSignedIn: Boolean = false,
+    val uid: String = "",
+    val displayName: String = "",
+    val isSyncing: Boolean = false,
+    val lastSyncMessage: String? = null,
+    val errorMessage: String? = null
+)
+
+sealed interface LeaderboardUiState {
+    data object SignedOut : LeaderboardUiState
+    data object Loading : LeaderboardUiState
+    data class Success(val entries: List<LeaderboardEntry>) : LeaderboardUiState
+    data class Error(val message: String) : LeaderboardUiState
+}
+
 class SnakeGameViewModel(
-    private val progressRepo: LocalProgressRepository
+    private val progressRepo: LocalProgressRepository,
+    private val survivalRepo: SurvivalRepository? = null,
+    private val cloudRepo: CloudProgressRepository? = null
 ) : ViewModel() {
 
     private val soundEngine = SoundEngine()
@@ -111,8 +135,18 @@ class SnakeGameViewModel(
     private val _renderState = MutableStateFlow(GameRenderState())
     val renderState: StateFlow<GameRenderState> = _renderState.asStateFlow()
 
+    private val _cloudAccountState = MutableStateFlow(CloudAccountUiState())
+    val cloudAccountState: StateFlow<CloudAccountUiState> = _cloudAccountState.asStateFlow()
+
+    private val _leaderboardUiState = MutableStateFlow<LeaderboardUiState>(LeaderboardUiState.SignedOut)
+    val leaderboardUiState: StateFlow<LeaderboardUiState> = _leaderboardUiState.asStateFlow()
+
+    var onSurvivalSlotsRestored: (() -> Unit)? = null
+
     private var gameLoopJob: Job? = null
     private var crashJob: Job? = null
+    private var leaderboardObserveJob: Job? = null
+    private var cloudSyncJob: Job? = null
     private val initDbJob: Job
     private val turnQueue = ArrayDeque<Direction>(2)
     private val snakeBodySet = HashSet<Long>(128)
@@ -144,6 +178,8 @@ class SnakeGameViewModel(
     private var barrierSpawnElapsedSec = 0f
     private var barrierCooldownRemainingSec = 0f
     private val barrierExplosions = ArrayList<BarrierExplosionEvent>(8)
+    private data class PendingObstacleRespawn(val gx: Int, val gy: Int, var remainingSec: Float)
+    private val pendingObstacleRespawns = ArrayList<PendingObstacleRespawn>(24)
 
     init {
         initDbJob = viewModelScope.launch {
@@ -152,8 +188,13 @@ class SnakeGameViewModel(
 
         viewModelScope.launch {
             progressRepo.observeProgress().collect { snapshot ->
+                val questSkins = snapshot.progress.completedQuests.mapNotNull { qId ->
+                    GameQuests.all.firstOrNull { it.id == qId }?.rewardSkin?.id
+                }.toSet()
                 _playerProgress.update { local ->
-                    mergeProgress(local, snapshot.progress)
+                    val merged = mergeProgress(local, snapshot.progress)
+                    if (questSkins.isEmpty()) merged
+                    else merged.copy(unlockedSpecialSkins = merged.unlockedSpecialSkins + questSkins)
                 }
                 _audioSettings.value = snapshot.audioSettings
                 soundEngine.updateSettings(snapshot.audioSettings)
@@ -202,13 +243,145 @@ class SnakeGameViewModel(
             }
         }
         _currentScreen.value = screen
+        if (screen == ScreenRoute.LEADERBOARD && _cloudAccountState.value.isSignedIn) {
+            refreshLeaderboard()
+        }
+    }
+
+    fun syncCloudForAuthUser(user: FirebaseUser?) {
+        val repo = cloudRepo
+        if (user == null || repo == null) {
+            leaderboardObserveJob?.cancel()
+            leaderboardObserveJob = null
+            _cloudAccountState.value = CloudAccountUiState(isSignedIn = false)
+            _leaderboardUiState.value = LeaderboardUiState.SignedOut
+            return
+        }
+
+        val name = user.displayName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: user.email?.substringBefore('@')?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "Игрок"
+
+        val uidChanged = _cloudAccountState.value.uid != user.uid || !_cloudAccountState.value.isSignedIn
+        _cloudAccountState.update {
+            it.copy(
+                isSignedIn = true,
+                uid = user.uid,
+                displayName = name,
+                errorMessage = null
+            )
+        }
+
+        if (uidChanged || leaderboardObserveJob == null) {
+            startObservingLeaderboard()
+            syncCloudProgressNow()
+        }
+    }
+
+    private fun startObservingLeaderboard() {
+        val repo = cloudRepo ?: return
+        leaderboardObserveJob?.cancel()
+        _leaderboardUiState.value = LeaderboardUiState.Loading
+        leaderboardObserveJob = viewModelScope.launch {
+            repo.observeLeaderboard().collect { result ->
+                result.fold(
+                    onSuccess = { list ->
+                        _leaderboardUiState.value = LeaderboardUiState.Success(list)
+                    },
+                    onFailure = { err ->
+                        _leaderboardUiState.value = LeaderboardUiState.Error(
+                            err.localizedMessage ?: "Не удалось загрузить таблицу лидеров"
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    fun refreshLeaderboard() {
+        val repo = cloudRepo ?: return
+        if (!_cloudAccountState.value.isSignedIn) {
+            _leaderboardUiState.value = LeaderboardUiState.SignedOut
+            return
+        }
+        viewModelScope.launch {
+            if (_leaderboardUiState.value !is LeaderboardUiState.Success) {
+                _leaderboardUiState.value = LeaderboardUiState.Loading
+            }
+            repo.fetchLeaderboard().fold(
+                onSuccess = { list ->
+                    _leaderboardUiState.value = LeaderboardUiState.Success(list)
+                },
+                onFailure = { err ->
+                    if (_leaderboardUiState.value !is LeaderboardUiState.Success) {
+                        _leaderboardUiState.value = LeaderboardUiState.Error(
+                            err.localizedMessage ?: "Ошибка загрузки таблицы лидеров"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun syncCloudProgressNow() {
+        val repo = cloudRepo ?: return
+        val surv = survivalRepo ?: return
+        if (repo.currentUid().isNullOrBlank()) return
+        if (cloudSyncJob?.isActive == true) return
+        cloudSyncJob = viewModelScope.launch {
+            _cloudAccountState.update { it.copy(isSyncing = true, errorMessage = null) }
+            try {
+                initDbJob.join()
+                val res = repo.syncAllProgress(
+                    localProgressRepo = progressRepo,
+                    survivalRepo = surv
+                )
+                res.fold(
+                    onSuccess = { summary ->
+                        if (summary.restoredSurvivalWorlds > 0) {
+                            onSurvivalSlotsRestored?.invoke()
+                        }
+                        val msg = buildString {
+                            append("Синхронизировано")
+                            if (summary.restoredSurvivalWorlds > 0) {
+                                append(" • восстановлено миров: ${summary.restoredSurvivalWorlds}")
+                            } else if (summary.uploadedSurvivalWorlds > 0) {
+                                append(" • загружено миров: ${summary.uploadedSurvivalWorlds}")
+                            }
+                        }
+                        _cloudAccountState.update {
+                            it.copy(isSyncing = false, lastSyncMessage = msg, errorMessage = null)
+                        }
+                    },
+                    onFailure = { err ->
+                        _cloudAccountState.update {
+                            it.copy(
+                                isSyncing = false,
+                                errorMessage = err.localizedMessage ?: "Не удалось синхронизировать с облаком"
+                            )
+                        }
+                    }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            }
+        }
+    }
+
+    private fun scheduleCloudPublishQuietly() {
+        val repo = cloudRepo ?: return
+        if (!_cloudAccountState.value.isSignedIn) return
+        syncCloudProgressNow()
     }
 
     fun startNewGame() {
         soundEngine.playUiClick()
         crashJob?.cancel()
         crashJob = null
-        worldRepo.resetForNewRun(nextRandomSeed())
+        worldRepo.resetForNewRun(
+            seed = nextRandomSeed(),
+            noObstacles = _audioSettings.value.classicNoWalls
+        )
         worldRepo.ensureChunksAround(0, 0, 2)
         worldRepo.markExploredAround(0, 0, 9)
 
@@ -238,6 +411,7 @@ class SnakeGameViewModel(
         barrierSpawnElapsedSec = 0f
         barrierCooldownRemainingSec = 0f
         barrierExplosions.clear()
+        pendingObstacleRespawns.clear()
 
         worldRepo.maintainApplesAround(snakeSegments.first(), snakeBodySet, random)
         cachedMinimap = buildMinimapSnapshot(snakeSegments.first())
@@ -419,6 +593,8 @@ class SnakeGameViewModel(
             }
         }
 
+        tickObstacleRespawns(dt)
+
         val lengthBonus = ((snakeSegments.size - 4).coerceAtLeast(0) * 0.045f).coerceAtMost(1.5f)
         var cellsPerSec = 5.35f + lengthBonus
         cellsPerSec *= when (activeEffects.speedEffect) {
@@ -496,18 +672,23 @@ class SnakeGameViewModel(
         val currentHead = snakeSegments.first()
         val nextHead = currentHead.move(currentDir)
 
-        // Self-body collision always remains lethal even when the Energy Barrier is active
-        val checkLimit = if (pendingGrowth > 0) snakeSegments.size else snakeSegments.size - 1
-        for (i in 0 until checkLimit) {
-            if (snakeSegments[i] == nextHead) {
-                triggerGameOver("Столкновение со своим телом")
-                return false
+        val rainbowImmune = activeEffects.rainbowRemainingSec > 0f
+        val noWallsMode = _audioSettings.value.classicNoWalls
+
+        // Rainbow apple grants temporary immortality (passes through own body & smashes obstacles)
+        if (!rainbowImmune) {
+            val checkLimit = if (pendingGrowth > 0) snakeSegments.size else snakeSegments.size - 1
+            for (i in 0 until checkLimit) {
+                if (snakeSegments[i] == nextHead) {
+                    triggerGameOver("Столкновение со своим телом")
+                    return false
+                }
             }
         }
 
         val hitTile = worldRepo.getTile(nextHead.x, nextHead.y)
-        if (hitTile.obstacle != ObstacleType.NONE) {
-            if (barrierActiveRemainingSec > 0f && worldRepo.isDestructibleObstacle(hitTile.obstacle)) {
+        if (hitTile.obstacle != ObstacleType.NONE && !noWallsMode) {
+            if ((barrierActiveRemainingSec > 0f || rainbowImmune) && worldRepo.isDestructibleObstacle(hitTile.obstacle)) {
                 triggerBarrierImpactExplosion(nextHead)
             } else {
                 triggerGameOver("Столкновение с препятствием")
@@ -585,6 +766,16 @@ class SnakeGameViewModel(
         )
 
         when (apple.type) {
+            AppleType.GOLDEN -> {
+                if (barrierCooldownRemainingSec > 0f) {
+                    barrierCooldownRemainingSec = (barrierCooldownRemainingSec - 5f).coerceAtLeast(0f)
+                }
+                showBanner(
+                    title = "Золотое яблоко!",
+                    subtitle = "+${apple.type.points} очков • КД барьера -5с",
+                    accent = apple.type.primaryColor
+                )
+            }
             AppleType.PURPLE, AppleType.FIRE -> {
                 activeEffects = activeEffects.copy(
                     speedEffect = SpeedEffectType.SPEED_BOOST,
@@ -603,7 +794,7 @@ class SnakeGameViewModel(
                 )
                 showBanner(
                     title = "Радужное яблоко!",
-                    subtitle = "+${apple.type.points} очков и призматическое сияние",
+                    subtitle = "+${apple.type.points} очков, бессмертие и прорыв стен",
                     accent = apple.type.primaryColor
                 )
             }
@@ -671,6 +862,7 @@ class SnakeGameViewModel(
         val maxLen = maxOf(progress.bestLength, snakeSegments.size)
 
         val newlyCompleted = mutableListOf<String>()
+        val unlockedRewards = mutableListOf<String>()
         for (quest in GameQuests.all) {
             if (quest.id in progress.completedQuests) continue
             val done = when (quest.id) {
@@ -690,9 +882,13 @@ class SnakeGameViewModel(
             }
             if (done) {
                 newlyCompleted.add(quest.id)
+                val reward = quest.rewardSkin
+                if (reward != null) {
+                    unlockedRewards.add(reward.id)
+                }
                 showBanner(
                     title = "Задание выполнено!",
-                    subtitle = quest.titleRu,
+                    subtitle = if (reward != null) "${quest.titleRu} • Облик: ${reward.titleRu}" else quest.titleRu,
                     accent = Color(0xFF4F9D7A)
                 )
             }
@@ -701,7 +897,13 @@ class SnakeGameViewModel(
         if (newlyCompleted.isNotEmpty()) {
             soundEngine.playDiscovery()
             _playerProgress.update { prev ->
-                prev.copy(completedQuests = prev.completedQuests + newlyCompleted)
+                prev.copy(
+                    completedQuests = prev.completedQuests + newlyCompleted,
+                    unlockedSpecialSkins = prev.unlockedSpecialSkins + unlockedRewards
+                )
+            }
+            for (skinId in unlockedRewards) {
+                unlockSpecialSkin(skinId)
             }
             persistUnlocksLocally()
         }
@@ -718,6 +920,7 @@ class SnakeGameViewModel(
                 highScore = maxOf(p.highScore, score),
                 bestLength = maxOf(p.bestLength, snakeSegments.size)
             )
+            scheduleCloudPublishQuietly()
         }
     }
 
@@ -754,6 +957,7 @@ class SnakeGameViewModel(
         viewModelScope.launch {
             initDbJob.join()
             progressRepo.recordRunFinished(updatedHigh, updatedLen)
+            syncCloudProgressNow()
         }
 
         _renderState.update {
@@ -822,6 +1026,9 @@ class SnakeGameViewModel(
                 if (removed != null) {
                     val colArgb = obstacleShardColorArgb(removed)
                     shards.add(BarrierDestroyedShard(gx = tx, gy = ty, colorArgb = colArgb))
+                    if (pendingObstacleRespawns.none { it.gx == tx && it.gy == ty }) {
+                        pendingObstacleRespawns.add(PendingObstacleRespawn(tx, ty, 7.5f))
+                    }
                     spawnBurstParticles(
                         wx = tx.toFloat(),
                         wy = ty.toFloat(),
@@ -878,6 +1085,33 @@ class SnakeGameViewModel(
         ObstacleType.HONEYCOMB_PILLAR -> 0xFFD98716L
         ObstacleType.AMBER_TREE -> 0xFFE39E24L
         ObstacleType.NONE -> 0xFF42F5FFL
+    }
+
+    private fun tickObstacleRespawns(dt: Float) {
+        if (pendingObstacleRespawns.isEmpty()) return
+        for (i in pendingObstacleRespawns.lastIndex downTo 0) {
+            val item = pendingObstacleRespawns[i]
+            item.remainingSec -= dt
+            if (item.remainingSec <= 0f) {
+                val key = packPos(item.gx, item.gy)
+                val occupiedBySnake = key in snakeBodySet || prevSegments.any { it.x == item.gx && it.y == item.gy }
+                val occupiedByApple = worldRepo.hasAppleAt(item.gx, item.gy)
+                if (occupiedBySnake || occupiedByApple) {
+                    item.remainingSec = 0.40f
+                } else {
+                    val restored = worldRepo.restoreDestroyedObstacle(item.gx, item.gy, snakeBodySet)
+                    pendingObstacleRespawns.removeAt(i)
+                    if (restored != null) {
+                        spawnBurstParticles(
+                            wx = item.gx.toFloat(),
+                            wy = item.gy.toFloat(),
+                            color = Color(obstacleShardColorArgb(restored).toInt()),
+                            count = 4
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun syncSnakeBodySet() {

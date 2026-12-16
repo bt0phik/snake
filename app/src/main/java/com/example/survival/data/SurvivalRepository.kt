@@ -258,6 +258,56 @@ class SurvivalRepository(private val dao: SurvivalDao) {
         saveToSlot(first?.slotId, first?.slotName, data)
     }
 
+    suspend fun getAllSlotsRaw(): List<SurvivalSlotEntity> {
+        val headers = listSlots()
+        return headers.mapNotNull { h -> dao.getSlotById(h.slotId) }
+    }
+
+    suspend fun restoreCloudSlotIfNewer(
+        slotName: String,
+        seed: Long,
+        level: Int,
+        updatedAtMs: Long,
+        statePayload: String
+    ): Boolean {
+        if (statePayload.isBlank()) return false
+        val decoded = runCatching { decodeJson(statePayload) }.getOrNull() ?: return false
+        val headers = listSlots()
+        val existingHeader = if (seed != 0L) {
+            headers.firstOrNull { it.seed == seed }
+        } else {
+            headers.firstOrNull { it.slotName == slotName }
+        }
+        if (existingHeader != null) {
+            val shouldReplace = level > existingHeader.level ||
+                (level == existingHeader.level && updatedAtMs > existingHeader.updatedAtMs + 2_000L)
+            if (!shouldReplace) return false
+            dao.upsertSlot(
+                SurvivalSlotEntity(
+                    slotId = existingHeader.slotId,
+                    slotName = slotName.trim().take(24).ifBlank { existingHeader.slotName },
+                    seed = if (seed != 0L) seed else decoded.seed,
+                    level = level.coerceAtLeast(1),
+                    updatedAtMs = updatedAtMs.coerceAtLeast(existingHeader.updatedAtMs),
+                    stateJson = statePayload
+                )
+            )
+            return true
+        } else {
+            dao.upsertSlot(
+                SurvivalSlotEntity(
+                    slotId = 0,
+                    slotName = slotName.trim().take(24).ifBlank { "Мир из облака" },
+                    seed = if (seed != 0L) seed else decoded.seed,
+                    level = level.coerceAtLeast(1),
+                    updatedAtMs = updatedAtMs.coerceAtLeast(System.currentTimeMillis()),
+                    stateJson = statePayload
+                )
+            )
+            return true
+        }
+    }
+
     suspend fun clear() {
         dao.clearSurvival()
     }

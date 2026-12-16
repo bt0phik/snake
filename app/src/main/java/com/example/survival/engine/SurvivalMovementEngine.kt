@@ -229,12 +229,12 @@ object SurvivalMovementEngine {
             val margin = 2.2f + (maxDim - 1) * 0.65f
             if (nx < minSx - margin || nx > maxSx + margin || ny < minSy - margin || ny > maxSy + margin) continue
 
-            val ratio = computeWrapRatio(points, nx, ny, maxDim)
+            val ratio = computeWrapRatio(points, nx, ny, node.effectiveW, node.effectiveH)
             if (ratio >= 0.45f) {
                 wrapRatios[node.id] = ratio
             }
             if (ratio >= 1.0f) {
-                val reqLen = node.type.requiredSnakeLength + (maxDim - 1).coerceAtLeast(0) * 5
+                val reqLen = node.type.requiredSnakeLength + (maxDim - 1).coerceAtLeast(0) * 4
                 if (points.size >= reqLen) {
                     harvestable.add(node.id)
                 } else {
@@ -249,16 +249,25 @@ object SurvivalMovementEngine {
         return computeWrapRatio(points, tx, ty) >= 1.0f
     }
 
-    fun computeWrapRatio(points: List<SnakePoint>, tx: Float, ty: Float, targetSizeTiles: Int = 1): Float {
+    fun computeWrapRatio(
+        points: List<SnakePoint>,
+        tx: Float,
+        ty: Float,
+        targetSizeW: Int = 1,
+        targetSizeH: Int = 1
+    ): Float {
         if (points.size < 5) return 0f
 
-        val sizeExpand = (targetSizeTiles.coerceAtLeast(1) - 1) * 0.58f
+        val halfW = (targetSizeW.coerceAtLeast(1) - 1) * 0.5f + 0.32f
+        val halfH = (targetSizeH.coerceAtLeast(1) - 1) * 0.5f + 0.32f
+        val maxSize = maxOf(targetSizeW, targetSizeH).coerceAtLeast(1)
+        val sizeExpand = (maxSize - 1) * 0.62f
         val outerLimit = 3.7f + sizeExpand
-        val innerLimit = 2.35f + sizeExpand
-        val gapTol = 2.2f + (targetSizeTiles.coerceAtLeast(1) - 1) * 0.65f
+        val edgeInnerLimit = 2.25f + (maxSize - 1) * 0.25f
+        val gapTol = 2.2f + (maxSize - 1) * 0.70f
 
         var totalSweep = 0.0
-        var minDist = Float.MAX_VALUE
+        var minEdgeDist = Float.MAX_VALUE
         var nearbyCount = 0
         var quadMask = 0
 
@@ -267,17 +276,23 @@ object SurvivalMovementEngine {
             val b = points[i + 1]
             val dx = a.x - tx
             val dy = a.y - ty
+            val edgeDx = maxOf(0f, abs(dx) - halfW)
+            val edgeDy = maxOf(0f, abs(dy) - halfH)
+            val edgeDist = hypot(edgeDx, edgeDy)
+            if (edgeDist < minEdgeDist) minEdgeDist = edgeDist
             val d = hypot(dx, dy)
-            if (d < minDist) minDist = d
-            if (d <= outerLimit) {
+            if (d <= outerLimit || edgeDist <= edgeInnerLimit + 0.85f) {
                 nearbyCount++
                 val q = (if (dx >= 0f) 0 else 1) or (if (dy >= 0f) 0 else 2)
                 quadMask = quadMask or (1 shl q)
 
-                val dNext = hypot(b.x - tx, b.y - ty)
-                if (dNext <= outerLimit + 0.25f) {
+                val bDx = b.x - tx
+                val bDy = b.y - ty
+                val bEdgeDist = hypot(maxOf(0f, abs(bDx) - halfW), maxOf(0f, abs(bDy) - halfH))
+                val dNext = hypot(bDx, bDy)
+                if (dNext <= outerLimit + 0.35f || bEdgeDist <= edgeInnerLimit + 1.10f) {
                     val ang1 = atan2(dy.toDouble(), dx.toDouble())
-                    val ang2 = atan2((b.y - ty).toDouble(), (b.x - tx).toDouble())
+                    val ang2 = atan2(bDy.toDouble(), bDx.toDouble())
                     var diff = ang2 - ang1
                     while (diff > PI) diff -= 2.0 * PI
                     while (diff < -PI) diff += 2.0 * PI
@@ -288,20 +303,21 @@ object SurvivalMovementEngine {
         val last = points.last()
         val ldx = last.x - tx
         val ldy = last.y - ty
+        val edgeLast = hypot(maxOf(0f, abs(ldx) - halfW), maxOf(0f, abs(ldy) - halfH))
         val dLast = hypot(ldx, ldy)
-        if (dLast < minDist) minDist = dLast
-        if (dLast <= outerLimit) {
+        if (edgeLast < minEdgeDist) minEdgeDist = edgeLast
+        if (dLast <= outerLimit || edgeLast <= edgeInnerLimit + 0.85f) {
             nearbyCount++
             val q = (if (ldx >= 0f) 0 else 1) or (if (ldy >= 0f) 0 else 2)
             quadMask = quadMask or (1 shl q)
         }
 
-        if (minDist > innerLimit || nearbyCount < 5) return 0f
+        if (minEdgeDist > edgeInnerLimit || nearbyCount < 5) return 0f
 
         val quadCount = Integer.bitCount(quadMask)
-        val targetSweep = 1.52 * PI // ~274 degrees across all 4 quadrants
+        val targetSweep = 1.50 * PI // ~270 degrees across all 4 quadrants
 
-        // Full 4-quadrant wrap (>= 274°)
+        // Full 4-quadrant wrap (>= 270°)
         if (quadCount == 4 && abs(totalSweep) >= targetSweep) {
             return 1.0f
         }

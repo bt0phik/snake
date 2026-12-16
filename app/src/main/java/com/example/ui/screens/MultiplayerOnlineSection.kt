@@ -87,7 +87,11 @@ fun MultiplayerOnlineSection(
     }
     var newWorldName by remember { mutableStateOf("") }
     var newWorldSeed by remember { mutableStateOf("") }
-    var serverName by remember(lobbyState.playerName) { mutableStateOf("Сервер ${lobbyState.playerName}") }
+    var serverName by remember(lobbyState.playerName) {
+        mutableStateOf(
+            if (lobbyState.playerName.isBlank() || lobbyState.playerName == "Игрок") "" else "Сервер ${lobbyState.playerName}"
+        )
+    }
     var isPublicServer by remember { mutableStateOf(true) }
     var joinCodeInput by remember { mutableStateOf("") }
     var copiedCodeBanner by remember { mutableStateOf(false) }

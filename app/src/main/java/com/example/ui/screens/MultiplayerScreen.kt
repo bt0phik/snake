@@ -1,11 +1,13 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +47,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,7 +84,24 @@ fun MultiplayerScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var nameInput by remember(lobbyState.playerName) { mutableStateOf(lobbyState.playerName) }
+    var nameInput by remember {
+        mutableStateOf(if (lobbyState.playerName == "Игрок") "" else lobbyState.playerName)
+    }
+    LaunchedEffect(lobbyState.playerName, lobbyState.role) {
+        if (lobbyState.role == MultiplayerRole.CLIENT &&
+            lobbyState.playerName != "Игрок" &&
+            lobbyState.playerName != nameInput
+        ) {
+            nameInput = lobbyState.playerName
+        } else if (nameInput.isEmpty() &&
+            lobbyState.playerName.isNotEmpty() &&
+            lobbyState.playerName != "Игрок" &&
+            lobbyState.isSignedIn
+        ) {
+            // Adopt Firebase display name if field wasn't manually edited yet
+            nameInput = lobbyState.playerName
+        }
+    }
     var ipInput by remember { mutableStateOf("192.168.1.") }
     var portInput by remember { mutableStateOf(LanProtocol.DEFAULT_TCP_PORT.toString()) }
 
@@ -100,21 +120,27 @@ fun MultiplayerScreen(
         onDispose { onStopDiscovery() }
     }
 
-    Box(
+    BackHandler {
+        onLeaveLobby()
+        onBackClick()
+    }
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
+        val isLandscape = maxWidth > maxHeight && maxWidth >= 620.dp
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp)
-                .widthIn(max = 560.dp)
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .widthIn(max = if (isLandscape) 1080.dp else 560.dp)
                 .align(Alignment.TopCenter),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -143,98 +169,107 @@ fun MultiplayerScreen(
                 }
             }
 
-            // Mode Switcher Tabs
-            val selectedTabIndex = if (lobbyState.mode == MultiplayerMode.ONLINE_CLOUD) 0 else 1
-            TabRow(
-                selectedTabIndex = selectedTabIndex,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            ) {
-                Tab(
-                    selected = selectedTabIndex == 0,
-                    onClick = {
-                        if (!lobbyState.isRoomOpen) onSelectMode(MultiplayerMode.ONLINE_CLOUD)
-                    },
-                    text = { Text("Онлайн-сервер") },
-                    modifier = Modifier.testTag("mp_tab_online")
-                )
-                Tab(
-                    selected = selectedTabIndex == 1,
-                    onClick = {
-                        if (!lobbyState.isRoomOpen) onSelectMode(MultiplayerMode.LOCAL_WIFI)
-                    },
-                    text = { Text("Локальная сеть Wi-Fi") },
-                    modifier = Modifier.testTag("mp_tab_lan")
-                )
+            val modeTabsBlock: @Composable () -> Unit = {
+                val selectedTabIndex = if (lobbyState.mode == MultiplayerMode.ONLINE_CLOUD) 0 else 1
+                TabRow(
+                    selectedTabIndex = selectedTabIndex,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                ) {
+                    Tab(
+                        selected = selectedTabIndex == 0,
+                        onClick = {
+                            if (!lobbyState.isRoomOpen) onSelectMode(MultiplayerMode.ONLINE_CLOUD)
+                        },
+                        text = { Text("Онлайн-сервер") },
+                        modifier = Modifier.testTag("mp_tab_online")
+                    )
+                    Tab(
+                        selected = selectedTabIndex == 1,
+                        onClick = {
+                            if (!lobbyState.isRoomOpen) onSelectMode(MultiplayerMode.LOCAL_WIFI)
+                        },
+                        text = { Text("Локальная сеть Wi-Fi") },
+                        modifier = Modifier.testTag("mp_tab_lan")
+                    )
+                }
             }
 
-            // Player Name & Snake Color Customization
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 2.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Ваш профиль", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                    OutlinedTextField(
-                        value = nameInput,
-                        onValueChange = {
-                            nameInput = it.take(18)
-                            onUpdateProfile(nameInput, lobbyState.selectedColorArgb)
-                        },
-                        label = { Text("Имя игрока") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("mp_name_field")
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        LanProtocol.PRESET_PLAYER_COLORS.forEach { argb ->
-                            val selected = lobbyState.selectedColorArgb == argb
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(argb))
-                                    .border(
-                                        width = if (selected) 3.dp else 1.dp,
-                                        color = if (selected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.4f),
-                                        shape = CircleShape
-                                    )
-                                    .clickable { onUpdateProfile(nameInput, argb) }
-                            )
+            val profileCardBlock: @Composable () -> Unit = {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Ваш профиль", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        OutlinedTextField(
+                            value = nameInput,
+                            onValueChange = {
+                                nameInput = it.take(18)
+                                onUpdateProfile(nameInput, lobbyState.selectedColorArgb)
+                            },
+                            label = { Text("Имя персонажа") },
+                            placeholder = {
+                                Text(
+                                    text = "Имя персонажа",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("mp_name_field")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            LanProtocol.PRESET_PLAYER_COLORS.forEach { argb ->
+                                val selected = lobbyState.selectedColorArgb == argb
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(argb))
+                                        .border(
+                                            width = if (selected) 3.dp else 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.4f),
+                                            shape = CircleShape
+                                        )
+                                        .clickable { onUpdateProfile(nameInput, argb) }
+                                )
+                            }
                         }
+                    }
+                }
+
+                lobbyState.errorText?.let { err ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
                     }
                 }
             }
 
-            lobbyState.errorText?.let { err ->
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(12.dp)
+            val roomsSectionBlock: @Composable () -> Unit = {
+                if (lobbyState.mode == MultiplayerMode.ONLINE_CLOUD) {
+                    MultiplayerOnlineSection(
+                        lobbyState = lobbyState,
+                        saveSlots = saveSlots,
+                        onAuthUserChanged = onAuthUserChanged,
+                        onCreateOnlineServer = onCreateOnlineServer,
+                        onEnterHostedWorld = onEnterHostedWorld,
+                        onJoinOnlineByCode = onJoinOnlineByCode,
+                        onLeaveLobby = onLeaveLobby
                     )
-                }
-            }
-
-            if (lobbyState.mode == MultiplayerMode.ONLINE_CLOUD) {
-                MultiplayerOnlineSection(
-                    lobbyState = lobbyState,
-                    saveSlots = saveSlots,
-                    onAuthUserChanged = onAuthUserChanged,
-                    onCreateOnlineServer = onCreateOnlineServer,
-                    onEnterHostedWorld = onEnterHostedWorld,
-                    onJoinOnlineByCode = onJoinOnlineByCode,
-                    onLeaveLobby = onLeaveLobby
-                )
-            } else {
+                } else {
                 // LOCAL WIFI SECTION
                 if (lobbyState.role == MultiplayerRole.HOST && lobbyState.isRoomOpen && !lobbyState.isOnlineSession) {
                     Surface(
@@ -454,6 +489,46 @@ fun MultiplayerScreen(
                             }
                         }
                     }
+                }
+            }
+            }
+
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.85f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        modeTabsBlock()
+                        profileCardBlock()
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1.15f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        roomsSectionBlock()
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    modeTabsBlock()
+                    profileCardBlock()
+                    roomsSectionBlock()
                 }
             }
         }

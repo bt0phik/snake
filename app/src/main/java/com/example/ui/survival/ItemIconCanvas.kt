@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.survival.model.EquipmentSlot
@@ -82,12 +83,19 @@ fun ItemVectorIcon(
     }
 }
 
-fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
-    val w = size.width
-    val h = size.height
+fun DrawScope.drawProceduralItemVector(
+    item: SurvivalItemType,
+    boxWidth: Float = size.width,
+    boxHeight: Float = size.height,
+    offsetX: Float = 0f,
+    offsetY: Float = 0f
+) {
+    translate(left = offsetX, top = offsetY) {
+    val w = boxWidth
+    val h = boxHeight
     val cx = w * 0.5f
     val cy = h * 0.5f
-    val m = size.minDimension
+    val m = minOf(w, h)
     val p = item.primaryColor
     val a = item.accentColor
 
@@ -458,6 +466,61 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
             drawCircle(a, m * 0.14f, Offset(cx, cy), style = Stroke(width = m * 0.07f))
             drawLine(a, Offset(cx, h * 0.28f), Offset(cx, h * 0.72f), strokeWidth = m * 0.06f, cap = StrokeCap.Round)
         }
+        SurvivalItemType.MUSHROOM_FIBER -> {
+            drawLine(p, Offset(w * 0.24f, h * 0.80f), Offset(w * 0.68f, h * 0.22f), strokeWidth = m * 0.10f, cap = StrokeCap.Round)
+            drawLine(a, Offset(w * 0.34f, h * 0.82f), Offset(w * 0.80f, h * 0.34f), strokeWidth = m * 0.09f, cap = StrokeCap.Round)
+            drawLine(p.copy(alpha = 0.85f), Offset(w * 0.18f, h * 0.62f), Offset(w * 0.56f, h * 0.18f), strokeWidth = m * 0.08f, cap = StrokeCap.Round)
+            drawCircle(Color(0xFFFFD6F4), m * 0.09f, Offset(w * 0.68f, h * 0.24f))
+            drawCircle(Color(0xFFFFD6F4), m * 0.07f, Offset(w * 0.78f, h * 0.38f))
+        }
+        SurvivalItemType.FLOWER_DYE -> {
+            val r = m * 0.14f
+            for (k in 0 until 5) {
+                val ang = k * (2f * kotlin.math.PI.toFloat() / 5f)
+                drawCircle(p, r, Offset(cx + kotlin.math.cos(ang) * r * 1.15f, cy - m * 0.04f + kotlin.math.sin(ang) * r * 1.15f))
+            }
+            drawCircle(Color(0xFFFFE57F), r * 0.82f, Offset(cx, cy - m * 0.04f))
+            drawLine(Color(0xFF5FB878), Offset(cx, cy + m * 0.10f), Offset(cx, h * 0.86f), strokeWidth = m * 0.09f, cap = StrokeCap.Round)
+        }
+        SurvivalItemType.SAND -> {
+            val dune = Path().apply {
+                moveTo(w * 0.12f, h * 0.76f)
+                quadraticTo(w * 0.42f, h * 0.26f, w * 0.88f, h * 0.76f)
+                close()
+            }
+            drawPath(dune, p)
+            drawCircle(a, m * 0.07f, Offset(w * 0.38f, h * 0.60f))
+            drawCircle(a, m * 0.06f, Offset(w * 0.60f, h * 0.66f))
+        }
+        SurvivalItemType.ICE -> {
+            drawRoundRect(p, Offset(w * 0.18f, h * 0.20f), Size(w * 0.64f, h * 0.60f), CornerRadius(m * 0.14f))
+            drawLine(Color.White.copy(alpha = 0.85f), Offset(w * 0.28f, h * 0.34f), Offset(w * 0.66f, h * 0.68f), strokeWidth = m * 0.08f, cap = StrokeCap.Round)
+            drawLine(a, Offset(w * 0.32f, h * 0.62f), Offset(w * 0.56f, h * 0.32f), strokeWidth = m * 0.06f, cap = StrokeCap.Round)
+        }
+        SurvivalItemType.DARK_STONE -> {
+            val rock = Path().apply {
+                moveTo(w * 0.22f, h * 0.22f)
+                lineTo(w * 0.74f, h * 0.18f)
+                lineTo(w * 0.86f, h * 0.56f)
+                lineTo(w * 0.64f, h * 0.82f)
+                lineTo(w * 0.20f, h * 0.74f)
+                close()
+            }
+            drawPath(rock, p)
+            drawLine(a, Offset(w * 0.30f, h * 0.36f), Offset(w * 0.66f, h * 0.54f), strokeWidth = m * 0.06f, cap = StrokeCap.Round)
+        }
+        SurvivalItemType.COAL -> {
+            val lump = Path().apply {
+                moveTo(w * 0.28f, h * 0.20f)
+                lineTo(w * 0.72f, h * 0.26f)
+                lineTo(w * 0.82f, h * 0.62f)
+                lineTo(w * 0.54f, h * 0.82f)
+                lineTo(w * 0.18f, h * 0.68f)
+                close()
+            }
+            drawPath(lump, p)
+            drawCircle(a.copy(alpha = 0.85f), m * 0.09f, Offset(w * 0.42f, h * 0.42f))
+        }
 
         // Building & Stations
         SurvivalItemType.FENCE -> {
@@ -545,5 +608,6 @@ fun DrawScope.drawProceduralItemVector(item: SurvivalItemType) {
                 drawCircle(a, m * 0.14f, Offset(cx, cy))
             }
         }
+    }
     }
 }

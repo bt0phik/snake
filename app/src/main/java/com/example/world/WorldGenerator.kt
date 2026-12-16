@@ -43,7 +43,9 @@ class WorldChunk(
 
 class WorldGenerator(
     private val seed: Long = FIXED_WORLD_SEED,
-    private val worldGenVersion: Int = 1
+    private val worldGenVersion: Int = 1,
+    private val smallBiomes: Boolean = false,
+    private val noObstacles: Boolean = false
 ) {
 
     private companion object {
@@ -51,28 +53,28 @@ class WorldGenerator(
         const val TRANSITION_MARGIN = 14f
     }
 
-    private val regionSize: Float = if (worldGenVersion >= 2) {
-        56f + WorldNoise.hashFloat01(11, 23, seed + 511L) * 38f
-    } else {
-        REGION_SIZE
+    private val regionSize: Float = when {
+        smallBiomes -> 14.5f
+        worldGenVersion >= 2 -> 56f + WorldNoise.hashFloat01(11, 23, seed + 511L) * 38f
+        else -> REGION_SIZE
     }
 
-    private val transitionMargin: Float = if (worldGenVersion >= 2) {
-        10f + WorldNoise.hashFloat01(31, 47, seed + 619L) * 8f
-    } else {
-        TRANSITION_MARGIN
+    private val transitionMargin: Float = when {
+        smallBiomes -> 3.0f
+        worldGenVersion >= 2 -> 10f + WorldNoise.hashFloat01(31, 47, seed + 619L) * 8f
+        else -> TRANSITION_MARGIN
     }
 
-    private val warpScale: Float = if (worldGenVersion >= 2) {
-        0.009f + WorldNoise.hashFloat01(59, 71, seed + 733L) * 0.008f
-    } else {
-        0.012f
+    private val warpScale: Float = when {
+        smallBiomes -> 0.048f
+        worldGenVersion >= 2 -> 0.009f + WorldNoise.hashFloat01(59, 71, seed + 733L) * 0.008f
+        else -> 0.012f
     }
 
-    private val warpAmp: Float = if (worldGenVersion >= 2) {
-        15f + WorldNoise.hashFloat01(83, 97, seed + 857L) * 17f
-    } else {
-        20f
+    private val warpAmp: Float = when {
+        smallBiomes -> 4.8f
+        worldGenVersion >= 2 -> 15f + WorldNoise.hashFloat01(83, 97, seed + 857L) * 17f
+        else -> 20f
     }
 
     private val ringRotIndex: Int = if (worldGenVersion >= 2) {
@@ -269,6 +271,7 @@ class WorldGenerator(
             val rVar = WorldNoise.hashFloat01(gx, gy, seed + 6007L)
 
             val obstacle = when {
+                noObstacles -> ObstacleType.NONE
                 distFromSpawn < 7f || isSecretSpot -> ObstacleType.NONE
                 inSecretGrove -> {
                     // Symmetrical miniature ruin pillars/structures on the 4 corners of the landmark clearing
@@ -429,8 +432,8 @@ class WorldGenerator(
                 else -> DecorType.NONE
             }
             BiomeType.LAVENDER_FIELDS -> when {
-                patchNoise > 0.50f -> DecorType.LAVENDER_PATCH
-                rDecor < 0.09f -> DecorType.LAVENDER_FLOWER
+                patchNoise > 0.42f -> DecorType.LAVENDER_PATCH
+                rDecor < 0.14f -> DecorType.LAVENDER_FLOWER
                 else -> DecorType.NONE
             }
             BiomeType.DARK_WASTES -> when {
@@ -502,7 +505,9 @@ class WorldGenerator(
                 else -> AppleType.GOLDEN
             }
             BiomeType.SKY_ISLANDS -> when {
-                roll < 0.56f -> AppleType.GOLDEN
+                roll < 0.42f -> AppleType.RED
+                roll < 0.80f -> AppleType.GOLDEN
+                roll < 0.94f -> AppleType.PEARL
                 else -> AppleType.RAINBOW
             }
             BiomeType.MUSHROOM_WASTES -> when {

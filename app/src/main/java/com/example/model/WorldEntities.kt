@@ -254,25 +254,29 @@ object GameQuests {
             id = "biomes_3",
             titleRu = "Путник горизонтов",
             descriptionRu = "Откройте 3 различных биома",
-            targetCount = 3
+            targetCount = 3,
+            rewardSkin = SnakeSkin.TRAILBLAZER
         ),
         QuestDefinition(
             id = "biomes_6",
             titleRu = "Исследователь континентов",
             descriptionRu = "Откройте 6 различных биомов",
-            targetCount = 6
+            targetCount = 6,
+            rewardSkin = SnakeSkin.CONTINENT_VOYAGER
         ),
         QuestDefinition(
             id = "biomes_12",
             titleRu = "Странник горизонтов",
             descriptionRu = "Исследуйте 12 различных биомов мира",
-            targetCount = 12
+            targetCount = 12,
+            rewardSkin = SnakeSkin.WORLD_WALKER
         ),
         QuestDefinition(
             id = "biomes_15",
             titleRu = "Владыка всех 15 земель",
             descriptionRu = "Откройте все 15 уникальных биомов бесконечного мира",
-            targetCount = 15
+            targetCount = 15,
+            rewardSkin = SnakeSkin.CROWN_ATLAS
         ),
         QuestDefinition(
             id = "rainbow_1",
@@ -285,37 +289,43 @@ object GameQuests {
             id = "secrets_3",
             titleRu = "Искатель реликвий",
             descriptionRu = "Найдите 3 редкие находки мира",
-            targetCount = 3
+            targetCount = 3,
+            rewardSkin = SnakeSkin.RELIC_HUNTER
         ),
         QuestDefinition(
             id = "secrets_8",
             titleRu = "Летописец руин",
             descriptionRu = "Найдите 8 уникальных редких находок мира",
-            targetCount = 8
+            targetCount = 8,
+            rewardSkin = SnakeSkin.RUIN_CHRONICLER
         ),
         QuestDefinition(
             id = "secrets_12",
             titleRu = "Мастер всех легенд",
             descriptionRu = "Найдите 12 уникальных редких находок мира",
-            targetCount = 12
+            targetCount = 12,
+            rewardSkin = SnakeSkin.LEGEND_MASTER
         ),
         QuestDefinition(
             id = "length_25",
             titleRu = "Длинный след",
             descriptionRu = "Достигните длины змейки 25",
-            targetCount = 25
+            targetCount = 25,
+            rewardSkin = SnakeSkin.SERPENT_TITAN
         ),
         QuestDefinition(
             id = "apples_50",
             titleRu = "Садовник бесконечности",
             descriptionRu = "Соберите 50 яблок за всё время",
-            targetCount = 50
+            targetCount = 50,
+            rewardSkin = SnakeSkin.ORCHARD_GUARD
         ),
         QuestDefinition(
             id = "apples_100",
             titleRu = "Хранитель урожая",
             descriptionRu = "Соберите 100 яблок за всё время",
-            targetCount = 100
+            targetCount = 100,
+            rewardSkin = SnakeSkin.HARVEST_PHOENIX
         )
     )
 }

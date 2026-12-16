@@ -42,6 +42,8 @@ import com.example.world.WorldNoise
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -787,11 +789,17 @@ fun DrawScope.drawWorldDropItem(
 ) {
     val sx = halfW + (drop.x - camX) * cell
     val sy = halfH + (drop.y - camY) * cell + sin(time * 4f + drop.x) * cell * 0.05f
-    val col = drop.item.primaryColor
     val rarityCol = drop.item.effectiveRarity.color
-    drawCircle(rarityCol.copy(alpha = 0.35f), cell * 0.30f, Offset(sx, sy))
-    drawCircle(col, cell * 0.19f, Offset(sx, sy))
-    drawCircle(drop.item.accentColor, cell * 0.09f, Offset(sx - cell * 0.04f, sy - cell * 0.04f))
+    val iconBox = cell * 0.52f
+    drawCircle(rarityCol.copy(alpha = 0.26f), cell * 0.33f, Offset(sx, sy))
+    drawCircle(Color(0xFF10151E).copy(alpha = 0.45f), cell * 0.23f, Offset(sx, sy + cell * 0.03f))
+    drawProceduralItemVector(
+        item = drop.item,
+        boxWidth = iconBox,
+        boxHeight = iconBox,
+        offsetX = sx - iconBox * 0.5f,
+        offsetY = sy - iconBox * 0.5f
+    )
 }
 
 fun DrawScope.drawLoopHarvestEffect(
@@ -951,9 +959,10 @@ fun DrawScope.drawEnclosedCabinRoof(
     val maxX = cabin.maxX
     val minY = cabin.minY
     val maxY = cabin.maxY
-    val isInsideOrDoorway = snakeHead != null &&
-        snakeHead.x >= minX - 0.35f && snakeHead.x <= maxX + 0.35f &&
-        snakeHead.y >= minY - 0.35f && snakeHead.y <= maxY + 0.35f
+    val isInsideOrDoorway = snakeHead != null && (
+        GridPos(snakeHead.x.roundToInt(), snakeHead.y.roundToInt()) in cabin.floorPositions ||
+            hypot(snakeHead.x - cabin.doorwayPos.x, snakeHead.y - cabin.doorwayPos.y) <= 0.68f
+        )
 
     val roofAlpha = if (isInsideOrDoorway) 0.12f else 0.90f
     val roofCol = Color(cabin.roofColorArgb)
@@ -1192,7 +1201,19 @@ fun DrawScope.drawBiomeStylizedTree(
         return
     }
 
-    when (biome) {
+    val effectiveBiome = when (node.type) {
+        ResourceNodeType.FROST_PINE -> BiomeType.ICE_LANDS
+        ResourceNodeType.SAKURA_TREE -> BiomeType.CHERRY_BLOSSOM
+        ResourceNodeType.AUTUMN_TREE -> BiomeType.AUTUMN_FOREST
+        ResourceNodeType.HONEY_TREE -> BiomeType.HONEY_HIVE
+        ResourceNodeType.DARK_TREE -> BiomeType.DARK_WASTES
+        ResourceNodeType.MUSHROOM_TREE -> BiomeType.MUSHROOM_WASTES
+        ResourceNodeType.CACTUS_TREE -> BiomeType.DESERT
+        ResourceNodeType.MAGIC_TREE -> if (biome == BiomeType.LAVENDER_FIELDS) BiomeType.LAVENDER_FIELDS else BiomeType.ENCHANTED_FOREST
+        else -> biome
+    }
+
+    when (effectiveBiome) {
         BiomeType.TOXIC_SWAMPS -> {
             // Mangrove tree: murky pool + arching aerial prop-roots + mossy hanging canopy
             drawRoundRect(
@@ -1216,17 +1237,27 @@ fun DrawScope.drawBiomeStylizedTree(
             drawLine(Color(0xFF83B84E).copy(alpha = 0.85f), Offset(cx + cell * 0.20f * scale, cy - cell * 0.02f), Offset(cx + cell * 0.20f * scale, cy + cell * 0.20f * scale), cell * 0.05f, StrokeCap.Round)
         }
         BiomeType.LAVENDER_FIELDS -> {
-            // NO round green trees! Slender Mediterranean violet cypress spire + blooming lavender base
-            drawRoundRect(Color(0xFF6B5378), Offset(cx - cell * 0.06f * scale, cy + cell * 0.08f), Size(cell * 0.12f * scale, cell * 0.22f * scale), CornerRadius(cell * 0.04f))
-            val cypress = Path().apply {
-                moveTo(cx, cy - cell * 0.46f * scale)
-                lineTo(cx + cell * 0.18f * scale, cy + cell * 0.12f * scale)
-                lineTo(cx - cell * 0.18f * scale, cy + cell * 0.12f * scale)
+            // Tiered Mediterranean lavender cypress & fragrant lilac blossoms at base
+            val trunkScale = scale * (1f + (node.effectiveW - 1) * 0.28f)
+            drawRoundRect(Color(0xFF6B526E), Offset(cx - cell * 0.065f * trunkScale, cy + cell * 0.08f * trunkScale), Size(cell * 0.13f * trunkScale, cell * 0.24f * trunkScale), CornerRadius(cell * 0.04f))
+            drawCircle(Color(0xFF9C79DB).copy(alpha = 0.85f), cell * 0.12f * trunkScale, Offset(cx - cell * 0.14f * trunkScale, cy + cell * 0.18f * trunkScale))
+            drawCircle(Color(0xFFB799F2).copy(alpha = 0.85f), cell * 0.11f * trunkScale, Offset(cx + cell * 0.14f * trunkScale, cy + cell * 0.16f * trunkScale))
+            val lowTier = Path().apply {
+                moveTo(cx, cy - cell * 0.22f * trunkScale)
+                lineTo(cx + cell * 0.24f * trunkScale, cy + cell * 0.14f * trunkScale)
+                lineTo(cx - cell * 0.24f * trunkScale, cy + cell * 0.14f * trunkScale)
                 close()
             }
-            drawPath(cypress, Color(0xFF7B5EA6))
-            drawCircle(Color(0xFFA78BDB), cell * 0.09f * scale, Offset(cx - cell * 0.04f * scale, cy - cell * 0.14f * scale))
-            drawCircle(Color(0xFFD5BFFF), cell * 0.07f * scale, Offset(cx + cell * 0.06f * scale, cy))
+            val topTier = Path().apply {
+                moveTo(cx, cy - cell * 0.50f * trunkScale)
+                lineTo(cx + cell * 0.17f * trunkScale, cy - cell * 0.06f * trunkScale)
+                lineTo(cx - cell * 0.17f * trunkScale, cy - cell * 0.06f * trunkScale)
+                close()
+            }
+            drawPath(lowTier, Color(0xFF6D4EA0))
+            drawPath(topTier, Color(0xFF8C6BC4))
+            drawCircle(Color(0xFFD9C4FF), cell * 0.075f * trunkScale, Offset(cx - cell * 0.04f * trunkScale, cy - cell * 0.24f * trunkScale))
+            drawCircle(Color(0xFFEBDFFF), cell * 0.065f * trunkScale, Offset(cx + cell * 0.06f * trunkScale, cy - cell * 0.02f * trunkScale))
         }
         BiomeType.CHERRY_BLOSSOM -> {
             drawRoundRect(Color(0xFF613D4E), Offset(cx - cell * 0.08f * scale, cy + cell * 0.04f), Size(cell * 0.16f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.04f))
@@ -1235,14 +1266,31 @@ fun DrawScope.drawBiomeStylizedTree(
             drawCircle(Color.White.copy(alpha = 0.72f), cell * 0.09f * scale, Offset(cx - cell * 0.10f * scale, cy - cell * 0.24f * scale))
         }
         BiomeType.AUTUMN_FOREST -> {
-            val canopy = when (hash % 3) {
-                0 -> Color(0xFFC94422)
-                1 -> Color(0xFFDE7021)
-                else -> Color(0xFFE6A325)
+            val s = scale * (1f + (node.effectiveW - 1) * 0.28f)
+            when (hash % 3) {
+                0 -> {
+                    // Crimson pointed maple
+                    drawRoundRect(Color(0xFF6E432C), Offset(cx - cell * 0.08f * s, cy + cell * 0.04f * s), Size(cell * 0.16f * s, cell * 0.26f * s), CornerRadius(cell * 0.04f))
+                    drawCircle(Color(0xFFBA3420), cell * 0.30f * s, Offset(cx, cy - cell * 0.15f * s))
+                    drawCircle(Color(0xFFE0522A), cell * 0.21f * s, Offset(cx - cell * 0.13f * s, cy - cell * 0.20f * s))
+                    drawCircle(Color(0xFFFF934F), cell * 0.14f * s, Offset(cx + cell * 0.12f * s, cy - cell * 0.22f * s))
+                }
+                1 -> {
+                    // White-barked golden birch
+                    drawRoundRect(Color(0xFFECE8DF), Offset(cx - cell * 0.07f * s, cy + cell * 0.02f * s), Size(cell * 0.14f * s, cell * 0.28f * s), CornerRadius(cell * 0.04f))
+                    drawLine(Color(0xFF3A3538), Offset(cx - cell * 0.06f * s, cy + cell * 0.12f * s), Offset(cx + cell * 0.04f * s, cy + cell * 0.12f * s), cell * 0.03f)
+                    drawLine(Color(0xFF3A3538), Offset(cx - cell * 0.03f * s, cy + cell * 0.22f * s), Offset(cx + cell * 0.06f * s, cy + cell * 0.22f * s), cell * 0.03f)
+                    drawCircle(Color(0xFFEAB324), cell * 0.24f * s, Offset(cx - cell * 0.07f * s, cy - cell * 0.16f * s))
+                    drawCircle(Color(0xFFFFD84D), cell * 0.22f * s, Offset(cx + cell * 0.10f * s, cy - cell * 0.20f * s))
+                }
+                else -> {
+                    // Broad amber oak
+                    drawRoundRect(Color(0xFF7D5031), Offset(cx - cell * 0.09f * s, cy + cell * 0.04f * s), Size(cell * 0.18f * s, cell * 0.26f * s), CornerRadius(cell * 0.05f))
+                    drawCircle(Color(0xFFD46A1E), cell * 0.33f * s, Offset(cx, cy - cell * 0.14f * s))
+                    drawCircle(Color(0xFFF09935), cell * 0.19f * s, Offset(cx + cell * 0.12f * s, cy - cell * 0.18f * s))
+                    drawCircle(Color(0xFFFFCF66), cell * 0.12f * s, Offset(cx - cell * 0.12f * s, cy - cell * 0.22f * s))
+                }
             }
-            drawRoundRect(Color(0xFF7A5238), Offset(cx - cell * 0.08f * scale, cy + cell * 0.04f), Size(cell * 0.16f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.04f))
-            drawCircle(canopy, cell * 0.30f * scale, Offset(cx, cy - cell * 0.16f * scale))
-            drawCircle(Color(0xFFFFCF66), cell * 0.14f * scale, Offset(cx - cell * 0.11f * scale, cy - cell * 0.22f * scale))
         }
         BiomeType.ICE_LANDS -> {
             // Bright crisp frost spruce silhouette with snowy teal foliage & snow caps

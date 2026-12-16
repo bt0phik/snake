@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -86,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.BiomeType
+import com.example.model.SnakeSkin
 import com.example.survival.engine.SurvivalInventoryHelper
 import com.example.survival.model.ChestLootReveal
 import com.example.survival.model.CraftRecipe
@@ -287,15 +289,20 @@ fun SurvivalInventoryDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .heightIn(max = 660.dp)
-                .widthIn(max = 580.dp)
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize().padding(10.dp),
+            contentAlignment = Alignment.Center
         ) {
+            val isLandscape = maxWidth > maxHeight && maxWidth >= 620.dp
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth(if (isLandscape) 0.96f else 0.95f)
+                    .heightIn(max = minOf(660.dp, (maxHeight * 0.95f).coerceAtLeast(240.dp)))
+                    .widthIn(max = if (isLandscape) 740.dp else 580.dp)
+            ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -568,6 +575,7 @@ fun SurvivalInventoryDialog(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -917,15 +925,20 @@ fun SurvivalCraftingDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .heightIn(max = 660.dp)
-                .widthIn(max = 580.dp)
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize().padding(10.dp),
+            contentAlignment = Alignment.Center
         ) {
+            val isLandscape = maxWidth > maxHeight && maxWidth >= 620.dp
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth(if (isLandscape) 0.96f else 0.95f)
+                    .heightIn(max = minOf(660.dp, (maxHeight * 0.95f).coerceAtLeast(240.dp)))
+                    .widthIn(max = if (isLandscape) 740.dp else 580.dp)
+            ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1191,6 +1204,7 @@ fun SurvivalCraftingDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -1229,15 +1243,20 @@ fun SurvivalFurnaceDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .heightIn(max = 680.dp)
-                .widthIn(max = 560.dp)
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize().padding(10.dp),
+            contentAlignment = Alignment.Center
         ) {
+            val isLandscape = maxWidth > maxHeight && maxWidth >= 620.dp
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth(if (isLandscape) 0.96f else 0.95f)
+                    .heightIn(max = minOf(680.dp, (maxHeight * 0.95f).coerceAtLeast(240.dp)))
+                    .widthIn(max = if (isLandscape) 720.dp else 560.dp)
+            ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1485,6 +1504,7 @@ fun SurvivalFurnaceDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -1543,15 +1563,20 @@ fun SurvivalSkillsAndQuestsDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .heightIn(max = 660.dp)
-                .widthIn(max = 580.dp)
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize().padding(10.dp),
+            contentAlignment = Alignment.Center
         ) {
+            val isLandscape = maxWidth > maxHeight && maxWidth >= 620.dp
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth(if (isLandscape) 0.96f else 0.95f)
+                    .heightIn(max = minOf(660.dp, (maxHeight * 0.95f).coerceAtLeast(240.dp)))
+                    .widthIn(max = if (isLandscape) 740.dp else 580.dp)
+            ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1729,13 +1754,53 @@ fun SurvivalSkillsAndQuestsDialog(
                                         strokeCap = StrokeCap.Round,
                                         modifier = Modifier.fillMaxWidth().height(6.dp)
                                     )
-                                    Text("${q.progress} / ${q.target}", style = MaterialTheme.typography.labelSmall)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("${q.progress} / ${q.target}", style = MaterialTheme.typography.labelSmall)
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            q.rewardItem?.let { item ->
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    ItemSwatchIcon(item = item, sizeDp = 16)
+                                                    Text(
+                                                        "x${q.rewardItemCount.coerceAtLeast(1)}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            q.rewardSkinId?.let { skinId ->
+                                                val skin = SnakeSkin.fromId(skinId)
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = skin.headColor.copy(alpha = 0.2f),
+                                                    border = androidx.compose.foundation.BorderStroke(1.dp, skin.headColor.copy(alpha = 0.5f))
+                                                ) {
+                                                    Text(
+                                                        text = "Скин: ${skin.titleRu}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = skin.headColor,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+        }
         }
     }
 }
@@ -1751,15 +1816,20 @@ fun SurvivalMerchantDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .heightIn(max = 600.dp)
-                .widthIn(max = 520.dp)
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize().padding(10.dp),
+            contentAlignment = Alignment.Center
         ) {
+            val isLandscape = maxWidth > maxHeight && maxWidth >= 620.dp
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth(if (isLandscape) 0.94f else 0.94f)
+                    .heightIn(max = minOf(600.dp, (maxHeight * 0.95f).coerceAtLeast(240.dp)))
+                    .widthIn(max = if (isLandscape) 700.dp else 520.dp)
+            ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1824,6 +1894,7 @@ fun SurvivalMerchantDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -1887,15 +1958,20 @@ fun PlayerTradeDialog(
         onDismissRequest = onCancel,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .heightIn(max = 650.dp)
-                .widthIn(max = 580.dp)
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize().padding(10.dp),
+            contentAlignment = Alignment.Center
         ) {
+            val isLandscape = maxWidth > maxHeight && maxWidth >= 620.dp
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth(if (isLandscape) 0.96f else 0.95f)
+                    .heightIn(max = minOf(650.dp, (maxHeight * 0.95f).coerceAtLeast(240.dp)))
+                    .widthIn(max = if (isLandscape) 740.dp else 580.dp)
+            ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2036,6 +2112,7 @@ fun PlayerTradeDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -2164,15 +2241,20 @@ fun ActiveChestDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .heightIn(max = 720.dp)
-                .widthIn(max = 580.dp)
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize().padding(10.dp),
+            contentAlignment = Alignment.Center
         ) {
+            val isLandscape = maxWidth > maxHeight && maxWidth >= 620.dp
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth(if (isLandscape) 0.96f else 0.95f)
+                    .heightIn(max = minOf(720.dp, (maxHeight * 0.95f).coerceAtLeast(240.dp)))
+                    .widthIn(max = if (isLandscape) 740.dp else 580.dp)
+            ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2366,6 +2448,7 @@ fun ActiveChestDialog(
                     }
                 }
             }
+        }
         }
     }
 }

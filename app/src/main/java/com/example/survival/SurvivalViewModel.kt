@@ -191,6 +191,11 @@ class SurvivalViewModel(
     private var minimapRefreshTimer = 99f
     private var lastMinimapHead: GridPos? = null
     private var lastMinimapUnderground: Boolean? = null
+    private var cachedQuests: List<SurvivalQuest>? = null
+    private var cachedDungeonTilesId: String? = null
+    private var cachedDungeonTilesSecretCount: Int = -1
+    private var cachedDungeonTilesPuzzleSolved: Boolean = false
+    private var cachedDungeonTilesList: List<DungeonTileKind> = emptyList()
     private val persistMutex = Mutex()
 
     // Survival Stats & Location-Gated Evolution
@@ -305,7 +310,7 @@ class SurvivalViewModel(
 
     fun getSurfaceTileArgb(gx: Int, gy: Int): Int = world.surfaceTileArgb(gx, gy)
 
-    fun getSurfaceBiomeAt(gx: Int, gy: Int): BiomeType = world.surfaceBiomeAt(gx, gy)
+    fun getSurfaceBiomeAt(gx: Int, gy: Int): BiomeType = world.surfaceTileBiomeAt(gx, gy)
 
     fun getSurfaceStructureInfoAt(gx: Int, gy: Int): com.example.survival.engine.SurfaceStructureInfo? =
         world.getSurfaceStructureInfoAt(gx, gy)
@@ -632,6 +637,8 @@ class SurvivalViewModel(
         onBiomeUnlocked?.invoke(BiomeType.GREEN_PLAINS.id)
         questProgress.clear()
         completedQuests.clear()
+        cachedQuests = null
+        cachedDungeonTilesId = null
 
         world.markExploredAround(0, 0, discoveryRadius(), false)
         world.ensureCreaturesAround(GridPos(0, 0), false, random)
@@ -739,6 +746,7 @@ class SurvivalViewModel(
         }
         if (save.exploredSurfaceKeys.isNotEmpty()) {
             world.exploredSurface.addAll(save.exploredSurfaceKeys)
+            world.recomputeSurfaceBoundsFromSet()
         }
         if (save.exploredUndergroundKeys.isNotEmpty()) {
             world.exploredUnderground.addAll(save.exploredUndergroundKeys)
@@ -755,6 +763,11 @@ class SurvivalViewModel(
         questProgress.putAll(save.questProgress)
         completedQuests.clear()
         completedQuests.addAll(save.completedQuests)
+        completedQuests.forEach { qId ->
+            questRewardSkinFor(qId)?.let { skinId -> onSpecialSkinUnlocked?.invoke(skinId) }
+        }
+        cachedQuests = null
+        cachedDungeonTilesId = null
 
         _lobbyState.update {
             it.copy(
@@ -3593,8 +3606,12 @@ class SurvivalViewModel(
         _lobbyState.update { it.copy(isScanning = false) }
     }
 
+    private fun effectiveMpName(raw: String = _lobbyState.value.playerName): String =
+        raw.trim().take(18).ifBlank { "Игрок" }
+
     fun updateMultiplayerProfile(name: String, colorArgb: Int) {
-        val cleanName = name.trim().take(18).ifEmpty { "Игрок" }
+        val cleanName = name.replace("\n", "").take(18)
+        val persistedName = effectiveMpName(cleanName)
         _lobbyState.update {
             it.copy(
                 playerName = cleanName,
@@ -3608,7 +3625,7 @@ class SurvivalViewModel(
                 val targetId = activeSlotId ?: slots.firstOrNull()?.slotId ?: return@launch
                 val cur = survivalRepo.loadSlot(targetId) ?: return@launch
                 val targetName = slots.firstOrNull { it.slotId == targetId }?.slotName ?: activeSlotName
-                survivalRepo.saveToSlot(targetId, targetName, cur.copy(mpName = cleanName, mpColorArgb = colorArgb))
+                survivalRepo.saveToSlot(targetId, targetName, cur.copy(mpName = persistedName, mpColorArgb = colorArgb))
             }
         }
     }
@@ -3731,9 +3748,10 @@ class SurvivalViewModel(
             uidToPlayerId.clear()
 
             val generatedCode = transport.generateRoomCode()
-            val cleanRoomName = roomName.trim().take(36).ifEmpty { "Сервер ${profile.playerName}" }
+            val effName = effectiveMpName(profile.playerName)
+            val cleanRoomName = roomName.trim().take(36).ifEmpty { "Сервер $effName" }
             val welcomeSnapshot = buildHostWelcomeJson(
-                assignedName = profile.playerName,
+                assignedName = effName,
                 assignedColor = profile.selectedColorArgb
             ).toString()
             val rosterJson = buildRosterJsonString()
@@ -3741,7 +3759,7 @@ class SurvivalViewModel(
             val createRes = transport.createOnlineRoom(
                 roomCode = generatedCode,
                 roomName = cleanRoomName,
-                hostName = profile.playerName,
+                hostName = effName,
                 seed = world.seed,
                 publicRoom = publicRoom,
                 rosterJson = rosterJson,
@@ -3833,7 +3851,7 @@ class SurvivalViewModel(
                     val profile = _lobbyState.value
                     val snapshotObj = runCatching { JSONObject(room.worldSnapshotJson) }
                         .getOrElse { JSONObject().put("seed", room.seed) }
-                    snapshotObj.put("assignedName", profile.playerName)
+                    snapshotObj.put("assignedName", effectiveMpName(profile.playerName))
                     snapshotObj.put("assignedColor", profile.selectedColorArgb)
 
                     applyHostWelcomeSnapshot(snapshotObj, isOnlineClient = true)
@@ -4023,9 +4041,10 @@ class SurvivalViewModel(
     private fun buildRosterJsonString(): String {
         val arr = JSONArray()
         val prof = _lobbyState.value
+        val effName = effectiveMpName(prof.playerName)
         arr.put(JSONObject().apply {
             put("id", prof.playerId)
-            put("name", prof.playerName)
+            put("name", effName)
             put("col", prof.selectedColorArgb)
             put("host", multiplayerRole == MultiplayerRole.HOST)
         })
@@ -4178,7 +4197,7 @@ class SurvivalViewModel(
                         firestoreTransport?.updateHostRoomSnapshot(
                             roomCode = mpRoomId,
                             rosterJson = buildRosterJsonString(),
-                            worldSnapshotJson = buildHostWelcomeJson(prof.playerName, prof.selectedColorArgb).toString()
+                            worldSnapshotJson = buildHostWelcomeJson(effectiveMpName(prof.playerName), prof.selectedColorArgb).toString()
                         )
                     }
                     if (multiplayerRole == MultiplayerRole.HOST) {
@@ -4224,7 +4243,7 @@ class SurvivalViewModel(
         val samplePts = if (snakePoints.size <= 22) snakePoints.toList() else snakePoints.filterIndexed { i, _ -> i % 2 == 0 || i == snakePoints.lastIndex }
         return RemotePlayerState(
             playerId = profile.playerId,
-            name = profile.playerName,
+            name = effectiveMpName(profile.playerName),
             colorArgb = profile.selectedColorArgb,
             snakePoints = samplePts,
             headAngleRad = headAngleRad,
@@ -4240,9 +4259,10 @@ class SurvivalViewModel(
 
     private fun refreshLobbyRoster() {
         val prof = _lobbyState.value
+        val effName = effectiveMpName(prof.playerName)
         val hostSummary = LobbyPlayerSummary(
             playerId = prof.playerId,
-            name = prof.playerName,
+            name = effName,
             colorArgb = prof.selectedColorArgb,
             isHost = multiplayerRole == MultiplayerRole.HOST
         )
@@ -4254,7 +4274,7 @@ class SurvivalViewModel(
             val remoteList = remotePlayersMap.values.map {
                 LobbyPlayerSummary(it.playerId, it.name, it.colorArgb, isHost = false)
             }
-            listOf(LobbyPlayerSummary(prof.playerId, prof.playerName, prof.selectedColorArgb, false)) + remoteList
+            listOf(LobbyPlayerSummary(prof.playerId, effName, prof.selectedColorArgb, false)) + remoteList
         }
         _lobbyState.update { it.copy(roster = list) }
     }
@@ -4294,7 +4314,7 @@ class SurvivalViewModel(
             val prof = _lobbyState.value
             return DiscoveredLanRoom(
                 roomId = mpRoomId,
-                hostName = prof.playerName,
+                hostName = effectiveMpName(prof.playerName),
                 hostIp = lanTransport.getLocalWifiIpAddress(),
                 tcpPort = mpHostPort,
                 playerCount = 1 + remotePlayersMap.size,
@@ -4313,7 +4333,7 @@ class SurvivalViewModel(
             lanTransport.sendFromClient(JSONObject().apply {
                 put("type", "HELLO")
                 put("id", prof.playerId)
-                put("name", prof.playerName)
+                put("name", effectiveMpName(prof.playerName))
                 put("col", prof.selectedColorArgb)
             })
         }
@@ -4390,7 +4410,7 @@ class SurvivalViewModel(
                 val rawName = msg.optString("name", "Игрок").trim().take(18).ifEmpty { "Игрок" }
                 val rawColor = msg.optInt("col", LanProtocol.PRESET_PLAYER_COLORS[1])
 
-                val existingNames = (listOf(_lobbyState.value.playerName) + remotePlayersMap.values.filter { it.playerId != requestedId }.map { it.name }).toSet()
+                val existingNames = (listOf(effectiveMpName(_lobbyState.value.playerName)) + remotePlayersMap.values.filter { it.playerId != requestedId }.map { it.name }).toSet()
                 var assignedName = rawName
                 var suffix = 2
                 while (assignedName in existingNames) {
@@ -4567,7 +4587,7 @@ class SurvivalViewModel(
     }
 
     private fun applyHostWelcomeSnapshot(msg: JSONObject, isOnlineClient: Boolean = false) {
-        val assignedName = msg.optString("assignedName", _lobbyState.value.playerName)
+        val assignedName = msg.optString("assignedName", effectiveMpName(_lobbyState.value.playerName))
         val assignedColor = msg.optInt("assignedColor", _lobbyState.value.selectedColorArgb)
         val seed = msg.optLong("seed", 1L)
         val genVer = msg.optInt("genVer", 2).coerceIn(1, 2)
@@ -5045,7 +5065,7 @@ class SurvivalViewModel(
             put("type", "TRADE_INVITE")
             put("sid", sessionId)
             put("fromId", prof.playerId)
-            put("fromName", prof.playerName)
+            put("fromName", effectiveMpName(prof.playerName))
         })
         showNotice("Запрос обмена отправлен", "Ожидаем ответа от ${target.name}", Color(0xFF4FB3E8))
     }
@@ -5057,7 +5077,7 @@ class SurvivalViewModel(
             sendTradePayload(invite.fromPlayerId, JSONObject().apply {
                 put("type", "TRADE_DECLINE")
                 put("sid", invite.sessionId)
-                put("fromName", _lobbyState.value.playerName)
+                put("fromName", effectiveMpName(_lobbyState.value.playerName))
             })
             publishRenderState()
             return
@@ -5072,7 +5092,7 @@ class SurvivalViewModel(
             put("type", "TRADE_ACCEPT")
             put("sid", invite.sessionId)
             put("fromId", _lobbyState.value.playerId)
-            put("fromName", _lobbyState.value.playerName)
+            put("fromName", effectiveMpName(_lobbyState.value.playerName))
         })
         publishRenderState()
     }
@@ -5393,33 +5413,84 @@ class SurvivalViewModel(
         return 24 + (level - 1) * 4 + bodyBonus + expBonus
     }
 
+    private fun questRewardSkinFor(id: String): String? = when (id) {
+        "gather_wood" -> "forest_ranger"
+        "gather_mushrooms" -> "spore_guard"
+        "explore_biomes" -> "horizon_scout"
+        "build_walls" -> "architect_gold"
+        "craft_workbench" -> "forge_artisan"
+        "visit_cave" -> "cave_delver"
+        "tame_pet" -> "beast_tamer"
+        "find_ruins" -> "treasure_baron"
+        else -> null
+    }
+
+    private fun questBonusItemFor(id: String): Pair<SurvivalItemType, Int>? = when (id) {
+        "gather_wood" -> SurvivalItemType.TORCH to 4
+        "gather_mushrooms" -> SurvivalItemType.HEALING_POTION to 2
+        "explore_biomes" -> SurvivalItemType.BERRY_PIE to 2
+        "build_walls" -> SurvivalItemType.WOOD_WALL to 4
+        "craft_workbench" -> SurvivalItemType.IRON_INGOT to 3
+        "visit_cave" -> SurvivalItemType.LANTERN to 2
+        "tame_pet" -> SurvivalItemType.BERRY to 8
+        "find_ruins" -> SurvivalItemType.PRISM_SHARD to 2
+        else -> null
+    }
+
     private fun advanceQuest(id: String, delta: Int, absolute: Int? = null) {
         if (id in completedQuests) return
         val next = absolute ?: ((questProgress[id] ?: 0) + delta)
         questProgress[id] = next
+        cachedQuests = null
         val def = buildQuests().firstOrNull { it.id == id } ?: return
         if (next >= def.target) {
             completedQuests.add(id)
+            cachedQuests = null
             coins += def.rewardCoins
             addXp(def.rewardXp)
-            showNotice("Задание выполнено!", "${def.titleRu} (+${def.rewardCoins} монет)", Color(0xFFFFD54F))
+            def.rewardSkinId?.let { skinId ->
+                onSpecialSkinUnlocked?.invoke(skinId)
+            }
+            if (def.rewardItem != null && def.rewardItemCount > 0) {
+                giveItemWithFeedback(def.rewardItem, def.rewardItemCount)
+            }
+            val bonusSuffix = if (def.rewardSkinId != null) " • Скин открыт!" else ""
+            showNotice("Задание выполнено!", "${def.titleRu} (+${def.rewardCoins} монет$bonusSuffix)", Color(0xFFFFD54F))
         }
     }
 
-    private fun buildQuests(): List<SurvivalQuest> = listOf(
-        questItem("gather_wood", "Лесоруб", "Собрать 20 древесины", 20, 15, 40),
-        questItem("gather_mushrooms", "Грибник", "Найти 3 гриба", 3, 12, 30),
-        questItem("explore_biomes", "Первооткрыватель", "Открыть 3 биома", 3, 20, 50),
-        questItem("build_walls", "Первая база", "Построить 4 элемента базы", 4, 20, 45),
-        questItem("craft_workbench", "Мастерская", "Создать верстак", 1, 25, 50),
-        questItem("visit_cave", "Исследователь глубин", "Войти в подземелье", 1, 25, 50),
-        questItem("tame_pet", "Друг зверей", "Приручить животное", 1, 30, 60),
-        questItem("find_ruins", "Искатель кладов", "Открыть сундук с сокровищами", 1, 35, 70)
-    )
+    private fun buildQuests(): List<SurvivalQuest> {
+        cachedQuests?.let { return it }
+        val built = listOf(
+            questItem("gather_wood", "Лесоруб", "Собрать 20 древесины", 20, 15, 40),
+            questItem("gather_mushrooms", "Грибник", "Найти 3 гриба", 3, 12, 30),
+            questItem("explore_biomes", "Первооткрыватель", "Открыть 3 биома", 3, 20, 50),
+            questItem("build_walls", "Первая база", "Построить 4 элемента базы", 4, 20, 45),
+            questItem("craft_workbench", "Мастерская", "Создать верстак", 1, 25, 50),
+            questItem("visit_cave", "Исследователь глубин", "Войти в подземелье", 1, 25, 50),
+            questItem("tame_pet", "Друг зверей", "Приручить животное", 1, 30, 60),
+            questItem("find_ruins", "Искатель кладов", "Открыть сундук с сокровищами", 1, 35, 70)
+        )
+        cachedQuests = built
+        return built
+    }
 
     private fun questItem(id: String, t: String, d: String, target: Int, coins: Int, xp: Int): SurvivalQuest {
         val prog = (questProgress[id] ?: 0).coerceAtMost(target)
-        return SurvivalQuest(id, t, d, target, prog, coins, xp, id in completedQuests)
+        val bonus = questBonusItemFor(id)
+        return SurvivalQuest(
+            id = id,
+            titleRu = t,
+            descriptionRu = d,
+            target = target,
+            progress = prog,
+            rewardCoins = coins,
+            rewardXp = xp,
+            completed = id in completedQuests,
+            rewardSkinId = questRewardSkinFor(id),
+            rewardItem = bonus?.first,
+            rewardItemCount = bonus?.second ?: 0
+        )
     }
 
     private fun tickRegrowthAndCreatures(dt: Float) {
@@ -6246,7 +6317,21 @@ class SurvivalViewModel(
             currentDungeonType = dun?.type,
             dungeonWidth = dun?.width ?: 0,
             dungeonHeight = dun?.height ?: 0,
-            dungeonTiles = if (isUnderground && dun != null) dun.tiles.toList() else emptyList(),
+            dungeonTiles = if (isUnderground && dun != null) {
+                val secCount = dun.openedSecretTiles.size
+                if (cachedDungeonTilesId != dun.id ||
+                    cachedDungeonTilesSecretCount != secCount ||
+                    cachedDungeonTilesPuzzleSolved != dun.puzzleSolved
+                ) {
+                    cachedDungeonTilesId = dun.id
+                    cachedDungeonTilesSecretCount = secCount
+                    cachedDungeonTilesPuzzleSolved = dun.puzzleSolved
+                    cachedDungeonTilesList = dun.tiles.toList()
+                }
+                cachedDungeonTilesList
+            } else {
+                emptyList()
+            },
             currentBiome = currentBiomeAtHead(),
             dayPhase = if (isUnderground) DayPhase.NIGHT else currentDayPhase(),
             weather = weather,
@@ -6322,6 +6407,7 @@ class SurvivalViewModel(
             activeChestSlots = activeChestNodeId?.let { world.chestInventories[it]?.toList() } ?: emptyList(),
             nearbyDismantleId = nearbyDismantleId,
             mapSnapshotTiles = cachedMapSnapshotTiles,
+            mapTileStride = world.lastInteractiveMapStride,
             dayTimeNormalized = (timeOfDaySec / DAY_CYCLE_DURATION_SEC).coerceIn(0f, 1f),
             skyDarknessAlpha = skyDarkness,
             skyTintColor = skyTint,
@@ -6393,7 +6479,7 @@ class SurvivalViewModel(
             baseStorage = baseStorage.toList(),
             equipment = equipment.toMap(),
             craftHoldingSlot = craftHoldingSlot,
-            mpName = prof.playerName,
+            mpName = effectiveMpName(prof.playerName),
             mpColorArgb = prof.selectedColorArgb,
             structures = world.exportAllPlacedStructures(),
             modifiedNodes = persistedModifiedNodes,

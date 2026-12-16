@@ -143,8 +143,87 @@ class LocalProgressRepository(private val dao: ProgressDao) {
                 controlMode = settings.controlMode.ifBlank { "swipe" },
                 graphicsQuality = settings.graphicsQuality.ifBlank { "high" },
                 language = settings.language.ifBlank { "ru" },
-                showHudHints = settings.showHudHints
+                showHudHints = settings.showHudHints,
+                menuSnakeCount = settings.menuSnakeCount.coerceIn(0, 10),
+                classicNoWalls = settings.classicNoWalls
             )
+        }
+    }
+
+    suspend fun getSnapshotOnce(): LocalSaveSnapshot {
+        val entity = dao.getProgressOnce() ?: return LocalSaveSnapshot()
+        return LocalSaveSnapshot(
+            progress = entity.toPlayerProgress(),
+            audioSettings = entity.toAudioSettings()
+        )
+    }
+
+    suspend fun applyMergedCloudProgress(
+        merged: PlayerProgress,
+        cloudSettings: AudioSettings? = null
+    ) {
+        updateEntity { current ->
+            val extraMap = mutableMapOf<String, Int>()
+            merged.appleCollectionCounts.forEach { (k, v) ->
+                val isLegacy = k == AppleType.RED.id ||
+                    k == AppleType.GOLDEN.id ||
+                    k == AppleType.PURPLE.id ||
+                    k == AppleType.BLUE.id ||
+                    k == AppleType.RAINBOW.id
+                if (!isLegacy && v > 0) extraMap[k] = v
+            }
+            val currentMap = current.toPlayerProgress().appleCollectionCounts
+            val redCount = maxOf(current.redApples, merged.appleCollectionCounts[AppleType.RED.id] ?: 0)
+            val goldCount = maxOf(current.goldenApples, merged.appleCollectionCounts[AppleType.GOLDEN.id] ?: 0)
+            val purpleCount = maxOf(current.purpleApples, merged.appleCollectionCounts[AppleType.PURPLE.id] ?: 0)
+            val blueCount = maxOf(current.blueApples, merged.appleCollectionCounts[AppleType.BLUE.id] ?: 0)
+            val rainbowCount = maxOf(current.rainbowApples, merged.appleCollectionCounts[AppleType.RAINBOW.id] ?: 0)
+            currentMap.forEach { (k, v) ->
+                val isLegacy = k == AppleType.RED.id ||
+                    k == AppleType.GOLDEN.id ||
+                    k == AppleType.PURPLE.id ||
+                    k == AppleType.BLUE.id ||
+                    k == AppleType.RAINBOW.id
+                if (!isLegacy && v > 0) {
+                    extraMap[k] = maxOf(extraMap[k] ?: 0, v)
+                }
+            }
+
+            val base = current.copy(
+                highScore = maxOf(current.highScore, merged.highScore.coerceAtLeast(0)),
+                totalApplesCollected = maxOf(current.totalApplesCollected, merged.totalApplesCollected.coerceAtLeast(0)),
+                bestLength = maxOf(current.bestLength, merged.bestLength.coerceAtLeast(4)),
+                totalRuns = maxOf(current.totalRuns, merged.totalRuns.coerceAtLeast(0)),
+                selectedSkinId = merged.selectedSkinId.ifBlank { current.selectedSkinId },
+                selectedSkinStyle = merged.selectedSkinStyle.ifBlank { current.selectedSkinStyle },
+                unlockedBiomesCsv = (merged.unlockedBiomes + BiomeType.GREEN_PLAINS.id).joinToString(","),
+                redApples = redCount,
+                goldenApples = goldCount,
+                purpleApples = purpleCount,
+                blueApples = blueCount,
+                rainbowApples = rainbowCount,
+                extraApplesCsv = serializeExtraApples(extraMap),
+                discoveredSecretsCsv = merged.discoveredSecrets.joinToString(","),
+                completedQuestsCsv = merged.completedQuests.joinToString(","),
+                unlockedSpecialSkinsCsv = merged.unlockedSpecialSkins.joinToString(",")
+            )
+            if (cloudSettings != null && current.totalRuns == 0 && current.highScore == 0) {
+                base.copy(
+                    musicEnabled = cloudSettings.musicEnabled,
+                    sfxEnabled = cloudSettings.sfxEnabled,
+                    musicVolume = cloudSettings.musicVolume.coerceIn(0f, 1f),
+                    sfxVolume = cloudSettings.sfxVolume.coerceIn(0f, 1f),
+                    showTouchDpad = cloudSettings.showTouchDpad,
+                    controlMode = cloudSettings.controlMode.ifBlank { "swipe" },
+                    graphicsQuality = cloudSettings.graphicsQuality.ifBlank { "high" },
+                    language = cloudSettings.language.ifBlank { "ru" },
+                    showHudHints = cloudSettings.showHudHints,
+                    menuSnakeCount = cloudSettings.menuSnakeCount.coerceIn(0, 10),
+                    classicNoWalls = cloudSettings.classicNoWalls
+                )
+            } else {
+                base
+            }
         }
     }
 

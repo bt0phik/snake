@@ -1302,4 +1302,107 @@ class ExampleUnitTest {
         assertEquals(30.0f, barrierDefaults.barrierMaxCooldownSec, 0.001f)
         assertEquals(0.0f, barrierDefaults.barrierCooldownRemainingSec, 0.001f)
     }
+
+    @Test
+    fun update11_ecosystemsAndCollision_crystalCavesLavenderHoneyShrinesAndMap() {
+        val crystalNodes = (0 until 120).mapNotNull { i ->
+            SurvivalEcosystems.pickSurfaceNode(
+                id = "cc_$i",
+                gx = i * 3 + 1,
+                gy = i * 5 + 2,
+                biome = BiomeType.CRYSTAL_CAVES,
+                r1 = (i % 17) / 40f,
+                r2 = ((i * 7) % 100) / 100f
+            )
+        }
+        assertTrue(crystalNodes.none { it.type == ResourceNodeType.IRON_VEIN })
+
+        val lavenderNodes = (0 until 120).mapNotNull { i ->
+            SurvivalEcosystems.pickSurfaceNode(
+                id = "lav_$i",
+                gx = i * 3 + 1,
+                gy = i * 5 + 2,
+                biome = BiomeType.LAVENDER_FIELDS,
+                r1 = (i % 17) / 40f,
+                r2 = ((i * 7) % 100) / 100f
+            )
+        }
+        assertTrue(lavenderNodes.isNotEmpty())
+        assertTrue(lavenderNodes.none { it.type == ResourceNodeType.CRYSTAL_CLUSTER })
+
+        // Evolution shrine must block movement seamlessly
+        val wm = SurvivalWorldManager(seed = 5150L, worldGenVersion = 2)
+        val shrine = wm.getNodesInArea(-40, 40, -40, 40, isUnderground = false)
+            .firstOrNull { it.type == ResourceNodeType.EVOLUTION_SHRINE }
+        assertTrue(shrine != null)
+        assertTrue(wm.isMovementBlocked(shrine!!.gx, shrine.gy, false, null))
+        val (pushedX, pushedY) = wm.resolveCircleCollision(shrine.gx + 0.1f, shrine.gy + 0.1f, 0.27f, false, null)
+        assertTrue(hypot(pushedX - shrine.gx, pushedY - shrine.gy) >= 0.75f)
+
+        // Multi-tile object loop enclosure (3x2 rock cluster surrounded smoothly)
+        val multiRock = ResourceNode(
+            id = "multi_rock",
+            gx = 10,
+            gy = 10,
+            isUnderground = false,
+            type = ResourceNodeType.ROCK,
+            subtypeItem = SurvivalItemType.STONE,
+            sizeW = 3,
+            sizeH = 2
+        )
+        val rxCenter = multiRock.centerX()
+        val ryCenter = multiRock.centerY()
+        val bigLoop = (0 until 20).map { i ->
+            val a = i * (2.0 * PI / 20.0)
+            SnakePoint(rxCenter + (cos(a) * 2.6).toFloat(), ryCenter + (sin(a) * 2.2).toFloat())
+        }
+        val enc = SurvivalMovementEngine.evaluateEnclosure(bigLoop, listOf(multiRock))
+        assertTrue(multiRock.id in enc.harvestableIds)
+
+        // Gapless minimap & explored bounds accuracy
+        wm.markExploredAround(0, 0, 12, false)
+        val minimapPts = wm.buildMinimapSnapshot(0, 0, false, null, 12, emptyList(), emptyList())
+        assertTrue(minimapPts.any { it.dx == 1 && it.dy == 0 && it.kind == 0 })
+        assertTrue(minimapPts.any { it.dx == 0 && it.dy == 1 && it.kind == 0 })
+        val bounds = wm.computeExploredBounds(false, null, 0, 0)
+        assertTrue(bounds.minGx <= -10 && bounds.maxGx >= 10)
+    }
+
+    @Test
+    fun classicMode_appleCapSpacingAndCloudMonotonicMergeWork() {
+        val repo = WorldRepository(seed = FIXED_WORLD_SEED)
+        val head = GridPos(0, 0)
+        repeat(10) { step ->
+            repo.maintainApplesAround(head, setOf(com.example.model.packPos(0, 0)), Random(100 + step), targetCount = 14, elapsedTimeSec = step.toFloat())
+        }
+        val apples = repo.getApplesSnapshot()
+        assertTrue("Expected <= 14 apples, got ${apples.size}", apples.size <= 14)
+
+        val local = PlayerProgress(
+            highScore = 120,
+            totalApplesCollected = 45,
+            bestLength = 22,
+            totalRuns = 4,
+            selectedSkinId = SnakeSkin.GOLD_BRIGHT.id,
+            unlockedBiomes = setOf(BiomeType.GREEN_PLAINS.id, BiomeType.CHERRY_BLOSSOM.id),
+            completedQuests = setOf("gather_wood")
+        )
+        val cloud = PlayerProgress(
+            highScore = 300,
+            totalApplesCollected = 20,
+            bestLength = 15,
+            totalRuns = 9,
+            selectedSkinId = SnakeSkin.PRISM.id,
+            unlockedBiomes = setOf(BiomeType.GREEN_PLAINS.id, BiomeType.ICE_LANDS.id),
+            unlockedSpecialSkins = setOf(SnakeSkin.CAVE_DELVER.id)
+        )
+        val merged = com.example.data.mergeCloudProgressMonotonic(local, cloud)
+        assertEquals(300, merged.highScore)
+        assertEquals(45, merged.totalApplesCollected)
+        assertEquals(22, merged.bestLength)
+        assertEquals(9, merged.totalRuns)
+        assertTrue(BiomeType.CHERRY_BLOSSOM.id in merged.unlockedBiomes)
+        assertTrue(BiomeType.ICE_LANDS.id in merged.unlockedBiomes)
+        assertTrue(SnakeSkin.CAVE_DELVER.id in merged.unlockedSpecialSkins)
+    }
 }

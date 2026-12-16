@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.CloudProgressRepository
 import com.example.data.LocalProgressRepository
 import com.example.data.SnakeDatabase
 import com.example.game.SnakeGameViewModel
@@ -79,11 +80,13 @@ import com.example.survival.data.SurvivalRepository
 import com.example.survival.model.ItemCategory
 import com.example.survival.model.SurvivalPanel
 import com.example.survival.multiplayer.FirestoreMultiplayerTransport
+import com.example.survival.multiplayer.attemptSilentGoogleSignIn
 import com.example.survival.multiplayer.authStateFlow
 import com.example.ui.components.HudOverlay
 import com.example.ui.components.WorldCanvas
 import com.example.ui.screens.CodexScreen
 import com.example.ui.screens.GameOverOverlay
+import com.example.ui.screens.LeaderboardScreen
 import com.example.ui.screens.MainMenuScreen
 import com.example.ui.screens.MultiplayerScreen
 import com.example.ui.screens.PauseOverlay
@@ -113,7 +116,22 @@ class MainActivity : ComponentActivity() {
                             }
                             val db = SnakeDatabase.getInstance(app)
                             val repository = LocalProgressRepository(db.progressDao())
-                            SnakeGameViewModel(progressRepo = repository)
+                            val survivalRepo = SurvivalRepository(db.survivalDao())
+                            val cloudRepo = if (FirebaseApp.getApps(app).isNotEmpty()) {
+                                runCatching {
+                                    val firestoreDb = FirebaseFirestore.getInstance(
+                                        app.getString(R.string.firestore_database_id)
+                                    )
+                                    CloudProgressRepository(firestoreDb)
+                                }.getOrNull()
+                            } else {
+                                null
+                            }
+                            SnakeGameViewModel(
+                                progressRepo = repository,
+                                survivalRepo = survivalRepo,
+                                cloudRepo = cloudRepo
+                            )
                         }
                     }
                 )
@@ -166,7 +184,10 @@ fun SnakeWorldApp(
     val survivalLevel by survivalViewModel.savedLevel.collectAsStateWithLifecycle()
     val saveSlots by survivalViewModel.saveSlots.collectAsStateWithLifecycle()
     val lobbyState by survivalViewModel.lobbyState.collectAsStateWithLifecycle()
-    val appContext = LocalContext.current.applicationContext
+    val cloudAccountState by viewModel.cloudAccountState.collectAsStateWithLifecycle()
+    val leaderboardUiState by viewModel.leaderboardUiState.collectAsStateWithLifecycle()
+    val activityContext = LocalContext.current
+    val appContext = activityContext.applicationContext
 
     LaunchedEffect(survivalViewModel) {
         survivalViewModel.onSpecialSkinUnlocked = { skinId ->
@@ -179,10 +200,17 @@ fun SnakeWorldApp(
 
     LaunchedEffect(Unit) {
         if (FirebaseApp.getApps(appContext).isNotEmpty()) {
+            attemptSilentGoogleSignIn(activityContext, this) { user ->
+                if (user != null) {
+                    survivalViewModel.syncFirebaseAuthUser(user)
+                    viewModel.syncCloudForAuthUser(user)
+                }
+            }
             runCatching { Firebase.auth.authStateFlow() }
                 .getOrNull()
                 ?.collect { user ->
                     survivalViewModel.syncFirebaseAuthUser(user)
+                    viewModel.syncCloudForAuthUser(user)
                 }
         }
     }
@@ -222,6 +250,10 @@ fun SnakeWorldApp(
                     currentGameStatus = renderState.status,
                     survivalLevel = survivalLevel,
                     survivalHasSave = survivalHasSave,
+                    audioSettings = audioSettings,
+                    onToggleClassicNoWalls = { enabled ->
+                        viewModel.updateAudioSettings { it.copy(classicNoWalls = enabled) }
+                    },
                     onPlayClick = { viewModel.startNewGame() },
                     onResumeClick = {
                         viewModel.navigateTo(ScreenRoute.GAME)
@@ -230,6 +262,7 @@ fun SnakeWorldApp(
                     onSurvivalClick = {
                         showSurvivalChooserDialog = true
                     },
+                    onLeaderboardClick = { viewModel.navigateTo(ScreenRoute.LEADERBOARD) },
                     onSkinsClick = { viewModel.navigateTo(ScreenRoute.SKINS) },
                     onCodexClick = { viewModel.navigateTo(ScreenRoute.CODEX) },
                     onSettingsClick = { viewModel.navigateTo(ScreenRoute.SETTINGS) }
@@ -674,6 +707,22 @@ fun SnakeWorldApp(
                 )
             }
 
+            ScreenRoute.LEADERBOARD -> {
+                LeaderboardScreen(
+                    progress = progress,
+                    survivalMaxLevel = saveSlots.maxOfOrNull { it.level } ?: survivalLevel,
+                    accountState = cloudAccountState,
+                    leaderboardState = leaderboardUiState,
+                    onAuthUserChanged = { user ->
+                        survivalViewModel.syncFirebaseAuthUser(user)
+                        viewModel.syncCloudForAuthUser(user)
+                    },
+                    onRefreshClick = viewModel::refreshLeaderboard,
+                    onSyncNowClick = viewModel::syncCloudProgressNow,
+                    onBackClick = { viewModel.navigateTo(ScreenRoute.MAIN_MENU) }
+                )
+            }
+
             ScreenRoute.SKINS -> {
                 SkinsScreen(
                     progress = progress,
@@ -693,6 +742,12 @@ fun SnakeWorldApp(
             ScreenRoute.SETTINGS -> {
                 SettingsScreen(
                     settings = audioSettings,
+                    accountState = cloudAccountState,
+                    onAuthUserChanged = { user ->
+                        survivalViewModel.syncFirebaseAuthUser(user)
+                        viewModel.syncCloudForAuthUser(user)
+                    },
+                    onSyncNowClick = viewModel::syncCloudProgressNow,
                     onUpdateSettings = viewModel::updateAudioSettings,
                     onBackClick = { viewModel.navigateTo(ScreenRoute.MAIN_MENU) }
                 )

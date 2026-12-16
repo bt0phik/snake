@@ -150,6 +150,128 @@
         "payloadJson",
         "createdAt"
       ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public player leaderboard entry showing classic high score, length, unlocked biomes/skins, and survival level.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player name shown in leaderboard (1-32 chars)."
+        },
+        "highScore": {
+          "type": "integer",
+          "description": "Player highest classic score (>= 0)."
+        },
+        "bestLength": {
+          "type": "integer",
+          "description": "Longest snake reached (>= 4)."
+        },
+        "totalApples": {
+          "type": "integer",
+          "description": "Lifetime apples collected (>= 0)."
+        },
+        "unlockedBiomesCount": {
+          "type": "integer",
+          "description": "Count of unlocked biomes (>= 1)."
+        },
+        "unlockedSkinsCount": {
+          "type": "integer",
+          "description": "Count of unlocked skins (>= 1)."
+        },
+        "selectedSkinId": {
+          "type": "string",
+          "description": "Selected SnakeSkin identifier."
+        },
+        "survivalMaxLevel": {
+          "type": "integer",
+          "description": "Highest Survival world level achieved (>= 1)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "highScore",
+        "bestLength",
+        "totalApples",
+        "unlockedBiomesCount",
+        "unlockedSkinsCount",
+        "selectedSkinId",
+        "survivalMaxLevel",
+        "updatedAt"
+      ]
+    },
+    "CloudClassicSave": {
+      "title": "CloudClassicSave",
+      "description": "User-scoped cloud backup of Classic progress, unlocked skins, biomes, achievements, and settings.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "highScore": { "type": "integer" },
+        "totalApplesCollected": { "type": "integer" },
+        "bestLength": { "type": "integer" },
+        "totalRuns": { "type": "integer" },
+        "selectedSkinId": { "type": "string" },
+        "selectedSkinStyle": { "type": "string" },
+        "unlockedBiomesCsv": { "type": "string" },
+        "appleCountsJson": { "type": "string" },
+        "discoveredSecretsCsv": { "type": "string" },
+        "completedQuestsCsv": { "type": "string" },
+        "unlockedSpecialSkinsCsv": { "type": "string" },
+        "settingsJson": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "highScore",
+        "totalApplesCollected",
+        "bestLength",
+        "totalRuns",
+        "selectedSkinId",
+        "selectedSkinStyle",
+        "unlockedBiomesCsv",
+        "appleCountsJson",
+        "discoveredSecretsCsv",
+        "completedQuestsCsv",
+        "unlockedSpecialSkinsCsv",
+        "settingsJson",
+        "updatedAt"
+      ]
+    },
+    "CloudSurvivalWorld": {
+      "title": "CloudSurvivalWorld",
+      "description": "User-scoped cloud backup of a Survival world save slot.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "worldKey": { "type": "string" },
+        "slotName": { "type": "string" },
+        "seed": { "type": "integer" },
+        "level": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "statePayload": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "worldKey",
+        "slotName",
+        "seed",
+        "level",
+        "updatedAtMs",
+        "statePayload",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -170,6 +292,24 @@
         "$ref": "#/entities/RoomEvent"
       },
       "description": "Ordered multiplayer action and state sync events for a room."
+    },
+    "/leaderboard/{uid}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Global player leaderboard entries keyed by user UID."
+    },
+    "/users/{userId}/cloud_saves/{saveId}": {
+      "schema": {
+        "$ref": "#/entities/CloudClassicSave"
+      },
+      "description": "Private per-user Classic progress and settings cloud backups."
+    },
+    "/users/{userId}/survival_worlds/{worldKey}": {
+      "schema": {
+        "$ref": "#/entities/CloudSurvivalWorld"
+      },
+      "description": "Private per-user Survival world cloud backups."
     }
   }
 }

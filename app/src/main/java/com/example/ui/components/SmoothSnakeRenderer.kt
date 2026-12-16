@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import com.example.game.GameRenderState
@@ -328,137 +329,178 @@ private fun DrawScope.drawSmoothTubePath(
     armorTrimColor: Color?,
     swallowedPulses: List<SwallowedFoodPulse>
 ) {
-    val bodyStroke = Stroke(
-        width = tubeWidth,
-        cap = StrokeCap.Round,
-        join = StrokeJoin.Round
-    )
+    val measure = PathMeasure()
+    measure.setPath(path, false)
+    val totalLen = measure.length
+    if (totalLen <= 2f) {
+        val col = if (rainbowActive) Color.hsv((elapsedTime * 140f) % 360f, 0.72f, 0.96f) else skin.headColor
+        drawCircle(color = Color.Black.copy(alpha = 0.12f), radius = tubeWidth * 0.5f, center = headScreen + Offset(cell * 0.02f, cell * 0.06f))
+        if (armorTrimColor != null) {
+            drawCircle(color = armorTrimColor, radius = tubeWidth * 0.56f, center = headScreen)
+        }
+        drawCircle(color = col, radius = tubeWidth * 0.5f, center = headScreen)
+        return
+    }
 
-    // 1. Subtle soft ground shadow beneath entire continuous tube (no bead dots)
+    val steps = (totalLen / (cell * 0.18f)).toInt().coerceIn(28, 220)
+    val centers = ArrayList<Offset>(steps + 1)
+    val tangents = ArrayList<Offset>(steps + 1)
+    val radii = FloatArray(steps + 1)
+    val baseRadius = tubeWidth * 0.50f
+
+    // Precompute active swallow pulse envelopes once per draw
+    val activePulses = if (swallowedPulses.isEmpty()) emptyList() else swallowedPulses.mapNotNull { pulse ->
+        val rawT = (elapsedTime - pulse.eatenAtTime) / pulse.durationSec
+        if (rawT !in 0f..1f) null
+        else {
+            val progress = 0.03f + rawT * 0.24f
+            val decay = (1f - rawT).coerceIn(0f, 1f)
+            val bell = sin(rawT * PI.toFloat()).coerceIn(0f, 1f) * (0.45f + 0.55f * decay)
+            progress to bell
+        }
+    }
+
+    for (i in 0..steps) {
+        val frac = i.toFloat() / steps.toFloat()
+        val dist = (frac * totalLen).coerceIn(0f, totalLen)
+        val pos = measure.getPosition(dist)
+        var tan = measure.getTangent(dist)
+        val tLen = hypot(tan.x, tan.y)
+        tan = if (tLen > 0.001f) Offset(tan.x / tLen, tan.y / tLen) else Offset(1f, 0f)
+
+        // Smooth organic taper toward the tail tip
+        val tailFactor = if (frac > 0.70f) {
+            val tf = ((frac - 0.70f) / 0.30f).coerceIn(0f, 1f)
+            val smooth = tf * tf * (3f - 2f * tf)
+            1f - smooth * 0.72f
+        } else 1f
+
+        var bulgeMult = 1f
+        for ((pCenter, pBell) in activePulses) {
+            val dFrac = abs(frac - pCenter)
+            if (dFrac < 0.085f) {
+                val u = dFrac / 0.085f
+                val bump = 0.5f * (1f + cos(u * PI.toFloat()))
+                bulgeMult = maxOf(bulgeMult, 1f + 0.26f * pBell * bump)
+            }
+        }
+
+        centers.add(pos)
+        tangents.add(tan)
+        radii[i] = (baseRadius * tailFactor * bulgeMult).coerceAtLeast(cell * 0.08f)
+    }
+
+    // Refine corner normals gently where curvature is high to avoid inner crease twists
+    val leftPts = ArrayList<Offset>(steps + 1)
+    val rightPts = ArrayList<Offset>(steps + 1)
+    for (i in 0..steps) {
+        val tan = tangents[i]
+        val nx = -tan.y
+        val ny = tan.x
+        val r = radii[i]
+        val c = centers[i]
+        leftPts.add(Offset(c.x + nx * r, c.y + ny * r))
+        rightPts.add(Offset(c.x - nx * r, c.y - ny * r))
+    }
+
+    val headTan = tangents.first()
+    val headR = radii.first()
+    val tailTan = tangents.last()
+    val tailR = radii.last()
+
+    // Unified smooth closed vector ribbon silhouette (no circular stroke cap seams)
+    val ribbonPath = Path().apply {
+        moveTo(leftPts[0].x, leftPts[0].y)
+        for (i in 1..steps) {
+            lineTo(leftPts[i].x, leftPts[i].y)
+        }
+        // Smooth rounded tail tip cap
+        val tailTip = tailScreen + Offset(tailTan.x * tailR * 0.92f, tailTan.y * tailR * 0.92f)
+        quadraticTo(
+            tailTip.x - tailTan.y * tailR * 0.55f,
+            tailTip.y + tailTan.x * tailR * 0.55f,
+            tailTip.x,
+            tailTip.y
+        )
+        quadraticTo(
+            tailTip.x + tailTan.y * tailR * 0.55f,
+            tailTip.y - tailTan.x * tailR * 0.55f,
+            rightPts[steps].x,
+            rightPts[steps].y
+        )
+        for (i in steps - 1 downTo 0) {
+            lineTo(rightPts[i].x, rightPts[i].y)
+        }
+        // Rounded cap behind/under head joint
+        val headCap = headScreen - Offset(headTan.x * headR * 0.85f, headTan.y * headR * 0.85f)
+        quadraticTo(headCap.x, headCap.y, leftPts[0].x, leftPts[0].y)
+        close()
+    }
+
+    // 1. Subtle soft ground shadow beneath entire continuous silhouette
     translate(left = cell * 0.02f, top = cell * 0.06f) {
         drawPath(
-            path = path,
-            color = Color.Black.copy(alpha = 0.12f),
-            style = bodyStroke
+            path = ribbonPath,
+            color = Color.Black.copy(alpha = 0.12f)
         )
     }
 
-    // 2. Survival Armor Trim (only when armored in Survival)
+    // 2. Survival Armor Trim (continuous crisp outline along ribbon perimeter)
     if (armorTrimColor != null) {
         drawPath(
-            path = path,
+            path = ribbonPath,
             color = armorTrimColor,
             style = Stroke(
-                width = tubeWidth * 1.11f,
-                cap = StrokeCap.Round,
+                width = (tubeWidth * 0.14f).coerceAtLeast(2.2f),
                 join = StrokeJoin.Round
             )
         )
     }
 
-    // 3. Arc-length sampled continuous fill (keeps colors fixed to head->tail spine even in coils)
+    // 3. Fill continuous ribbon clipped cleanly to vector silhouette
     val isUniformSolid = !rainbowActive &&
         skin.bandColors.size < 2 &&
         skin.headColor == skin.bodyStartColor &&
         skin.bodyStartColor == skin.bodyEndColor
 
-    val measure = PathMeasure()
-    measure.setPath(path, false)
-    val totalLen = measure.length
-
-    if (isUniformSolid || totalLen <= 4f) {
+    if (isUniformSolid) {
         val solidColor = if (rainbowActive) {
             Color.hsv((elapsedTime * 140f) % 360f, 0.72f, 0.96f)
         } else {
             skin.headColor
         }
-        drawPath(
-            path = path,
-            color = solidColor,
-            style = bodyStroke
-        )
+        drawPath(path = ribbonPath, color = solidColor)
     } else {
-        val slices = (totalLen / (cell * 0.28f)).toInt().coerceIn(18, 96)
-        val overlap = (cell * 0.06f).coerceAtLeast(1.5f)
-        val slicePath = Path()
-        for (i in 0 until slices) {
-            val f0 = i.toFloat() / slices.toFloat()
-            val f1 = (i + 1).toFloat() / slices.toFloat()
-            val s0 = (f0 * totalLen - if (i > 0) overlap else 0f).coerceAtLeast(0f)
-            val s1 = (f1 * totalLen + if (i < slices - 1) overlap else 0f).coerceAtMost(totalLen)
-            if (s1 <= s0) continue
-            slicePath.reset()
-            measure.getSegment(s0, s1, slicePath, true)
-            val fMid = (f0 + f1) * 0.5f
-            val sliceColor = smoothSnakeColorAtFraction(
-                frac = fMid,
-                totalLen = totalLen,
-                cell = cell,
-                skin = skin,
-                rainbowActive = rainbowActive,
-                elapsedTime = elapsedTime
-            )
-            drawPath(
-                path = slicePath,
-                color = sliceColor,
-                style = bodyStroke
-            )
-        }
-    }
-
-    // Smooth pointed tail tip blend without abrupt blunt cut
-    val tipCol = if (totalLen > 4f) {
-        smoothSnakeColorAtFraction(1f, totalLen, cell, skin, rainbowActive, elapsedTime)
-    } else {
-        skin.bodyEndColor
-    }
-    drawCircle(
-        color = tipCol,
-        radius = tubeWidth * 0.24f,
-        center = tailScreen
-    )
-
-    // 4. Localized neck swallow bulge (0.02..0.22 arc fraction, smoothly fading without white flash)
-    if (swallowedPulses.isNotEmpty() && totalLen > 4f) {
-        for (pulse in swallowedPulses) {
-            val rawT = (elapsedTime - pulse.eatenAtTime) / pulse.durationSec
-            if (rawT !in 0f..1f) continue
-            val progress = 0.02f + rawT * 0.20f
-            val dist = totalLen * progress
-            val pos = measure.getPosition(dist)
-            val tan = measure.getTangent(dist)
-            val cx = pos.x
-            val cy = pos.y
-            val angleDeg = atan2(tan.y, tan.x) * 180f / PI.toFloat()
-            val decay = (1f - rawT).coerceIn(0f, 1f)
-            val bell = sin(rawT * PI.toFloat()).coerceIn(0f, 1f) * (0.45f + 0.55f * decay)
-            if (bell <= 0.03f) continue
-
-            val bulgeColor = smoothSnakeColorAtFraction(
-                frac = progress,
-                totalLen = totalLen,
-                cell = cell,
-                skin = skin,
-                rainbowActive = rainbowActive,
-                elapsedTime = elapsedTime
-            )
-
-            val bulgeW = tubeWidth * (1.14f + 0.14f * bell)
-            val bulgeH = tubeWidth * (1.12f + 0.24f * bell)
-
-            rotate(degrees = angleDeg, pivot = Offset(cx, cy)) {
-                if (armorTrimColor != null) {
-                    drawOval(
-                        color = armorTrimColor,
-                        topLeft = Offset(cx - bulgeW * 0.54f, cy - bulgeH * 0.54f),
-                        size = Size(bulgeW * 1.08f, bulgeH * 1.08f)
-                    )
-                }
-                drawOval(
-                    color = bulgeColor,
-                    topLeft = Offset(cx - bulgeW * 0.5f, cy - bulgeH * 0.5f),
-                    size = Size(bulgeW, bulgeH)
+        // Clip to exact vector ribbon so sub-quads blend seamlessly with zero edge scallops
+        clipPath(ribbonPath) {
+            val padExtend = 1.6f
+            val quadPath = Path()
+            for (i in 0 until steps) {
+                val frac = (i + 0.5f) / steps.toFloat()
+                val sliceColor = smoothSnakeColorAtFraction(
+                    frac = frac,
+                    totalLen = totalLen,
+                    cell = cell,
+                    skin = skin,
+                    rainbowActive = rainbowActive,
+                    elapsedTime = elapsedTime
                 )
+                val t0 = tangents[i]
+                val t1 = tangents[i + 1]
+                val n0 = Offset(-t0.y, t0.x)
+                val n1 = Offset(-t1.y, t1.x)
+                val r0 = radii[i] * 1.18f
+                val r1 = radii[i + 1] * 1.18f
+                val c0 = centers[i] - Offset(t0.x * padExtend, t0.y * padExtend)
+                val c1 = centers[i + 1] + Offset(t1.x * padExtend, t1.y * padExtend)
+
+                quadPath.reset()
+                quadPath.moveTo(c0.x + n0.x * r0, c0.y + n0.y * r0)
+                quadPath.lineTo(c1.x + n1.x * r1, c1.y + n1.y * r1)
+                quadPath.lineTo(c1.x - n1.x * r1, c1.y - n1.y * r1)
+                quadPath.lineTo(c0.x - n0.x * r0, c0.y - n0.y * r0)
+                quadPath.close()
+                drawPath(path = quadPath, color = sliceColor)
             }
         }
     }

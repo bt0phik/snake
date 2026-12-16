@@ -36,6 +36,53 @@ function validRoomPayload(hostUid, publicRoom = true) {
   };
 }
 
+function validLeaderboardPayload(uid, highScore = 450) {
+  return {
+    uid,
+    displayName: "Игрок",
+    highScore,
+    bestLength: 18,
+    totalApples: 35,
+    unlockedBiomesCount: 5,
+    unlockedSkinsCount: 12,
+    selectedSkinId: "mint",
+    survivalMaxLevel: 3,
+    updatedAt: new Date(Date.now() - 1000),
+  };
+}
+
+function validCloudSavePayload(uid) {
+  return {
+    uid,
+    highScore: 450,
+    totalApplesCollected: 35,
+    bestLength: 18,
+    totalRuns: 6,
+    selectedSkinId: "mint",
+    selectedSkinStyle: "segmented",
+    unlockedBiomesCsv: "green_plains,desert",
+    appleCountsJson: "{\"red\":20}",
+    discoveredSecretsCsv: "sec_1",
+    completedQuestsCsv: "apples_10",
+    unlockedSpecialSkinsCsv: "",
+    settingsJson: "{\"musicEnabled\":true}",
+    updatedAt: new Date(Date.now() - 1000),
+  };
+}
+
+function validSurvivalWorldPayload(uid, worldKey = "seed_777") {
+  return {
+    uid,
+    worldKey,
+    slotName: "Мой мир",
+    seed: 777,
+    level: 4,
+    updatedAtMs: 1730000000000,
+    statePayload: "SWZ1:mockPayload",
+    updatedAt: new Date(Date.now() - 1000),
+  };
+}
+
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");
   testEnv = await initializeTestEnvironment({
@@ -232,5 +279,113 @@ test("Cross-home player join, player state isolation, and event messaging", asyn
       memberUids: [HOST_UID],
       updatedAt: new Date(Date.now() - 300),
     })
+  );
+});
+
+test("Leaderboard: auth-gated, sorted single-field query allowed, self-write only", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const hostDb = testEnv.authenticatedContext(HOST_UID).firestore();
+  const guestDb = testEnv.authenticatedContext(GUEST_UID).firestore();
+
+  await assertFails(
+    unauthDb
+      .collection("leaderboard")
+      .where("highScore", ">=", 0)
+      .orderBy("highScore", "desc")
+      .limit(50)
+      .get()
+  );
+
+  // Host writes own leaderboard entry
+  await assertSucceeds(
+    hostDb.collection("leaderboard").doc(HOST_UID).set(validLeaderboardPayload(HOST_UID, 620))
+  );
+
+  // Guest cannot overwrite host leaderboard entry or spoof uid
+  await assertFails(
+    guestDb.collection("leaderboard").doc(HOST_UID).set(validLeaderboardPayload(HOST_UID, 99999))
+  );
+  await assertFails(
+    guestDb.collection("leaderboard").doc(GUEST_UID).set(validLeaderboardPayload(HOST_UID, 99999))
+  );
+
+  // Invalid negative score denied
+  await assertFails(
+    guestDb.collection("leaderboard").doc(GUEST_UID).set(validLeaderboardPayload(GUEST_UID, -10))
+  );
+
+  // Guest can query leaderboard matching Kotlin query
+  await assertSucceeds(
+    guestDb
+      .collection("leaderboard")
+      .where("highScore", ">=", 0)
+      .orderBy("highScore", "desc")
+      .limit(50)
+      .get()
+  );
+});
+
+test("User cloud saves & survival worlds: strict per-user isolation", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const hostDb = testEnv.authenticatedContext(HOST_UID).firestore();
+  const guestDb = testEnv.authenticatedContext(GUEST_UID).firestore();
+
+  await assertFails(
+    unauthDb.collection("users").doc(HOST_UID).collection("cloud_saves").doc("classic_progress").get()
+  );
+
+  // Host saves Classic progress and Survival world backup
+  await assertSucceeds(
+    hostDb
+      .collection("users")
+      .doc(HOST_UID)
+      .collection("cloud_saves")
+      .doc("classic_progress")
+      .set(validCloudSavePayload(HOST_UID))
+  );
+  await assertSucceeds(
+    hostDb
+      .collection("users")
+      .doc(HOST_UID)
+      .collection("survival_worlds")
+      .doc("seed_777")
+      .set(validSurvivalWorldPayload(HOST_UID, "seed_777"))
+  );
+
+  // Host can list and read own saves
+  await assertSucceeds(
+    hostDb.collection("users").doc(HOST_UID).collection("cloud_saves").get()
+  );
+  await assertSucceeds(
+    hostDb.collection("users").doc(HOST_UID).collection("survival_worlds").get()
+  );
+
+  // Guest cannot read, list, write, or delete host cloud saves or survival worlds
+  await assertFails(
+    guestDb
+      .collection("users")
+      .doc(HOST_UID)
+      .collection("cloud_saves")
+      .doc("classic_progress")
+      .get()
+  );
+  await assertFails(
+    guestDb.collection("users").doc(HOST_UID).collection("survival_worlds").get()
+  );
+  await assertFails(
+    guestDb
+      .collection("users")
+      .doc(HOST_UID)
+      .collection("cloud_saves")
+      .doc("classic_progress")
+      .set(validCloudSavePayload(HOST_UID))
+  );
+  await assertFails(
+    guestDb
+      .collection("users")
+      .doc(HOST_UID)
+      .collection("survival_worlds")
+      .doc("seed_777")
+      .delete()
   );
 });

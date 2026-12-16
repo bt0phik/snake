@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -104,7 +105,24 @@ private val BossAchievementSkins = listOf(
     SnakeSkin.RUNIC_SENTINEL,
     SnakeSkin.INFERNO_WYVERN,
     SnakeSkin.ARCHITECT_GOLD,
-    SnakeSkin.PUZZLE_MASTER
+    SnakeSkin.PUZZLE_MASTER,
+    SnakeSkin.TRAILBLAZER,
+    SnakeSkin.CONTINENT_VOYAGER,
+    SnakeSkin.WORLD_WALKER,
+    SnakeSkin.CROWN_ATLAS,
+    SnakeSkin.RELIC_HUNTER,
+    SnakeSkin.RUIN_CHRONICLER,
+    SnakeSkin.LEGEND_MASTER,
+    SnakeSkin.SERPENT_TITAN,
+    SnakeSkin.ORCHARD_GUARD,
+    SnakeSkin.HARVEST_PHOENIX,
+    SnakeSkin.FOREST_RANGER,
+    SnakeSkin.SPORE_GUARD,
+    SnakeSkin.HORIZON_SCOUT,
+    SnakeSkin.FORGE_ARTISAN,
+    SnakeSkin.CAVE_DELVER,
+    SnakeSkin.BEAST_TAMER,
+    SnakeSkin.TREASURE_BARON
 )
 
 private val BiomeAchievementSkins = SnakeSkin.entries.filterNot {
@@ -144,10 +162,6 @@ fun SkinsScreen(
             }
         }
     }
-
-    val starterRows = remember { StarterPaletteSkins.chunked(3) }
-    val biomeRows = remember { BiomeAchievementSkins.chunked(2) }
-    val bossRows = remember { BossAchievementSkins.chunked(2) }
 
     Column(
         modifier = modifier
@@ -200,42 +214,92 @@ fun SkinsScreen(
         }
 
         // Scrollable Content
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWide = maxWidth >= 620.dp
+            val isLandscape = maxWidth > maxHeight && isWide
+            val starterCols = if (isWide) 5 else 3
+            val featCols = if (isWide) 3 else 2
+            val starterRows = remember(starterCols) { StarterPaletteSkins.chunked(starterCols) }
+            val biomeRows = remember(featCols) { BiomeAchievementSkins.chunked(featCols) }
+            val bossRows = remember(featCols) { BossAchievementSkins.chunked(featCols) }
+
         LazyColumn(
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize()
         ) {
-            // 1. Hero Animated Live Showcase Card
-            item(key = "hero_preview") {
-                HeroSnakePreviewCard(
-                    skin = selectedSkin,
-                    style = selectedStyle,
-                    animTime = animTime,
-                    crashTimer = previewCrashTimer,
-                    onTriggerCrashTest = { previewCrashTimer = 0.85f }
-                )
-            }
-
-            // 2. Clear 2-Card Style Selector
-            item(key = "style_selector") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Стиль движения",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
+            if (isLandscape) {
+                item(key = "hero_and_style_landscape") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SnakeRenderStyle.entries.forEach { style ->
-                            StyleOptionCard(
-                                style = style,
+                        Box(modifier = Modifier.weight(1.15f)) {
+                            HeroSnakePreviewCard(
                                 skin = selectedSkin,
-                                isSelected = style == selectedStyle,
-                                onClick = { onSelectSkinStyle(style) },
-                                modifier = Modifier.weight(1f)
+                                style = selectedStyle,
+                                animTime = animTime,
+                                crashTimer = previewCrashTimer,
+                                onTriggerCrashTest = { previewCrashTimer = 0.85f }
                             )
+                        }
+                        Column(
+                            modifier = Modifier.weight(0.85f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Стиль движения",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            SnakeRenderStyle.entries.forEach { style ->
+                                StyleOptionCard(
+                                    style = style,
+                                    skin = selectedSkin,
+                                    isSelected = style == selectedStyle,
+                                    onClick = { onSelectSkinStyle(style) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                // 1. Hero Animated Live Showcase Card
+                item(key = "hero_preview") {
+                    HeroSnakePreviewCard(
+                        skin = selectedSkin,
+                        style = selectedStyle,
+                        animTime = animTime,
+                        crashTimer = previewCrashTimer,
+                        onTriggerCrashTest = { previewCrashTimer = 0.85f }
+                    )
+                }
+
+                // 2. Clear 2-Card Style Selector
+                item(key = "style_selector") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Стиль движения",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SnakeRenderStyle.entries.forEach { style ->
+                                StyleOptionCard(
+                                    style = style,
+                                    skin = selectedSkin,
+                                    isSelected = style == selectedStyle,
+                                    onClick = { onSelectSkinStyle(style) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
@@ -284,7 +348,7 @@ fun SkinsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        repeat(3 - rowSkins.size) {
+                        repeat(starterCols - rowSkins.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }
@@ -324,7 +388,7 @@ fun SkinsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        if (rowSkins.size == 1) {
+                        repeat(featCols - rowSkins.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }
@@ -364,12 +428,13 @@ fun SkinsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        if (rowSkins.size == 1) {
+                        repeat(featCols - rowSkins.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
             }
+        }
         }
     }
 }
