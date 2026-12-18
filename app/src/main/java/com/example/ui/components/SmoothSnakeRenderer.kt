@@ -360,7 +360,7 @@ private fun DrawScope.drawSmoothTubePath(
         }
     }
 
-    val tailSpanPx = minOf(totalLen * 0.20f, cell * 1.35f)
+    val tailSpanPx = minOf(totalLen * 0.18f, cell * 1.15f)
     val tailStartFrac = (1f - tailSpanPx / totalLen.coerceAtLeast(1f)).coerceIn(0.76f, 0.96f)
 
     for (i in 0..steps) {
@@ -371,11 +371,11 @@ private fun DrawScope.drawSmoothTubePath(
         val tLen = hypot(tan.x, tan.y)
         tan = if (tLen > 0.001f) Offset(tan.x / tLen, tan.y / tLen) else Offset(1f, 0f)
 
-        // Uniform plump body with a short, natural convex taper only at the very tail end
-        val bodyTaper = 1f - 0.08f * frac
+        // Uniform plump body with a gentle convex taper on the last segment so the tail stays nicely round
+        val bodyTaper = 1f - 0.06f * frac
         val tailFactor = if (frac > tailStartFrac) {
             val tf = ((frac - tailStartFrac) / (1f - tailStartFrac).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
-            1f - 0.36f * (tf * tf)
+            1f - 0.28f * (tf * tf)
         } else 1f
 
         var bulgeMult = 1f
@@ -390,7 +390,7 @@ private fun DrawScope.drawSmoothTubePath(
 
         centers.add(pos)
         tangents.add(tan)
-        radii[i] = (baseRadius * bodyTaper * tailFactor * bulgeMult).coerceAtLeast(cell * 0.14f)
+        radii[i] = (baseRadius * bodyTaper * tailFactor * bulgeMult).coerceAtLeast(cell * 0.16f)
     }
 
     // Refine corner normals gently where curvature is high to avoid inner crease twists
@@ -406,37 +406,61 @@ private fun DrawScope.drawSmoothTubePath(
         rightPts.add(Offset(c.x - nx * r, c.y - ny * r))
     }
 
+    val headCenter = centers.first()
     val headTan = tangents.first()
     val headR = radii.first()
+    val headN = Offset(-headTan.y, headTan.x)
+    val tailCenter = centers.last()
     val tailTan = tangents.last()
     val tailR = radii.last()
+    val tailN = Offset(-tailTan.y, tailTan.x)
+    val circleK = 0.5522848f
 
-    // Unified smooth closed vector ribbon silhouette (no circular stroke cap seams)
+    // Unified smooth closed vector ribbon silhouette with true semicircular caps
     val ribbonPath = Path().apply {
         moveTo(leftPts[0].x, leftPts[0].y)
         for (i in 1..steps) {
             lineTo(leftPts[i].x, leftPts[i].y)
         }
-        // Compact rounded tail tip cap
-        val tailTip = tailScreen + Offset(tailTan.x * tailR * 0.58f, tailTan.y * tailR * 0.58f)
-        quadraticTo(
-            tailTip.x - tailTan.y * tailR * 0.44f,
-            tailTip.y + tailTan.x * tailR * 0.44f,
+        // True circular semicircle tail tip cap
+        val tailTip = tailCenter + Offset(tailTan.x * tailR, tailTan.y * tailR)
+        cubicTo(
+            leftPts[steps].x + tailTan.x * tailR * circleK,
+            leftPts[steps].y + tailTan.y * tailR * circleK,
+            tailTip.x + tailN.x * tailR * circleK,
+            tailTip.y + tailN.y * tailR * circleK,
             tailTip.x,
             tailTip.y
         )
-        quadraticTo(
-            tailTip.x + tailTan.y * tailR * 0.44f,
-            tailTip.y - tailTan.x * tailR * 0.44f,
+        cubicTo(
+            tailTip.x - tailN.x * tailR * circleK,
+            tailTip.y - tailN.y * tailR * circleK,
+            rightPts[steps].x + tailTan.x * tailR * circleK,
+            rightPts[steps].y + tailTan.y * tailR * circleK,
             rightPts[steps].x,
             rightPts[steps].y
         )
         for (i in steps - 1 downTo 0) {
             lineTo(rightPts[i].x, rightPts[i].y)
         }
-        // Rounded cap behind/under head joint
-        val headCap = headScreen - Offset(headTan.x * headR * 0.85f, headTan.y * headR * 0.85f)
-        quadraticTo(headCap.x, headCap.y, leftPts[0].x, leftPts[0].y)
+        // True circular semicircle cap behind head joint
+        val headCap = headCenter - Offset(headTan.x * headR, headTan.y * headR)
+        cubicTo(
+            rightPts[0].x - headTan.x * headR * circleK,
+            rightPts[0].y - headTan.y * headR * circleK,
+            headCap.x - headN.x * headR * circleK,
+            headCap.y - headN.y * headR * circleK,
+            headCap.x,
+            headCap.y
+        )
+        cubicTo(
+            headCap.x + headN.x * headR * circleK,
+            headCap.y + headN.y * headR * circleK,
+            leftPts[0].x - headTan.x * headR * circleK,
+            leftPts[0].y - headTan.y * headR * circleK,
+            leftPts[0].x,
+            leftPts[0].y
+        )
         close()
     }
 
@@ -474,7 +498,7 @@ private fun DrawScope.drawSmoothTubePath(
         }
         drawPath(path = ribbonPath, color = solidColor)
     } else {
-        // Clip to exact vector ribbon so sub-quads blend seamlessly with zero edge scallops
+        // Clip to exact vector ribbon so sub-quads and rounded end caps blend seamlessly
         clipPath(ribbonPath) {
             val padExtend = 1.6f
             val quadPath = Path()
@@ -494,8 +518,10 @@ private fun DrawScope.drawSmoothTubePath(
                 val n1 = Offset(-t1.y, t1.x)
                 val r0 = radii[i] * 1.18f
                 val r1 = radii[i + 1] * 1.18f
-                val c0 = centers[i] - Offset(t0.x * padExtend, t0.y * padExtend)
-                val c1 = centers[i + 1] + Offset(t1.x * padExtend, t1.y * padExtend)
+                val startExt = if (i == 0) headR * 1.35f + padExtend else padExtend
+                val endExt = if (i == steps - 1) tailR * 1.35f + padExtend else padExtend
+                val c0 = centers[i] - Offset(t0.x * startExt, t0.y * startExt)
+                val c1 = centers[i + 1] + Offset(t1.x * endExt, t1.y * endExt)
 
                 quadPath.reset()
                 quadPath.moveTo(c0.x + n0.x * r0, c0.y + n0.y * r0)
@@ -505,6 +531,9 @@ private fun DrawScope.drawSmoothTubePath(
                 quadPath.close()
                 drawPath(path = quadPath, color = sliceColor)
             }
+            // Ensure both semicircular end caps are solidly filled to the outer clip edge
+            val tailEndColor = smoothSnakeColorAtFraction(1f, totalLen, cell, skin, rainbowActive, elapsedTime)
+            drawCircle(color = tailEndColor, radius = tailR * 1.25f, center = tailCenter)
         }
     }
 }

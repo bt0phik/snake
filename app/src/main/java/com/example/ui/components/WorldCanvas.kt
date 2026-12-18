@@ -751,6 +751,7 @@ internal fun DrawScope.drawClassicObstacle(
             drawRoundRect(outlineColor, Offset(cx - cell * 0.33f, cy - cell * 0.25f), Size(cell * 0.66f, cell * 0.54f), CornerRadius(cell * 0.2f), style = outlineStroke)
         }
         ObstacleType.ENCHANTED_TREE -> {
+            val lightOutline = Color(0xCCE2D1FF)
             val glow = 0.7f + 0.3f * sin(time * 2.2f + variant * 6f)
             drawCircle(
                 brush = Brush.radialGradient(
@@ -767,14 +768,14 @@ internal fun DrawScope.drawClassicObstacle(
                 size = Size(cell * 0.16f, cell * 0.25f),
                 cornerRadius = CornerRadius(cell * 0.04f)
             )
-            drawRoundRect(outlineColor, Offset(cx - cell * 0.08f, cy + cell * 0.05f), Size(cell * 0.16f, cell * 0.25f), CornerRadius(cell * 0.04f), style = outlineStroke)
+            drawRoundRect(lightOutline, Offset(cx - cell * 0.08f, cy + cell * 0.05f), Size(cell * 0.16f, cell * 0.25f), CornerRadius(cell * 0.04f), style = outlineStroke)
             drawRoundRect(
                 color = Color(0xFF8E5CD9),
                 topLeft = Offset(cx - cell * 0.33f, cy - cell * 0.36f),
                 size = Size(cell * 0.66f, cell * 0.56f),
                 cornerRadius = CornerRadius(cell * 0.25f)
             )
-            drawRoundRect(outlineColor, Offset(cx - cell * 0.33f, cy - cell * 0.36f), Size(cell * 0.66f, cell * 0.56f), CornerRadius(cell * 0.25f), style = outlineStroke)
+            drawRoundRect(lightOutline, Offset(cx - cell * 0.33f, cy - cell * 0.36f), Size(cell * 0.66f, cell * 0.56f), CornerRadius(cell * 0.25f), style = outlineStroke)
             drawCircle(Color(0xFFCFA8FF), cell * 0.13f, Offset(cx - cell * 0.08f, cy - cell * 0.16f))
         }
         ObstacleType.ICE_CRYSTAL -> {
@@ -1002,20 +1003,20 @@ internal fun DrawScope.drawClassicObstacle(
             drawCircle(Color(0xFFEBD9FF), cell * 0.08f, Offset(cx + cell * 0.10f, cy - cell * 0.08f))
         }
         ObstacleType.DEAD_TREE -> {
-            val whiteOutline = Color(0xEBFFFFFF)
+            val mutedOutline = Color(0xB89AA6B8)
             val outlinePad = (cell * 0.052f).coerceAtLeast(1.4f)
-            val whiteStroke = Stroke(width = outlinePad, join = StrokeJoin.Round, cap = StrokeCap.Round)
+            val mutedStroke = Stroke(width = outlinePad, join = StrokeJoin.Round, cap = StrokeCap.Round)
             val bark = Color(0xFF4B4F5C)
-            // White outline under branches & trunk so the dead tree stands out against Dark Wastes terrain
+            // Soft muted slate outline under branches & trunk so the dead tree stands out without glare
             drawLine(
-                color = whiteOutline,
+                color = mutedOutline,
                 start = Offset(cx, cy - cell * 0.06f),
                 end = Offset(cx - cell * 0.26f, cy - cell * 0.30f),
                 strokeWidth = cell * 0.09f + outlinePad * 1.6f,
                 cap = StrokeCap.Round
             )
             drawLine(
-                color = whiteOutline,
+                color = mutedOutline,
                 start = Offset(cx, cy - cell * 0.12f),
                 end = Offset(cx + cell * 0.24f, cy - cell * 0.32f),
                 strokeWidth = cell * 0.08f + outlinePad * 1.6f,
@@ -1027,7 +1028,7 @@ internal fun DrawScope.drawClassicObstacle(
                 size = Size(cell * 0.16f, cell * 0.60f),
                 cornerRadius = CornerRadius(cell * 0.05f)
             )
-            drawRoundRect(whiteOutline, Offset(cx - cell * 0.08f, cy - cell * 0.28f), Size(cell * 0.16f, cell * 0.60f), CornerRadius(cell * 0.05f), style = whiteStroke)
+            drawRoundRect(mutedOutline, Offset(cx - cell * 0.08f, cy - cell * 0.28f), Size(cell * 0.16f, cell * 0.60f), CornerRadius(cell * 0.05f), style = mutedStroke)
             drawLine(
                 color = bark,
                 start = Offset(cx, cy - cell * 0.06f),
@@ -1045,15 +1046,15 @@ internal fun DrawScope.drawClassicObstacle(
             drawCircle(Color(0xFF7A8B9E).copy(alpha = 0.65f), cell * 0.05f, Offset(cx - cell * 0.26f, cy - cell * 0.30f))
         }
         ObstacleType.RUINED_STONE -> {
-            val whiteOutline = Color(0xEBFFFFFF)
-            val whiteStroke = Stroke(width = (cell * 0.052f).coerceAtLeast(1.4f), join = StrokeJoin.Round, cap = StrokeCap.Round)
+            val mutedOutline = Color(0xB89AA6B8)
+            val mutedStroke = Stroke(width = (cell * 0.052f).coerceAtLeast(1.4f), join = StrokeJoin.Round, cap = StrokeCap.Round)
             drawRoundRect(
                 color = Color(0xFF565E6E),
                 topLeft = Offset(cx - cell * 0.32f, cy - cell * 0.30f),
                 size = Size(cell * 0.64f, cell * 0.60f),
                 cornerRadius = CornerRadius(cell * 0.12f)
             )
-            drawRoundRect(whiteOutline, Offset(cx - cell * 0.32f, cy - cell * 0.30f), Size(cell * 0.64f, cell * 0.60f), CornerRadius(cell * 0.12f), style = whiteStroke)
+            drawRoundRect(mutedOutline, Offset(cx - cell * 0.32f, cy - cell * 0.30f), Size(cell * 0.64f, cell * 0.60f), CornerRadius(cell * 0.12f), style = mutedStroke)
             drawRoundRect(
                 color = Color(0xFF737E94),
                 topLeft = Offset(cx - cell * 0.24f, cy - cell * 0.22f),

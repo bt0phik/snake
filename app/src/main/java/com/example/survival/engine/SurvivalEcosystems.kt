@@ -286,11 +286,11 @@ object SurvivalEcosystems {
         BiomeType.CRYSTAL_CAVES -> SurvivalItemType.CRYSTAL_APPLE
         BiomeType.TOXIC_SWAMPS -> SurvivalItemType.SWAMP_FRUIT
         BiomeType.FIRE_LANDS -> if (r1 < 0.015f) SurvivalItemType.GOLDEN_APPLE else SurvivalItemType.FIRE_APPLE
-        BiomeType.SKY_ISLANDS -> if (r1 < 0.016f) SurvivalItemType.RAINBOW_APPLE else SurvivalItemType.SKY_FRUIT
+        BiomeType.SKY_ISLANDS -> if (r1 < 0.004f) SurvivalItemType.RAINBOW_APPLE else SurvivalItemType.SKY_FRUIT
         BiomeType.ENCHANTED_FOREST -> if (r1 < 0.024f) SurvivalItemType.MAGIC_APPLE else SurvivalItemType.MAGIC_FRUIT
         BiomeType.DESERT, BiomeType.HONEY_HIVE -> if (r1 < 0.032f) SurvivalItemType.GOLDEN_APPLE else SurvivalItemType.RED_APPLE
         else -> when {
-            r1 < 0.004f -> SurvivalItemType.RAINBOW_APPLE
+            r1 < 0.0012f -> SurvivalItemType.RAINBOW_APPLE
             r1 < 0.014f -> SurvivalItemType.MAGIC_APPLE
             r1 < 0.026f -> SurvivalItemType.GOLDEN_APPLE
             else -> SurvivalItemType.RED_APPLE

@@ -46,8 +46,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -180,6 +182,8 @@ class SnakeGameViewModel(
     private val barrierExplosions = ArrayList<BarrierExplosionEvent>(8)
     private data class PendingObstacleRespawn(val gx: Int, val gy: Int, var remainingSec: Float)
     private val pendingObstacleRespawns = ArrayList<PendingObstacleRespawn>(24)
+    private var sparseObstacleSpawnTimer = 0f
+    private var nextSparseObstacleInterval = 2.6f
 
     init {
         initDbJob = viewModelScope.launch {
@@ -414,6 +418,8 @@ class SnakeGameViewModel(
         barrierCooldownRemainingSec = 0f
         barrierExplosions.clear()
         pendingObstacleRespawns.clear()
+        sparseObstacleSpawnTimer = 0f
+        nextSparseObstacleInterval = 2.6f
 
         worldRepo.maintainApplesAround(snakeSegments.first(), snakeBodySet, random)
         cachedMinimap = buildMinimapSnapshot(snakeSegments.first())
@@ -596,6 +602,7 @@ class SnakeGameViewModel(
         }
 
         tickObstacleRespawns(dt)
+        tickSparseObstacleSpawns(dt)
 
         val lengthBonus = ((snakeSegments.size - 4).coerceAtLeast(0) * 0.045f).coerceAtMost(1.5f)
         var cellsPerSec = 5.35f + lengthBonus
@@ -792,11 +799,13 @@ class SnakeGameViewModel(
             }
             AppleType.RAINBOW -> {
                 activeEffects = activeEffects.copy(
+                    speedEffect = SpeedEffectType.SPEED_BOOST,
+                    speedRemainingSec = apple.type.durationSeconds,
                     rainbowRemainingSec = apple.type.durationSeconds
                 )
                 showBanner(
                     title = "Радужное яблоко!",
-                    subtitle = "+${apple.type.points} очков, бессмертие и прорыв стен",
+                    subtitle = "+${apple.type.points} очков, ускорение, бессмертие и прорыв стен",
                     accent = apple.type.primaryColor
                 )
             }
@@ -1089,29 +1098,120 @@ class SnakeGameViewModel(
         ObstacleType.NONE -> 0xFF42F5FFL
     }
 
+    internal fun isWithinFrontSafeZone(
+        gx: Int,
+        gy: Int,
+        head: GridPos = snakeSegments.firstOrNull() ?: GridPos(0, 0),
+        dir: Direction = currentDir,
+        forwardBlocks: Int = 5
+    ): Boolean {
+        val relX = gx - head.x
+        val relY = gy - head.y
+        val forward = relX * dir.dx + relY * dir.dy
+        val lateral = abs(relX * dir.dy - relY * dir.dx)
+        if (forward in 0..forwardBlocks && lateral <= 1) return true
+        if (abs(relX) <= 1 && abs(relY) <= 1) return true
+        return false
+    }
+
+    private fun isTileOccupiedForObstacle(gx: Int, gy: Int): Boolean {
+        val key = packPos(gx, gy)
+        if (key in snakeBodySet) return true
+        if (prevSegments.any { it.x == gx && it.y == gy }) return true
+        if (worldRepo.hasAppleAt(gx, gy)) return true
+        val head = snakeSegments.firstOrNull()
+        if (head != null && isWithinFrontSafeZone(gx, gy, head, currentDir, forwardBlocks = 5)) return true
+        return false
+    }
+
     private fun tickObstacleRespawns(dt: Float) {
         if (pendingObstacleRespawns.isEmpty()) return
+        if (_audioSettings.value.classicNoWalls) {
+            pendingObstacleRespawns.clear()
+            return
+        }
         for (i in pendingObstacleRespawns.lastIndex downTo 0) {
             val item = pendingObstacleRespawns[i]
             item.remainingSec -= dt
             if (item.remainingSec <= 0f) {
-                val key = packPos(item.gx, item.gy)
-                val occupiedBySnake = key in snakeBodySet || prevSegments.any { it.x == item.gx && it.y == item.gy }
-                val occupiedByApple = worldRepo.hasAppleAt(item.gx, item.gy)
-                if (occupiedBySnake || occupiedByApple) {
-                    item.remainingSec = 0.40f
-                } else {
-                    val restored = worldRepo.restoreDestroyedObstacle(item.gx, item.gy, snakeBodySet)
-                    pendingObstacleRespawns.removeAt(i)
-                    if (restored != null) {
-                        spawnBurstParticles(
-                            wx = item.gx.toFloat(),
-                            wy = item.gy.toFloat(),
-                            color = Color(obstacleShardColorArgb(restored).toInt()),
-                            count = 4
-                        )
+                val nearbyOffsets = ArrayList<GridPos>(50)
+                for (dy in -4..4) {
+                    for (dx in -4..4) {
+                        val d2 = dx * dx + dy * dy
+                        if (d2 in 1..18) {
+                            nearbyOffsets.add(GridPos(dx, dy))
+                        }
                     }
                 }
+                nearbyOffsets.shuffle(random)
+                nearbyOffsets.add(GridPos(0, 0))
+
+                var placedPos: GridPos? = null
+                var placedType: ObstacleType? = null
+                for (off in nearbyOffsets) {
+                    val tx = item.gx + off.x
+                    val ty = item.gy + off.y
+                    if (isTileOccupiedForObstacle(tx, ty)) continue
+                    val spawned = worldRepo.placeDynamicObstacleAt(
+                        gx = tx,
+                        gy = ty,
+                        rVar = random.nextFloat()
+                    )
+                    if (spawned != null) {
+                        placedPos = GridPos(tx, ty)
+                        placedType = spawned
+                        break
+                    }
+                }
+
+                if (placedPos != null && placedType != null) {
+                    worldRepo.consumeDestroyedObstacleRecord(item.gx, item.gy)
+                    pendingObstacleRespawns.removeAt(i)
+                    spawnBurstParticles(
+                        wx = placedPos.x.toFloat(),
+                        wy = placedPos.y.toFloat(),
+                        color = Color(obstacleShardColorArgb(placedType).toInt()),
+                        count = 4
+                    )
+                } else {
+                    item.remainingSec = 0.55f
+                }
+            }
+        }
+    }
+
+    private fun tickSparseObstacleSpawns(dt: Float) {
+        if (_audioSettings.value.classicNoWalls) return
+        sparseObstacleSpawnTimer += dt
+        if (sparseObstacleSpawnTimer < nextSparseObstacleInterval) return
+        sparseObstacleSpawnTimer = 0f
+        nextSparseObstacleInterval = 2.2f + random.nextFloat() * 1.6f
+
+        val head = snakeSegments.firstOrNull() ?: return
+        for (attempt in 0 until 24) {
+            val dx = random.nextInt(-16, 17)
+            val dy = random.nextInt(-16, 17)
+            if (hypot(dx.toFloat(), dy.toFloat()) < 5f) continue
+            val tx = head.x + dx
+            val ty = head.y + dy
+            if (isTileOccupiedForObstacle(tx, ty)) continue
+            if (!worldRepo.canPlaceDynamicObstacleAt(tx, ty)) continue
+            if (worldRepo.countObstaclesInRadius(tx, ty, radius = 3) > 1) continue
+            if (worldRepo.countObstaclesInRadius(tx, ty, radius = 5) > 4) continue
+
+            val spawned = worldRepo.placeDynamicObstacleAt(
+                gx = tx,
+                gy = ty,
+                rVar = random.nextFloat()
+            )
+            if (spawned != null) {
+                spawnBurstParticles(
+                    wx = tx.toFloat(),
+                    wy = ty.toFloat(),
+                    color = Color(obstacleShardColorArgb(spawned).toInt()),
+                    count = 5
+                )
+                break
             }
         }
     }

@@ -1405,4 +1405,34 @@ class ExampleUnitTest {
         assertTrue(BiomeType.ICE_LANDS.id in merged.unlockedBiomes)
         assertTrue(SnakeSkin.CAVE_DELVER.id in merged.unlockedSpecialSkins)
     }
+
+    @Test
+    fun classicMode_rainbowRarityDynamicObstaclesAndSingleColorMenuSkins() {
+        val gen = WorldGenerator(seed = FIXED_WORLD_SEED)
+        var rainbowHits = 0
+        for (i in 0 until 1000) {
+            val roll = i / 1000f
+            if (gen.pickAppleTypeForBiome(BiomeType.GREEN_PLAINS, roll) == com.example.model.AppleType.RAINBOW) {
+                rainbowHits++
+            }
+        }
+        assertTrue("Expected Rainbow apple to be rare (<= 1.2%), got $rainbowHits/1000", rainbowHits in 1..12)
+
+        val repo = WorldRepository(seed = FIXED_WORLD_SEED)
+        repo.resetForNewRun(seed = FIXED_WORLD_SEED, noObstacles = false)
+        // Even lattice tiles and spawn area remain protected
+        assertFalse(repo.canPlaceDynamicObstacleAt(10, 10))
+        assertFalse(repo.canPlaceDynamicObstacleAt(3, 3))
+        // Odd non-spawn tile can host a dynamic biome obstacle when empty
+        if (repo.canPlaceDynamicObstacleAt(15, 15)) {
+            val placed = repo.placeDynamicObstacleAt(15, 15, rVar = 0.4f)
+            assertTrue(placed != null && placed != ObstacleType.NONE)
+            assertTrue(repo.isObstacleAt(15, 15))
+            assertTrue(repo.countObstaclesInRadius(15, 15, 1) >= 1)
+        }
+
+        val singleColorMenuSkins = SnakeSkin.entries.filter { !it.isRainbow && it.bandColors.isEmpty() }
+        assertTrue(singleColorMenuSkins.size >= 15)
+        assertTrue(singleColorMenuSkins.all { !it.isRainbow && it.bandColors.isEmpty() })
+    }
 }

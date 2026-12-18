@@ -28,7 +28,6 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Shield
@@ -143,7 +142,7 @@ fun SettingsScreen(
                             onSyncNowClick = onSyncNowClick
                         )
                         GameplayAndMenuSettingsCard(settings, onUpdateSettings)
-                        GraphicsAndLangCard(settings, onUpdateSettings)
+                        GraphicsSettingsCard(settings, onUpdateSettings)
                         Spacer(modifier = Modifier.height(12.dp))
                     }
                 }
@@ -166,7 +165,7 @@ fun SettingsScreen(
                     SfxSettingsCard(settings, onUpdateSettings)
                     GameplayAndMenuSettingsCard(settings, onUpdateSettings)
                     ControlsSettingsCard(settings, onUpdateSettings)
-                    GraphicsAndLangCard(settings, onUpdateSettings)
+                    GraphicsSettingsCard(settings, onUpdateSettings)
                     Spacer(modifier = Modifier.height(12.dp))
                 }
             }
@@ -552,7 +551,7 @@ private fun ControlsSettingsCard(
 }
 
 @Composable
-private fun GraphicsAndLangCard(
+private fun GraphicsSettingsCard(
     settings: AudioSettings,
     onUpdateSettings: ((AudioSettings) -> AudioSettings) -> Unit
 ) {
@@ -583,26 +582,6 @@ private fun GraphicsAndLangCard(
                     onClick = { onUpdateSettings { it.copy(graphicsQuality = "low") } },
                     label = { Text("Экономная") },
                     modifier = Modifier.testTag("gfx_low_chip")
-                )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Language, contentDescription = null)
-                Spacer(modifier = Modifier.width(10.dp))
-                Text("Язык интерфейса", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = settings.language == "ru",
-                    onClick = { onUpdateSettings { it.copy(language = "ru") } },
-                    label = { Text("Русский") },
-                    modifier = Modifier.testTag("lang_ru_chip")
-                )
-                FilterChip(
-                    selected = settings.language == "en",
-                    onClick = { onUpdateSettings { it.copy(language = "en") } },
-                    label = { Text("English") },
-                    modifier = Modifier.testTag("lang_en_chip")
                 )
             }
         }

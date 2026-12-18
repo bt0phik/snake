@@ -174,8 +174,8 @@ enum class AppleType(
     RAINBOW(
         id = "rainbow",
         titleRu = "Радужное яблоко",
-        effectLabelRu = "+100 и сияние",
-        descriptionRu = "Редчайший призматический плод. Даёт +100 очков, +2 к длине и особое свечение.",
+        effectLabelRu = "+100, рывок и сияние",
+        descriptionRu = "Редчайший призматический плод. Даёт +100 очков, +2 к длине, ускорение и особое свечение.",
         points = 100,
         lengthGain = 2,
         durationSeconds = 8f,

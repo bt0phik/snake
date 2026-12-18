@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -761,7 +762,7 @@ private fun DrawScope.drawResourceNode(
                 drawRoundRect(glintCol, Offset(cx + rw * 0.08f, cy + rh * 0.04f), Size(rw * 0.18f, rh * 0.16f), CornerRadius(cell * 0.05f))
                 if (biome == BiomeType.DARK_WASTES) {
                     drawRoundRect(
-                        Color.White.copy(alpha = 0.88f),
+                        Color(0xB89AA6B8),
                         Offset(cx - rw * 0.50f, cy - rh * 0.50f),
                         Size(rw, rh),
                         CornerRadius(cell * 0.18f),
@@ -787,7 +788,7 @@ private fun DrawScope.drawResourceNode(
                 drawCircle(rockAccent, cell * 0.065f * avgMul, Offset(cx + rw * 0.20f * flipX, cy + rh * 0.12f))
                 if (biome == BiomeType.DARK_WASTES) {
                     drawRoundRect(
-                        Color.White.copy(alpha = 0.88f),
+                        Color(0xB89AA6B8),
                         Offset(cx - rw * 0.5f, cy - rh * 0.5f),
                         Size(rw, rh),
                         CornerRadius(cell * 0.18f * avgMul.coerceAtMost(1.8f)),
@@ -876,14 +877,14 @@ private fun DrawScope.drawResourceNode(
         ResourceNodeType.BLEAK_SHRUB -> {
             val bushCol = Color(0xFF3A3F4B)
             val twigCol = Color(0xFF5E6575)
-            val whiteOutline = Color(0xE0FFFFFF)
+            val mutedOutline = Color(0xB39AA6B8)
             val outlineW = (cell * 0.042f).coerceAtLeast(1.2f)
             drawCircle(bushCol, cell * 0.22f * scaleVar, Offset(cx, cy + cell * 0.02f))
-            drawCircle(whiteOutline, cell * 0.22f * scaleVar, Offset(cx, cy + cell * 0.02f), style = Stroke(width = outlineW))
+            drawCircle(mutedOutline, cell * 0.22f * scaleVar, Offset(cx, cy + cell * 0.02f), style = Stroke(width = outlineW))
             drawCircle(twigCol, cell * 0.14f * scaleVar, Offset(cx - cell * 0.14f * flipX, cy - cell * 0.08f))
-            drawCircle(whiteOutline, cell * 0.14f * scaleVar, Offset(cx - cell * 0.14f * flipX, cy - cell * 0.08f), style = Stroke(width = outlineW))
-            drawLine(whiteOutline, Offset(cx, cy + cell * 0.10f), Offset(cx - cell * 0.24f * flipX, cy - cell * 0.22f), cell * 0.05f + outlineW * 1.4f, StrokeCap.Round)
-            drawLine(whiteOutline, Offset(cx, cy + cell * 0.06f), Offset(cx + cell * 0.22f * flipX, cy - cell * 0.20f), cell * 0.045f + outlineW * 1.4f, StrokeCap.Round)
+            drawCircle(mutedOutline, cell * 0.14f * scaleVar, Offset(cx - cell * 0.14f * flipX, cy - cell * 0.08f), style = Stroke(width = outlineW))
+            drawLine(mutedOutline, Offset(cx, cy + cell * 0.10f), Offset(cx - cell * 0.24f * flipX, cy - cell * 0.22f), cell * 0.05f + outlineW * 1.4f, StrokeCap.Round)
+            drawLine(mutedOutline, Offset(cx, cy + cell * 0.06f), Offset(cx + cell * 0.22f * flipX, cy - cell * 0.20f), cell * 0.045f + outlineW * 1.4f, StrokeCap.Round)
             drawLine(twigCol, Offset(cx, cy + cell * 0.10f), Offset(cx - cell * 0.24f * flipX, cy - cell * 0.22f), cell * 0.05f, StrokeCap.Round)
             drawLine(twigCol, Offset(cx, cy + cell * 0.06f), Offset(cx + cell * 0.22f * flipX, cy - cell * 0.20f), cell * 0.045f, StrokeCap.Round)
         }
@@ -984,6 +985,8 @@ private fun DrawScope.drawResourceNode(
                 effW >= 2f || effH >= 2f -> 4
                 else -> 3
             }
+            val enchantedCrystalOutline = if (biome == BiomeType.ENCHANTED_FOREST) Color(0xCCE2D1FF) else null
+            val crystalOutlineStroke = Stroke(width = (cell * 0.036f).coerceAtLeast(1.1f), join = StrokeJoin.Round)
             when (clusterStyle) {
                 1 -> {
                     // Style 1: Tall twin cathedral obelisks + low flanking shards
@@ -1009,6 +1012,16 @@ private fun DrawScope.drawResourceNode(
                         }
                         drawPath(facetL, lerpColor(baseCol, hiCol, 0.44f))
                         drawPath(facetR, baseCol)
+                        if (enchantedCrystalOutline != null) {
+                            val outer = Path().apply {
+                                moveTo(tip.x, tip.y)
+                                lineTo(ox + sw, oy + cell * 0.06f * effH)
+                                lineTo(ox, oy + cell * 0.16f * effH)
+                                lineTo(ox - sw, oy + cell * 0.06f * effH)
+                                close()
+                            }
+                            drawPath(outer, enchantedCrystalOutline, style = crystalOutlineStroke)
+                        }
                         drawLine(Color.White.copy(alpha = 0.78f), tip, Offset(ox, oy), cell * 0.035f * avgMul.coerceAtMost(2f), StrokeCap.Round)
                     }
                 }
@@ -1030,6 +1043,9 @@ private fun DrawScope.drawResourceNode(
                             close()
                         }
                         drawPath(poly, if (k % 2 == 0) baseCol else lerpColor(baseCol, hiCol, 0.35f))
+                        if (enchantedCrystalOutline != null) {
+                            drawPath(poly, enchantedCrystalOutline, style = crystalOutlineStroke)
+                        }
                         drawCircle(hiCol.copy(alpha = 0.85f), cell * 0.06f * avgMul.coerceAtMost(1.8f), Offset(tipX * 0.45f + ox * 0.55f, oy - sh * 0.45f))
                     }
                 }
@@ -1055,6 +1071,16 @@ private fun DrawScope.drawResourceNode(
                         }
                         drawPath(leftFacet, lerpColor(baseCol, hiCol, 0.40f))
                         drawPath(rightFacet, baseCol)
+                        if (enchantedCrystalOutline != null) {
+                            val outer = Path().apply {
+                                moveTo(ox + frac * cell * 0.18f * effW, oy - sh)
+                                lineTo(ox + sw, oy + sh * 0.14f)
+                                lineTo(ox, oy + sh * 0.50f)
+                                lineTo(ox - sw, oy + sh * 0.14f)
+                                close()
+                            }
+                            drawPath(outer, enchantedCrystalOutline, style = crystalOutlineStroke)
+                        }
                         drawLine(Color.White.copy(alpha = 0.75f), Offset(ox + frac * cell * 0.18f * effW, oy - sh), Offset(ox, oy + sh * 0.25f), cell * 0.035f * avgMul.coerceAtMost(2f), StrokeCap.Round)
                     }
                 }

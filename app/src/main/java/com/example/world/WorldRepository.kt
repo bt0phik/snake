@@ -3,6 +3,7 @@ package com.example.world
 import com.example.model.AppleItem
 import com.example.model.AppleType
 import com.example.model.BiomeType
+import com.example.model.DecorType
 import com.example.model.GridPos
 import com.example.model.ObstacleType
 import com.example.model.SecretItem
@@ -126,6 +127,63 @@ class WorldRepository(
         }
         destroyedObstacles.remove(key)
         return original
+    }
+
+    fun consumeDestroyedObstacleRecord(gx: Int, gy: Int): ObstacleType? {
+        return destroyedObstacles.remove(packPos(gx, gy))
+    }
+
+    fun canPlaceDynamicObstacleAt(gx: Int, gy: Int): Boolean {
+        if (noObstacles) return false
+        if (hypot(gx.toFloat(), gy.toFloat()) < 7f) return false
+        if ((gx and 1) == 0 && (gy and 1) == 0) return false
+        val cx = Math.floorDiv(gx, CHUNK_SIZE)
+        val cy = Math.floorDiv(gy, CHUNK_SIZE)
+        val lx = Math.floorMod(gx, CHUNK_SIZE)
+        val ly = Math.floorMod(gy, CHUNK_SIZE)
+        val chunk = getChunk(cx, cy)
+        val secret = chunk.secret
+        if (secret != null && abs(gx - secret.pos.x) <= 2 && abs(gy - secret.pos.y) <= 2) {
+            return false
+        }
+        val tile = chunk.tileAt(lx, ly)
+        return tile.obstacle == ObstacleType.NONE && tile.decor != DecorType.ANCIENT_TILE
+    }
+
+    fun countObstaclesInRadius(gx: Int, gy: Int, radius: Int): Int {
+        var count = 0
+        for (dy in -radius..radius) {
+            for (dx in -radius..radius) {
+                if (isObstacleAt(gx + dx, gy + dy)) {
+                    count++
+                }
+            }
+        }
+        return count
+    }
+
+    fun placeDynamicObstacleAt(
+        gx: Int,
+        gy: Int,
+        preferredObstacle: ObstacleType? = null,
+        rVar: Float = 0.5f
+    ): ObstacleType? {
+        if (!canPlaceDynamicObstacleAt(gx, gy)) return null
+        val cx = Math.floorDiv(gx, CHUNK_SIZE)
+        val cy = Math.floorDiv(gy, CHUNK_SIZE)
+        val lx = Math.floorMod(gx, CHUNK_SIZE)
+        val ly = Math.floorMod(gy, CHUNK_SIZE)
+        val chunk = getChunk(cx, cy)
+        val idx = ly * CHUNK_SIZE + lx
+        val tile = chunk.tiles[idx]
+        val chosen = preferredObstacle?.takeIf { it != ObstacleType.NONE }
+            ?: generator.pickObstacleForBiome(tile.tileBiome, rVar)
+        chunk.tiles[idx] = tile.copy(
+            obstacle = chosen,
+            decor = DecorType.NONE,
+            decorVariant = rVar
+        )
+        return chosen
     }
 
     fun ensureChunksAround(centerGx: Int, centerGy: Int, chunkRadius: Int = 2, elapsedTimeSec: Float = 0f) {

@@ -339,6 +339,26 @@ class WorldGenerator(
         BiomeType.HONEY_HIVE -> ObstacleType.HONEYCOMB_PILLAR
     }
 
+    fun pickObstacleForBiome(biome: BiomeType, rVar: Float = 0.5f): ObstacleType {
+        return when (biome) {
+            BiomeType.GREEN_PLAINS -> ObstacleType.PLAIN_TREE
+            BiomeType.DESERT -> if (rVar < 0.60f) ObstacleType.CACTUS else ObstacleType.DESERT_ROCK
+            BiomeType.ENCHANTED_FOREST -> ObstacleType.ENCHANTED_TREE
+            BiomeType.ICE_LANDS -> ObstacleType.ICE_CRYSTAL
+            BiomeType.FIRE_LANDS -> ObstacleType.VOLCANIC_ROCK
+            BiomeType.SKY_ISLANDS -> ObstacleType.SKY_PILLAR
+            BiomeType.MUSHROOM_WASTES -> ObstacleType.GIANT_MUSHROOM
+            BiomeType.CRYSTAL_CAVES -> if (rVar < 0.66f) ObstacleType.HUGE_CRYSTAL else ObstacleType.CAVE_FORMATION
+            BiomeType.AUTUMN_FOREST -> ObstacleType.AUTUMN_TREE
+            BiomeType.TOXIC_SWAMPS -> ObstacleType.SWAMP_WILLOW
+            BiomeType.LAVENDER_FIELDS -> ObstacleType.LAVENDER_CYPRESS
+            BiomeType.DARK_WASTES -> if (rVar < 0.56f) ObstacleType.DEAD_TREE else ObstacleType.RUINED_STONE
+            BiomeType.CHERRY_BLOSSOM -> if (rVar < 0.72f) ObstacleType.SAKURA_TREE else ObstacleType.TORII_LANTERN
+            BiomeType.CORAL_REEF -> if (rVar < 0.68f) ObstacleType.CORAL_BRANCH else ObstacleType.PEARL_SHELL
+            BiomeType.HONEY_HIVE -> if (rVar < 0.65f) ObstacleType.HONEYCOMB_PILLAR else ObstacleType.AMBER_TREE
+        }
+    }
+
     private fun generateObstacle(biome: BiomeType, rObs: Float, rVar: Float): ObstacleType {
         // Balanced ~3.2%-4.5% obstacle density for clean open-world exploration
         return when (biome) {
@@ -479,24 +499,24 @@ class WorldGenerator(
     fun pickAppleTypeForBiome(biome: BiomeType, roll: Float): AppleType {
         return when (biome) {
             BiomeType.GREEN_PLAINS -> when {
-                roll < 0.72f -> AppleType.RED
-                roll < 0.85f -> AppleType.GOLDEN
-                roll < 0.92f -> AppleType.PURPLE
-                roll < 0.97f -> AppleType.BLUE
+                roll < 0.74f -> AppleType.RED
+                roll < 0.86f -> AppleType.GOLDEN
+                roll < 0.93f -> AppleType.PURPLE
+                roll < 0.992f -> AppleType.BLUE
                 else -> AppleType.RAINBOW
             }
             BiomeType.DESERT -> when {
-                roll < 0.42f -> AppleType.RED
-                roll < 0.80f -> AppleType.GOLDEN
-                roll < 0.89f -> AppleType.FIRE
-                roll < 0.95f -> AppleType.BLUE
+                roll < 0.44f -> AppleType.RED
+                roll < 0.82f -> AppleType.GOLDEN
+                roll < 0.91f -> AppleType.FIRE
+                roll < 0.992f -> AppleType.BLUE
                 else -> AppleType.RAINBOW
             }
             BiomeType.ENCHANTED_FOREST -> when {
-                roll < 0.36f -> AppleType.RED
-                roll < 0.78f -> AppleType.PURPLE
-                roll < 0.88f -> AppleType.MUSHROOM
-                roll < 0.95f -> AppleType.GOLDEN
+                roll < 0.38f -> AppleType.RED
+                roll < 0.79f -> AppleType.PURPLE
+                roll < 0.90f -> AppleType.MUSHROOM
+                roll < 0.992f -> AppleType.GOLDEN
                 else -> AppleType.RAINBOW
             }
             BiomeType.ICE_LANDS -> AppleType.BLUE
@@ -505,54 +525,54 @@ class WorldGenerator(
                 else -> AppleType.GOLDEN
             }
             BiomeType.SKY_ISLANDS -> when {
-                roll < 0.42f -> AppleType.RED
-                roll < 0.80f -> AppleType.GOLDEN
-                roll < 0.94f -> AppleType.PEARL
+                roll < 0.43f -> AppleType.RED
+                roll < 0.81f -> AppleType.GOLDEN
+                roll < 0.988f -> AppleType.PEARL
                 else -> AppleType.RAINBOW
             }
             BiomeType.MUSHROOM_WASTES -> when {
-                roll < 0.32f -> AppleType.RED
-                roll < 0.74f -> AppleType.MUSHROOM
-                roll < 0.88f -> AppleType.PURPLE
-                roll < 0.95f -> AppleType.GOLDEN
+                roll < 0.33f -> AppleType.RED
+                roll < 0.76f -> AppleType.MUSHROOM
+                roll < 0.90f -> AppleType.PURPLE
+                roll < 0.992f -> AppleType.GOLDEN
                 else -> AppleType.RAINBOW
             }
             BiomeType.CRYSTAL_CAVES -> AppleType.CRYSTAL
             BiomeType.AUTUMN_FOREST -> when {
-                roll < 0.40f -> AppleType.RED
-                roll < 0.78f -> AppleType.GOLDEN
-                roll < 0.89f -> AppleType.MUSHROOM
-                roll < 0.95f -> AppleType.PURPLE
+                roll < 0.42f -> AppleType.RED
+                roll < 0.80f -> AppleType.GOLDEN
+                roll < 0.91f -> AppleType.MUSHROOM
+                roll < 0.992f -> AppleType.PURPLE
                 else -> AppleType.RAINBOW
             }
             BiomeType.TOXIC_SWAMPS -> AppleType.SWAMP
             BiomeType.LAVENDER_FIELDS -> when {
-                roll < 0.36f -> AppleType.RED
-                roll < 0.64f -> AppleType.PURPLE
-                roll < 0.82f -> AppleType.GOLDEN
-                roll < 0.92f -> AppleType.MUSHROOM
+                roll < 0.37f -> AppleType.RED
+                roll < 0.66f -> AppleType.PURPLE
+                roll < 0.85f -> AppleType.GOLDEN
+                roll < 0.992f -> AppleType.MUSHROOM
                 else -> AppleType.RAINBOW
             }
             BiomeType.DARK_WASTES -> AppleType.VOID
             BiomeType.CHERRY_BLOSSOM -> when {
-                roll < 0.34f -> AppleType.RED
-                roll < 0.76f -> AppleType.SAKURA
-                roll < 0.88f -> AppleType.GOLDEN
-                roll < 0.94f -> AppleType.PURPLE
+                roll < 0.35f -> AppleType.RED
+                roll < 0.78f -> AppleType.SAKURA
+                roll < 0.90f -> AppleType.GOLDEN
+                roll < 0.992f -> AppleType.PURPLE
                 else -> AppleType.RAINBOW
             }
             BiomeType.CORAL_REEF -> when {
-                roll < 0.30f -> AppleType.RED
-                roll < 0.72f -> AppleType.PEARL
-                roll < 0.86f -> AppleType.BLUE
-                roll < 0.94f -> AppleType.CRYSTAL
+                roll < 0.32f -> AppleType.RED
+                roll < 0.74f -> AppleType.PEARL
+                roll < 0.88f -> AppleType.BLUE
+                roll < 0.992f -> AppleType.CRYSTAL
                 else -> AppleType.RAINBOW
             }
             BiomeType.HONEY_HIVE -> when {
-                roll < 0.34f -> AppleType.RED
-                roll < 0.76f -> AppleType.HONEY
-                roll < 0.90f -> AppleType.GOLDEN
-                roll < 0.95f -> AppleType.FIRE
+                roll < 0.36f -> AppleType.RED
+                roll < 0.78f -> AppleType.HONEY
+                roll < 0.92f -> AppleType.GOLDEN
+                roll < 0.992f -> AppleType.FIRE
                 else -> AppleType.RAINBOW
             }
         }

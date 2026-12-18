@@ -1329,6 +1329,8 @@ fun DrawScope.drawBiomeStylizedTree(
             drawCircle(Color(0xFFFF6D3B).copy(alpha = 0.85f), cell * 0.13f * scale, Offset(cx - cell * 0.08f * scale, cy - cell * 0.18f * scale))
         }
         BiomeType.ENCHANTED_FOREST -> {
+            val lightOutline = Color(0xCCE2D1FF)
+            val outlinePad = (cell * 0.044f).coerceAtLeast(1.2f)
             drawCircle(
                 brush = Brush.radialGradient(
                     listOf(Color(0xFFC38CFF).copy(alpha = 0.38f * nightBoost), Color.Transparent),
@@ -1339,7 +1341,9 @@ fun DrawScope.drawBiomeStylizedTree(
                 center = Offset(cx, cy - cell * 0.10f)
             )
             drawRoundRect(Color(0xFF5E4775), Offset(cx - cell * 0.08f * scale, cy + cell * 0.04f), Size(cell * 0.16f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.04f))
+            drawRoundRect(lightOutline, Offset(cx - cell * 0.08f * scale, cy + cell * 0.04f), Size(cell * 0.16f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.04f), style = Stroke(width = outlinePad))
             drawCircle(Color(0xFF8E5CD9), cell * 0.31f * scale, Offset(cx, cy - cell * 0.16f * scale))
+            drawCircle(lightOutline, cell * 0.31f * scale, Offset(cx, cy - cell * 0.16f * scale), style = Stroke(width = outlinePad))
             drawCircle(Color(0xFFEBD4FF), cell * 0.12f * scale, Offset(cx - cell * 0.08f * scale, cy - cell * 0.22f * scale))
         }
         BiomeType.MUSHROOM_WASTES -> {
@@ -1360,13 +1364,13 @@ fun DrawScope.drawBiomeStylizedTree(
             drawCircle(Color(0xFFE0FFFC), cell * 0.08f * scale, Offset(cx - cell * 0.05f * scale, cy - cell * 0.16f * scale))
         }
         BiomeType.DARK_WASTES -> {
-            val whiteOutline = Color(0xEBFFFFFF)
+            val mutedOutline = Color(0xB89AA6B8)
             val outlinePad = (cell * 0.048f).coerceAtLeast(1.3f)
             val bark = Color(0xFF4B4F5C)
-            drawLine(whiteOutline, Offset(cx, cy - cell * 0.06f), Offset(cx - cell * 0.24f * scale, cy - cell * 0.28f * scale), cell * 0.08f + outlinePad * 1.6f, StrokeCap.Round)
-            drawLine(whiteOutline, Offset(cx, cy - cell * 0.12f), Offset(cx + cell * 0.22f * scale, cy - cell * 0.30f * scale), cell * 0.07f + outlinePad * 1.6f, StrokeCap.Round)
+            drawLine(mutedOutline, Offset(cx, cy - cell * 0.06f), Offset(cx - cell * 0.24f * scale, cy - cell * 0.28f * scale), cell * 0.08f + outlinePad * 1.6f, StrokeCap.Round)
+            drawLine(mutedOutline, Offset(cx, cy - cell * 0.12f), Offset(cx + cell * 0.22f * scale, cy - cell * 0.30f * scale), cell * 0.07f + outlinePad * 1.6f, StrokeCap.Round)
             drawRoundRect(bark, Offset(cx - cell * 0.07f * scale, cy - cell * 0.24f * scale), Size(cell * 0.14f * scale, cell * 0.56f * scale), CornerRadius(cell * 0.04f))
-            drawRoundRect(whiteOutline, Offset(cx - cell * 0.07f * scale, cy - cell * 0.24f * scale), Size(cell * 0.14f * scale, cell * 0.56f * scale), CornerRadius(cell * 0.04f), style = Stroke(width = outlinePad))
+            drawRoundRect(mutedOutline, Offset(cx - cell * 0.07f * scale, cy - cell * 0.24f * scale), Size(cell * 0.14f * scale, cell * 0.56f * scale), CornerRadius(cell * 0.04f), style = Stroke(width = outlinePad))
             drawLine(bark, Offset(cx, cy - cell * 0.06f), Offset(cx - cell * 0.24f * scale, cy - cell * 0.28f * scale), cell * 0.08f, StrokeCap.Round)
             drawLine(bark, Offset(cx, cy - cell * 0.12f), Offset(cx + cell * 0.22f * scale, cy - cell * 0.30f * scale), cell * 0.07f, StrokeCap.Round)
         }

@@ -28,133 +28,20 @@ class SoundEngine {
     private val sampleRate = 22050
 
     fun updateSettings(newSettings: AudioSettings) {
-        val wasMusicOn = settings.musicEnabled
         settings = newSettings
-        if (newSettings.musicEnabled && isForeground && (!wasMusicOn || musicJob == null)) {
-            startAmbientMusic()
-        } else if (!newSettings.musicEnabled) {
-            stopAmbientMusic()
-        }
+        stopAmbientMusic()
     }
 
     fun onForegroundChanged(foreground: Boolean) {
         isForeground = foreground
-        if (foreground && settings.musicEnabled) {
-            startAmbientMusic()
-        } else {
+        if (!foreground) {
             stopAmbientMusic()
         }
     }
 
     private fun startAmbientMusic() {
-        if (musicJob?.isActive == true) return
-        musicJob = scope.launch {
-            var track: AudioTrack? = null
-            try {
-                val bufferFrames = sampleRate / 4
-                val minBuf = AudioTrack.getMinBufferSize(
-                    sampleRate,
-                    AudioFormat.CHANNEL_OUT_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT
-                )
-                if (minBuf <= 0) return@launch
-                val bufferBytes = maxOf(minBuf, bufferFrames * 2)
-
-                track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_GAME)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setSampleRate(sampleRate)
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(bufferBytes)
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build()
-
-                track.play()
-
-                // Lush 8-chord warm atmospheric progression (Fmaj7 - Dm9 - Bbmaj7 - C6 - Am7 - Dm7 - Gm7 - Csus4)
-                val chords = arrayOf(
-                    floatArrayOf(87.31f, 174.61f, 261.63f, 329.63f, 440.00f),
-                    floatArrayOf(73.42f, 146.83f, 220.00f, 261.63f, 329.63f),
-                    floatArrayOf(116.54f, 174.61f, 233.08f, 293.66f, 440.00f),
-                    floatArrayOf(130.81f, 196.00f, 261.63f, 329.63f, 440.00f),
-                    floatArrayOf(110.00f, 164.81f, 220.00f, 261.63f, 392.00f),
-                    floatArrayOf(73.42f, 146.83f, 220.00f, 261.63f, 349.23f),
-                    floatArrayOf(98.00f, 196.00f, 233.08f, 293.66f, 349.23f),
-                    floatArrayOf(65.41f, 130.81f, 196.00f, 261.63f, 349.23f)
-                )
-                val melodyPattern = intArrayOf(4, 2, 3, 4, 2, 1, 3, 4)
-
-                val chunkSamples = 2048
-                val pcm = ShortArray(chunkSamples)
-                var sampleIndex = 0L
-                val chordDurationSamples = sampleRate * 5L // 5s per chord
-                val stepDurationSamples = sampleRate / 2L // 0.5s gentle chime pulse
-
-                while (isActive && settings.musicEnabled && isForeground) {
-                    val vol = (settings.musicVolume * 0.16f).coerceIn(0f, 0.24f)
-                    for (i in 0 until chunkSamples) {
-                        val t = sampleIndex.toDouble() / sampleRate.toDouble()
-                        val chordIdx = ((sampleIndex / chordDurationSamples) % chords.size).toInt()
-                        val nextChordIdx = (chordIdx + 1) % chords.size
-                        val posInChord = (sampleIndex % chordDurationSamples).toFloat() / chordDurationSamples.toFloat()
-
-                        val blend = if (posInChord > 0.72f) {
-                            val u = (posInChord - 0.72f) / 0.28f
-                            u * u * (3f - 2f * u)
-                        } else 0f
-
-                        val c1 = chords[chordIdx]
-                        val c2 = chords[nextChordIdx]
-
-                        // Warm deep bass root + detuned pad voices
-                        var sum = (sin(2.0 * PI * c1[0] * t) * (1.0 - blend) +
-                            sin(2.0 * PI * c2[0] * t) * blend) * 0.55
-
-                        for (n in 1 until c1.size) {
-                            val breath = 0.72 + 0.28 * sin(2.0 * PI * (0.12 + n * 0.035) * t)
-                            val vibrato = 1.0 + 0.0014 * sin(2.0 * PI * 3.8 * t + n)
-                            val s1 = (sin(2.0 * PI * c1[n] * vibrato * t) + 0.18 * sin(4.0 * PI * c1[n] * t)) * (1.0 - blend)
-                            val s2 = (sin(2.0 * PI * c2[n] * vibrato * t) + 0.18 * sin(4.0 * PI * c2[n] * t)) * blend
-                            sum += (s1 + s2) * breath * (0.68 / (1.0 + n * 0.22))
-                        }
-
-                        // Soft pentatonic kalimba/bell arpeggio overlay
-                        val stepIdx = (sampleIndex / stepDurationSamples).toInt()
-                        val stepLocalT = (sampleIndex % stepDurationSamples).toDouble() / sampleRate.toDouble()
-                        val noteSlot = melodyPattern[stepIdx % melodyPattern.size]
-                        val bellFreq = c1[noteSlot.coerceIn(1, c1.lastIndex)] * 2.0
-                        val bellAttack = (stepLocalT / 0.015).coerceIn(0.0, 1.0)
-                        val bellEnv = bellAttack * exp(-4.8 * stepLocalT)
-                        val bellTone = (sin(2.0 * PI * bellFreq * t) + 0.25 * sin(4.0 * PI * bellFreq * t)) * bellEnv
-                        sum += bellTone * 0.22
-
-                        val sampleValue = (sum * 0.23 * vol * Short.MAX_VALUE).toInt()
-                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                        pcm[i] = sampleValue.toShort()
-                        sampleIndex++
-                    }
-                    track.write(pcm, 0, chunkSamples)
-                }
-            } catch (_: Throwable) {
-                // Gracefully ignore on audio-less environments
-            } finally {
-                try {
-                    track?.pause()
-                    track?.flush()
-                    track?.release()
-                } catch (_: Throwable) {
-                }
-            }
-        }
+        // Ambient FM/LFO synth loop disabled to prevent repetitive throbbing sounds during gameplay
+        stopAmbientMusic()
     }
 
     private fun stopAmbientMusic() {

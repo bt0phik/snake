@@ -100,8 +100,14 @@ private data class MenuAiSnake(
     var turnCooldownSteps: Int,
     var pendingGrowth: Int,
     var ageSec: Float,
-    var stepsCount: Int
+    var stepsCount: Int,
+    var isCrashing: Boolean = false,
+    var crashElapsedSec: Float = 0f
 )
+
+private val MENU_SINGLE_COLOR_SKINS: List<SnakeSkin> = SnakeSkin.entries.filter {
+    !it.isRainbow && it.bandColors.isEmpty()
+}
 
 private class MenuWorldSimulation {
     val worldRepo = WorldRepository(seed = 84217L, smallBiomes = true)
@@ -156,23 +162,34 @@ private class MenuWorldSimulation {
         val applesSnapshot = worldRepo.getApplesSnapshot()
         for (i in snakes.lastIndex downTo 0) {
             val s = snakes[i]
+            if (s.isCrashing) {
+                s.crashElapsedSec += dt
+                if (s.crashElapsedSec >= 0.85f) {
+                    snakes.removeAt(i)
+                }
+                continue
+            }
+
             s.ageSec += dt
             s.moveProgress += s.cellsPerSec * dt
             while (s.moveProgress >= 1f) {
                 s.moveProgress -= 1f
-                stepSingleAiSnake(s, applesSnapshot.map { it.pos }, visMinGx, visMaxGx, visMinGy, visMaxGy)
+                val crashed = stepSingleAiSnake(s, applesSnapshot.map { it.pos }, visMinGx, visMaxGx, visMinGy, visMaxGy)
+                if (crashed) break
             }
 
             // Remove once it has exited off-screen cleanly
-            val minScreenMargin = 4
-            val allOut = s.segments.all { seg ->
-                seg.x < visMinGx - minScreenMargin ||
-                    seg.x > visMaxGx + minScreenMargin ||
-                    seg.y < visMinGy - minScreenMargin ||
-                    seg.y > visMaxGy + minScreenMargin
-            }
-            if ((allOut && s.ageSec > 2.5f) || s.ageSec > 32f) {
-                snakes.removeAt(i)
+            if (!s.isCrashing) {
+                val minScreenMargin = 4
+                val allOut = s.segments.all { seg ->
+                    seg.x < visMinGx - minScreenMargin ||
+                        seg.x > visMaxGx + minScreenMargin ||
+                        seg.y < visMinGy - minScreenMargin ||
+                        seg.y > visMaxGy + minScreenMargin
+                }
+                if ((allOut && s.ageSec > 2.5f) || s.ageSec > 32f) {
+                    snakes.removeAt(i)
+                }
             }
         }
     }
@@ -205,10 +222,12 @@ private class MenuWorldSimulation {
         var cur = startPos
         for (k in 0 until length) {
             if (worldRepo.isObstacleAt(cur.x, cur.y)) return
+            if (snakes.any { existing -> cur in existing.segments }) return
             segs.add(cur)
             cur = GridPos(cur.x - dir.dx, cur.y - dir.dy)
         }
-        val skin = SnakeSkin.entries[rng.nextInt(SnakeSkin.entries.size)]
+        val skinPool = MENU_SINGLE_COLOR_SKINS.ifEmpty { SnakeSkin.entries }
+        val skin = skinPool[rng.nextInt(skinPool.size)]
         val style = if (rng.nextBoolean()) SnakeRenderStyle.SMOOTH_GOOGLE else SnakeRenderStyle.SEGMENTED
         snakes.add(
             MenuAiSnake(
@@ -235,13 +254,14 @@ private class MenuWorldSimulation {
         maxGx: Int,
         minGy: Int,
         maxGy: Int
-    ) {
+    ): Boolean {
         snake.stepsCount++
         if (snake.turnCooldownSteps > 0) snake.turnCooldownSteps--
 
         val head = snake.segments.first()
         val bodySet = HashSet<Long>(snake.segments.size)
-        for (idx in 0 until snake.segments.size - 1) {
+        val bodyCheckEnd = if (snake.pendingGrowth > 0) snake.segments.size else snake.segments.size - 1
+        for (idx in 0 until bodyCheckEnd) {
             val seg = snake.segments[idx]
             bodySet.add(packPos(seg.x, seg.y))
         }
@@ -256,7 +276,7 @@ private class MenuWorldSimulation {
         val chosenDir = if (candidates.isEmpty()) {
             snake.dir
         } else {
-            val isExitingPhase = snake.ageSec > 10.5f
+            val isExitingPhase = snake.ageSec > 13.5f
             val straightValid = snake.dir in candidates
 
             if (isExitingPhase) {
@@ -294,6 +314,32 @@ private class MenuWorldSimulation {
 
         snake.dir = chosenDir
         val nextHead = head.move(chosenDir)
+
+        var collidedOther: MenuAiSnake? = null
+        for (other in snakes) {
+            if (other === snake || other.isCrashing) continue
+            if (other.segments.any { seg -> seg == nextHead }) {
+                collidedOther = other
+                break
+            }
+        }
+
+        val hitSelf = packPos(nextHead.x, nextHead.y) in bodySet
+        val hitObstacle = worldRepo.isObstacleAt(nextHead.x, nextHead.y)
+        if (collidedOther != null || hitSelf || hitObstacle) {
+            snake.isCrashing = true
+            snake.crashElapsedSec = 0f
+            snake.moveProgress = 1f
+            snake.prevSegments = snake.segments.toMutableList()
+            if (collidedOther != null && collidedOther.segments.firstOrNull() == nextHead) {
+                collidedOther.isCrashing = true
+                collidedOther.crashElapsedSec = 0f
+                collidedOther.moveProgress = 1f
+                collidedOther.prevSegments = collidedOther.segments.toMutableList()
+            }
+            return true
+        }
+
         snake.prevSegments = snake.segments.toMutableList()
         snake.segments.add(0, nextHead)
         if (snake.pendingGrowth > 0) {
@@ -307,6 +353,7 @@ private class MenuWorldSimulation {
         if (eaten != null) {
             snake.pendingGrowth = (snake.pendingGrowth + 1).coerceAtMost(3)
         }
+        return false
     }
 }
 
@@ -850,18 +897,20 @@ private fun LiveMenuWorldCanvas(
             }
         }
 
-        // 4. Autonomous random-skin/style AI snakes crawling across biomes
-        for (s in sim.snakes) {
+        // 4. Autonomous single-color AI snakes crawling across biomes (with crash animations on collision)
+        val orderedSnakes = sim.snakes.sortedBy { it.isCrashing }
+        for (s in orderedSnakes) {
             val renderState = GameRenderState(
-                status = GameStatus.PLAYING,
+                status = if (s.isCrashing) GameStatus.CRASHING else GameStatus.PLAYING,
                 snakeSegments = s.segments,
                 prevSnakeSegments = s.prevSegments,
                 direction = s.dir,
-                moveProgress = s.moveProgress,
+                moveProgress = if (s.isCrashing) 1f else s.moveProgress,
                 cameraX = camX,
                 cameraY = camY,
                 elapsedTime = animTime,
-                apples = apples
+                apples = apples,
+                crashElapsedSec = s.crashElapsedSec
             )
             if (s.style == SnakeRenderStyle.SMOOTH_GOOGLE) {
                 drawSmoothGridSnake(
