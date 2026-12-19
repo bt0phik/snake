@@ -55,43 +55,51 @@ fun DrawScope.drawArchitecturalDungeonEntrance(
     cx: Float,
     cy: Float,
     cell: Float,
-    time: Float
+    time: Float,
+    openRatio: Float = 0f
 ) {
-    val style = node.entranceStyle ?: DungeonEntranceStyle.CAVE_PASSAGE
     val dType = node.dungeonType ?: DungeonType.ABANDONED_MINE
-    val variant = abs(node.gx * 13 + node.gy * 7) % 3
+    val open = openRatio.coerceIn(0f, 1f)
+    val smoothOpen = open * open * (3f - 2f * open)
     val pulse = 0.72f + 0.28f * sin(time * 2.4f + node.gx)
 
     val wallBase = when (dType) {
         DungeonType.ABANDONED_MINE -> Color(0xFF5D4635)
         DungeonType.MUSHROOM_DUNGEON -> Color(0xFF5B3B5C)
         DungeonType.CRYSTAL_LABYRINTH -> Color(0xFF284F66)
-        DungeonType.ANCIENT_RUINS -> Color(0xFF565E6B)
-        DungeonType.FIRE_CATACOMBS -> Color(0xFF33211E)
+        DungeonType.ANCIENT_RUINS -> Color(0xFF7D7465)
+        DungeonType.FIRE_CATACOMBS -> Color(0xFF2E2020)
     }
     val roofBase = when (dType) {
         DungeonType.ABANDONED_MINE -> Color(0xFF7D4E2D)
         DungeonType.MUSHROOM_DUNGEON -> Color(0xFF9C4786)
         DungeonType.CRYSTAL_LABYRINTH -> Color(0xFF347C99)
-        DungeonType.ANCIENT_RUINS -> Color(0xFF8C7245)
-        DungeonType.FIRE_CATACOMBS -> Color(0xFF8E2B19)
+        DungeonType.ANCIENT_RUINS -> Color(0xFFA08C68)
+        DungeonType.FIRE_CATACOMBS -> Color(0xFF7A2418)
     }
     val accent = dType.accentColor
-    val wallShadow = lerpRendererColor(wallBase, Color.Black, 0.34f)
-    val roofHi = lerpRendererColor(roofBase, Color.White, 0.20f)
+    val wallShadow = lerpRendererColor(wallBase, Color.Black, 0.36f)
+    val roofHi = lerpRendererColor(roofBase, Color.White, 0.22f)
     val roofShade = lerpRendererColor(roofBase, Color.Black, 0.28f)
 
-    // Wide stone/masonry courtyard plaza (~7.4 x 5.6 tiles subtle plinth under the building)
+    // Flagstone threshold courtyard plaza leading cleanly into the doorway
     drawRoundRect(
-        color = wallShadow.copy(alpha = 0.34f),
-        topLeft = Offset(cx - cell * 3.3f, cy - cell * 2.2f),
-        size = Size(cell * 6.6f, cell * 4.7f),
-        cornerRadius = CornerRadius(cell * 0.45f)
+        color = wallShadow.copy(alpha = 0.30f),
+        topLeft = Offset(cx - cell * 3.1f, cy - cell * 2.1f),
+        size = Size(cell * 6.2f, cell * 4.9f),
+        cornerRadius = CornerRadius(cell * 0.42f)
+    )
+    // Walk-in welcome path slab directly below doorway
+    drawRoundRect(
+        color = lerpRendererColor(wallBase, Color.White, 0.14f).copy(alpha = 0.45f),
+        topLeft = Offset(cx - cell * 0.92f, cy + cell * 0.92f),
+        size = Size(cell * 1.84f, cell * 1.45f),
+        cornerRadius = CornerRadius(cell * 0.22f)
     )
 
     // Building footprint (~5.2 x 3.6 tiles) + drop shadow
-    val bW = cell * (if (variant == 1) 5.5f else 5.1f)
-    val bH = cell * (if (variant == 2) 3.9f else 3.5f)
+    val bW = cell * 5.2f
+    val bH = cell * 3.6f
     val bLeft = cx - bW * 0.5f
     val bTop = cy - bH * 0.58f
 
@@ -117,108 +125,234 @@ fun DrawScope.drawArchitecturalDungeonEntrance(
         style = Stroke(width = cell * 0.12f)
     )
 
-    // Corner buttress towers / pillars matching monumental dungeon scale
-    val pillarS = cell * 0.68f
-    val corners = listOf(
-        Offset(bLeft - cell * 0.10f, bTop - cell * 0.10f),
-        Offset(bLeft + bW - pillarS + cell * 0.10f, bTop - cell * 0.10f),
-        Offset(bLeft - cell * 0.10f, bTop + bH - pillarS + cell * 0.10f),
-        Offset(bLeft + bW - pillarS + cell * 0.10f, bTop + bH - pillarS + cell * 0.10f)
-    )
-    for (pt in corners) {
-        drawRoundRect(wallShadow, pt, Size(pillarS, pillarS), CornerRadius(cell * 0.16f))
-        drawRoundRect(roofHi.copy(alpha = 0.78f), Offset(pt.x + cell * 0.10f, pt.y + cell * 0.10f), Size(pillarS - cell * 0.20f, pillarS - cell * 0.20f), CornerRadius(cell * 0.10f))
-    }
-
-    // Tiered architectural roof (variant: pitched hall, stepped sanctuary, or dome citadel)
-    val roofW = bW - cell * 0.42f
+    // Distinct architectural roof & silhouette per DungeonType
+    val roofW = bW - cell * 0.34f
     val roofH = bH * 0.54f
     val roofLeft = cx - roofW * 0.5f
-    val roofTop = bTop + cell * 0.14f
-    when (variant) {
-        1 -> {
-            // Stepped ziggurat / vaulted hall roof
+    val roofTop = bTop + cell * 0.12f
+    when (dType) {
+        DungeonType.ANCIENT_RUINS -> {
+            // Stepped weathered sandstone ziggurat temple with corner pillars
+            drawRoundRect(roofBase, Offset(roofLeft, roofTop), Size(roofW, roofH), CornerRadius(cell * 0.22f))
+            drawRoundRect(roofHi, Offset(roofLeft + cell * 0.42f, roofTop + cell * 0.20f), Size(roofW - cell * 0.84f, roofH - cell * 0.42f), CornerRadius(cell * 0.14f))
+            drawRoundRect(roofShade, Offset(roofLeft + cell * 0.18f, roofTop + roofH * 0.46f), Size(roofW - cell * 0.36f, cell * 0.18f), CornerRadius(cell * 0.06f))
+            // Corner carved temple pillars
+            val pS = cell * 0.72f
+            for (pt in listOf(
+                Offset(bLeft - cell * 0.12f, bTop - cell * 0.12f),
+                Offset(bLeft + bW - pS + cell * 0.12f, bTop - cell * 0.12f),
+                Offset(bLeft - cell * 0.12f, bTop + bH - pS + cell * 0.12f),
+                Offset(bLeft + bW - pS + cell * 0.12f, bTop + bH - pS + cell * 0.12f)
+            )) {
+                drawRoundRect(wallShadow, pt, Size(pS, pS), CornerRadius(cell * 0.12f))
+                drawRoundRect(roofHi, Offset(pt.x + cell * 0.10f, pt.y + cell * 0.10f), Size(pS - cell * 0.20f, pS - cell * 0.20f), CornerRadius(cell * 0.08f))
+            }
+        }
+        DungeonType.ABANDONED_MINE -> {
+            // Sloped timber cabin roof with crossbeams & protruding mine rails
+            drawRoundRect(roofBase, Offset(roofLeft, roofTop), Size(roofW, roofH), CornerRadius(cell * 0.20f))
+            for (plank in 0..4) {
+                val py = roofTop + cell * (0.20f + plank * 0.34f)
+                if (py < roofTop + roofH - cell * 0.12f) {
+                    drawLine(roofShade.copy(alpha = 0.70f), Offset(roofLeft + cell * 0.12f, py), Offset(roofLeft + roofW - cell * 0.12f, py), cell * 0.055f)
+                }
+            }
+            // Mine rails emerging straight out of the walk-in portal
+            for (tie in 0..3) {
+                val ty = cy + cell * (0.85f + tie * 0.34f)
+                drawRoundRect(Color(0xFF6B4C30), Offset(cx - cell * 0.42f, ty), Size(cell * 0.84f, cell * 0.10f), CornerRadius(cell * 0.04f))
+            }
+            drawLine(Color(0xFFBAC4D0), Offset(cx - cell * 0.24f, cy + cell * 0.25f), Offset(cx - cell * 0.24f, cy + cell * 2.15f), cell * 0.08f)
+            drawLine(Color(0xFFBAC4D0), Offset(cx + cell * 0.24f, cy + cell * 0.25f), Offset(cx + cell * 0.24f, cy + cell * 2.15f), cell * 0.08f)
+        }
+        DungeonType.MUSHROOM_DUNGEON -> {
+            // Giant hollowed toadstool cottage roof with spots & bioluminescent trim
+            drawOval(roofShade, Offset(roofLeft - cell * 0.20f, roofTop - cell * 0.24f), Size(roofW + cell * 0.40f, roofH + cell * 0.56f))
+            drawOval(roofBase, Offset(roofLeft - cell * 0.12f, roofTop - cell * 0.30f), Size(roofW + cell * 0.24f, roofH + cell * 0.44f))
+            drawCircle(Color(0xFFFFD6F0).copy(alpha = 0.85f), cell * 0.30f, Offset(cx - cell * 1.15f, roofTop + cell * 0.45f))
+            drawCircle(Color(0xFFFFD6F0).copy(alpha = 0.78f), cell * 0.22f, Offset(cx + cell * 1.25f, roofTop + cell * 0.56f))
+            drawCircle(Color.White.copy(alpha = 0.82f), cell * 0.20f, Offset(cx + cell * 0.10f, roofTop + cell * 0.24f))
+        }
+        DungeonType.CRYSTAL_LABYRINTH -> {
+            // Faceted crystal sanctum roof with geometric prism peak
             drawRoundRect(roofBase, Offset(roofLeft, roofTop), Size(roofW, roofH), CornerRadius(cell * 0.26f))
-            drawRoundRect(roofHi, Offset(roofLeft + cell * 0.36f, roofTop + cell * 0.20f), Size(roofW - cell * 0.72f, roofH - cell * 0.40f), CornerRadius(cell * 0.18f))
-            drawRoundRect(roofShade, Offset(roofLeft + cell * 0.24f, roofTop + roofH * 0.42f), Size(roofW - cell * 0.48f, cell * 0.20f), CornerRadius(cell * 0.08f))
+            val prism = Path().apply {
+                moveTo(cx, roofTop - cell * 0.32f)
+                lineTo(cx + cell * 1.25f, roofTop + roofH * 0.52f)
+                lineTo(cx, roofTop + roofH * 0.96f)
+                lineTo(cx - cell * 1.25f, roofTop + roofH * 0.52f)
+                close()
+            }
+            drawPath(prism, roofHi.copy(alpha = 0.92f))
+            drawPath(prism, Color(0xFFA8F7FF).copy(alpha = 0.55f * pulse), style = Stroke(width = cell * 0.08f))
+            drawCircle(Color(0xFFD6FFFF).copy(alpha = 0.85f * pulse), cell * 0.26f, Offset(cx, roofTop + roofH * 0.48f))
         }
-        2 -> {
-            // Twin-gabled citadel with central lantern spire
-            drawRoundRect(roofBase, Offset(roofLeft, roofTop), Size(roofW, roofH), CornerRadius(cell * 0.32f))
-            drawCircle(roofHi, cell * 0.85f, Offset(cx, roofTop + roofH * 0.48f))
-            drawCircle(accent.copy(alpha = 0.72f * pulse), cell * 0.32f, Offset(cx, roofTop + roofH * 0.48f))
-        }
-        else -> {
-            // Grand pitched roof hall with ridge timber & skylight
-            drawRoundRect(roofBase, Offset(roofLeft, roofTop), Size(roofW, roofH), CornerRadius(cell * 0.24f))
-            drawRoundRect(roofHi.copy(alpha = 0.75f), Offset(roofLeft + cell * 0.18f, roofTop + cell * 0.14f), Size(roofW - cell * 0.36f, roofH * 0.42f), CornerRadius(cell * 0.14f))
-            drawRoundRect(roofShade, Offset(roofLeft + cell * 0.10f, roofTop + roofH * 0.45f), Size(roofW - cell * 0.20f, cell * 0.22f), CornerRadius(cell * 0.08f))
+        DungeonType.FIRE_CATACOMBS -> {
+            // Obsidian bastion citadel with iron-ridged roof & ember vents
+            drawRoundRect(roofBase, Offset(roofLeft, roofTop), Size(roofW, roofH), CornerRadius(cell * 0.20f))
+            drawRoundRect(wallShadow, Offset(roofLeft + cell * 0.18f, roofTop + cell * 0.18f), Size(roofW - cell * 0.36f, roofH - cell * 0.36f), CornerRadius(cell * 0.14f))
+            drawRoundRect(Color(0xFFFF6D3B).copy(alpha = 0.72f * pulse), Offset(cx - cell * 1.35f, roofTop + roofH * 0.42f), Size(cell * 0.78f, cell * 0.22f), CornerRadius(cell * 0.08f))
+            drawRoundRect(Color(0xFFFF6D3B).copy(alpha = 0.72f * pulse), Offset(cx + cell * 0.57f, roofTop + roofH * 0.42f), Size(cell * 0.78f, cell * 0.22f), CornerRadius(cell * 0.08f))
+            // Corner fortress battlements
+            val bS = cell * 0.64f
+            for (pt in listOf(
+                Offset(bLeft - cell * 0.08f, bTop - cell * 0.08f),
+                Offset(bLeft + bW - bS + cell * 0.08f, bTop - cell * 0.08f),
+                Offset(bLeft - cell * 0.08f, bTop + bH - bS + cell * 0.08f),
+                Offset(bLeft + bW - bS + cell * 0.08f, bTop + bH - bS + cell * 0.08f)
+            )) {
+                drawRoundRect(Color(0xFF1A1214), pt, Size(bS, bS), CornerRadius(cell * 0.10f))
+                drawCircle(Color(0xFFFF7A33).copy(alpha = 0.85f * pulse), cell * 0.14f, Offset(pt.x + bS * 0.5f, pt.y + bS * 0.5f))
+            }
         }
     }
 
-    // Glowing facade windows flanking the grand doorway
+    // Flanking glowing facade windows / braziers
     val winY = bTop + bH * 0.70f
-    for (wx in listOf(cx - cell * 1.55f, cx + cell * 1.15f)) {
-        drawRoundRect(Color(0xFF151924), Offset(wx, winY), Size(cell * 0.42f, cell * 0.32f), CornerRadius(cell * 0.10f))
-        drawRoundRect(accent.copy(alpha = 0.75f * pulse), Offset(wx + cell * 0.07f, winY + cell * 0.06f), Size(cell * 0.28f, cell * 0.20f), CornerRadius(cell * 0.06f))
+    for (wx in listOf(cx - cell * 1.65f, cx + cell * 1.23f)) {
+        drawRoundRect(Color(0xFF151924), Offset(wx, winY), Size(cell * 0.44f, cell * 0.34f), CornerRadius(cell * 0.10f))
+        drawRoundRect(accent.copy(alpha = 0.75f * pulse), Offset(wx + cell * 0.07f, winY + cell * 0.06f), Size(cell * 0.30f, cell * 0.22f), CornerRadius(cell * 0.06f))
     }
 
-    // Grand recessed threshold stairs + portal archway centered cleanly on (cx, cy)
-    val doorW = cell * 1.46f
-    val doorH = cell * 1.44f
-    val doorTop = cy - cell * 0.30f
+    // Deep walk-in doorway archway frame centered cleanly at (cx, cy + 0.35 * cell)
+    val doorW = cell * 1.56f
+    val doorH = cell * 1.48f
+    val doorLeft = cx - doorW * 0.5f
+    val doorTop = cy - cell * 0.28f
+
+    // Stone/timber frame around the doorway
     drawRoundRect(
         color = wallShadow,
-        topLeft = Offset(cx - doorW * 0.62f, doorTop - cell * 0.12f),
-        size = Size(doorW * 1.24f, doorH + cell * 0.28f),
+        topLeft = Offset(doorLeft - cell * 0.18f, doorTop - cell * 0.14f),
+        size = Size(doorW + cell * 0.36f, doorH + cell * 0.24f),
         cornerRadius = CornerRadius(cell * 0.28f)
     )
+    // Interior recessed dark doorway opening
     drawRoundRect(
-        color = Color(0xFF11141C),
-        topLeft = Offset(cx - doorW * 0.5f, doorTop),
+        color = Color(0xFF0E1118),
+        topLeft = Offset(doorLeft, doorTop),
         size = Size(doorW, doorH),
-        cornerRadius = CornerRadius(cell * 0.24f)
+        cornerRadius = CornerRadius(cell * 0.20f)
     )
-    // Atmospheric portal aura inside doorway + stone descending steps
+    // Glowing inviting interior aura (intensifies as door slides open!)
     drawCircle(
         brush = Brush.radialGradient(
-            listOf(accent.copy(alpha = 0.52f * pulse), Color.Transparent),
-            center = Offset(cx, cy + cell * 0.25f),
-            radius = cell * 1.10f
+            listOf(accent.copy(alpha = (0.30f + 0.52f * smoothOpen) * pulse), Color.Transparent),
+            center = Offset(cx, doorTop + doorH * 0.55f),
+            radius = cell * (0.95f + 0.40f * smoothOpen)
         ),
-        radius = cell * 1.10f,
-        center = Offset(cx, cy + cell * 0.25f)
+        radius = cell * (0.95f + 0.40f * smoothOpen),
+        center = Offset(cx, doorTop + doorH * 0.55f)
     )
+    // Descending stone steps visible behind the animated door
     for (stepIdx in 0 until 3) {
-        val sw = doorW * (0.72f - stepIdx * 0.10f)
+        val sw = doorW * (0.76f - stepIdx * 0.11f)
         drawRoundRect(
-            color = roofHi.copy(alpha = 0.45f - stepIdx * 0.10f),
-            topLeft = Offset(cx - sw * 0.5f, doorTop + cell * (0.34f + stepIdx * 0.24f)),
+            color = roofHi.copy(alpha = (0.28f + 0.38f * smoothOpen) * (1f - stepIdx * 0.18f)),
+            topLeft = Offset(cx - sw * 0.5f, doorTop + cell * (0.36f + stepIdx * 0.26f)),
             size = Size(sw, cell * 0.14f),
             cornerRadius = CornerRadius(cell * 0.05f)
         )
     }
 
-    // Distinct style emblem / brazier / rails / crystals flanking the entrance
-    when (style) {
-        DungeonEntranceStyle.ABANDONED_MINE_SHAFT -> {
-            drawLine(Color(0xFF9BA4B0), Offset(cx - cell * 0.22f, cy + cell * 0.35f), Offset(cx - cell * 0.22f, cy + cell * 1.65f), cell * 0.08f)
-            drawLine(Color(0xFF9BA4B0), Offset(cx + cell * 0.22f, cy + cell * 0.35f), Offset(cx + cell * 0.22f, cy + cell * 1.65f), cell * 0.08f)
-            drawCircle(accent, cell * 0.16f, Offset(cx - cell * 0.90f, cy - cell * 0.15f))
-            drawCircle(accent, cell * 0.16f, Offset(cx + cell * 0.90f, cy - cell * 0.15f))
+    // UNIQUE animated door mechanism per DungeonType driven by openRatio
+    when (dType) {
+        DungeonType.ANCIENT_RUINS -> {
+            // Heavy carved stone slab that slides sideways with glowing rune & base dust puffs
+            val slideX = doorW * 0.92f * smoothOpen
+            val slabLeft = doorLeft + slideX
+            drawRoundRect(
+                color = Color(0xFF6A6559),
+                topLeft = Offset(slabLeft, doorTop),
+                size = Size(doorW, doorH),
+                cornerRadius = CornerRadius(cell * 0.14f)
+            )
+            drawRoundRect(
+                color = Color(0xFF9C9178),
+                topLeft = Offset(slabLeft + cell * 0.10f, doorTop + cell * 0.10f),
+                size = Size(doorW - cell * 0.20f, doorH - cell * 0.20f),
+                cornerRadius = CornerRadius(cell * 0.10f),
+                style = Stroke(width = cell * 0.06f)
+            )
+            // Carved spiral/rune glyph on the stone slab
+            drawCircle(
+                color = accent.copy(alpha = 0.72f * pulse),
+                radius = cell * 0.24f,
+                center = Offset(slabLeft + doorW * 0.5f, doorTop + doorH * 0.5f),
+                style = Stroke(width = cell * 0.06f)
+            )
+            // Visible grinding dust plume right along the bottom edge while stone is sliding
+            if (open in 0.03f..0.97f) {
+                val dustAlpha = sin(open * PI.toFloat()).coerceIn(0f, 1f) * 0.72f
+                for (di in 0..3) {
+                    val dx = doorLeft + cell * (0.20f + di * 0.36f) + sin(time * 9f + di) * cell * 0.08f
+                    val dy = doorTop + doorH - cell * (0.04f + abs(sin(time * 6f + di)) * 0.18f)
+                    drawCircle(Color(0xFFD9CDBA).copy(alpha = dustAlpha), cell * (0.16f + (di % 2) * 0.08f), Offset(dx, dy))
+                }
+            }
         }
-        DungeonEntranceStyle.MAGIC_PORTAL -> {
-            drawCircle(accent.copy(alpha = 0.72f * pulse), cell * 0.60f, Offset(cx, cy + cell * 0.36f), style = Stroke(width = cell * 0.09f))
+        DungeonType.ABANDONED_MINE -> {
+            // Double timber plank doors sliding/parting outward with iron straps
+            val leafW = doorW * 0.5f
+            val shift = leafW * 0.88f * smoothOpen
+            val plankCol = Color(0xFF7D5333)
+            val ironCol = Color(0xFF3E444F)
+            drawRoundRect(plankCol, Offset(doorLeft - shift, doorTop), Size(leafW, doorH), CornerRadius(cell * 0.08f))
+            drawRoundRect(plankCol, Offset(doorLeft + leafW + shift, doorTop), Size(leafW, doorH), CornerRadius(cell * 0.08f))
+            drawRect(ironCol, Offset(doorLeft - shift, doorTop + doorH * 0.26f), Size(leafW, cell * 0.10f))
+            drawRect(ironCol, Offset(doorLeft - shift, doorTop + doorH * 0.68f), Size(leafW, cell * 0.10f))
+            drawRect(ironCol, Offset(doorLeft + leafW + shift, doorTop + doorH * 0.26f), Size(leafW, cell * 0.10f))
+            drawRect(ironCol, Offset(doorLeft + leafW + shift, doorTop + doorH * 0.68f), Size(leafW, cell * 0.10f))
+            drawCircle(Color(0xFFFFD54F), cell * 0.06f, Offset(doorLeft + leafW - shift - cell * 0.12f, doorTop + doorH * 0.5f))
+            drawCircle(Color(0xFFFFD54F), cell * 0.06f, Offset(doorLeft + leafW + shift + cell * 0.12f, doorTop + doorH * 0.5f))
         }
-        DungeonEntranceStyle.HOLLOW_TREE -> {
-            drawCircle(Color(0xFFF279C8).copy(alpha = 0.85f), cell * 0.15f, Offset(cx - cell * 0.96f, cy + cell * 0.52f))
-            drawCircle(accent.copy(alpha = 0.85f), cell * 0.15f, Offset(cx + cell * 0.96f, cy + cell * 0.52f))
+        DungeonType.MUSHROOM_DUNGEON -> {
+            // Hanging bioluminescent spore-vine curtain parting smoothly to each side
+            val strands = 6
+            for (si in 0 until strands) {
+                val baseT = (si + 0.5f) / strands.toFloat()
+                val side = if (baseT < 0.5f) -1f else 1f
+                val sway = sin(time * 2.8f + si) * cell * 0.05f
+                val vx = doorLeft + doorW * baseT + side * doorW * 0.42f * smoothOpen + sway
+                drawLine(
+                    color = if (si % 2 == 0) Color(0xFF9C4786) else Color(0xFFDF7AD1),
+                    start = Offset(vx, doorTop),
+                    end = Offset(vx, doorTop + doorH * (0.94f - smoothOpen * 0.18f)),
+                    strokeWidth = cell * 0.18f,
+                    cap = StrokeCap.Round
+                )
+                drawCircle(accent.copy(alpha = 0.85f * pulse), cell * 0.07f, Offset(vx, doorTop + doorH * 0.62f))
+            }
         }
-        else -> {
-            drawCircle(accent.copy(alpha = 0.90f * pulse), cell * 0.15f, Offset(cx - cell * 0.88f, cy + cell * 0.12f))
-            drawCircle(accent.copy(alpha = 0.90f * pulse), cell * 0.15f, Offset(cx + cell * 0.88f, cy + cell * 0.12f))
+        DungeonType.CRYSTAL_LABYRINTH -> {
+            // Twin translucent prism crystal shutters parting horizontally
+            val leafW = doorW * 0.5f
+            val shift = leafW * 0.90f * smoothOpen
+            val cCol = Color(0xFF47CBE8).copy(alpha = 0.88f)
+            drawRoundRect(cCol, Offset(doorLeft - shift, doorTop), Size(leafW, doorH), CornerRadius(cell * 0.12f))
+            drawRoundRect(cCol, Offset(doorLeft + leafW + shift, doorTop), Size(leafW, doorH), CornerRadius(cell * 0.12f))
+            drawRoundRect(Color.White.copy(alpha = 0.55f), Offset(doorLeft - shift, doorTop), Size(leafW, doorH), CornerRadius(cell * 0.12f), style = Stroke(width = cell * 0.05f))
+            drawRoundRect(Color.White.copy(alpha = 0.55f), Offset(doorLeft + leafW + shift, doorTop), Size(leafW, doorH), CornerRadius(cell * 0.12f), style = Stroke(width = cell * 0.05f))
+        }
+        DungeonType.FIRE_CATACOMBS -> {
+            // Heavy forged iron portcullis rising vertically up into the archway
+            val liftY = doorH * 0.86f * smoothOpen
+            val visibleBottom = (doorTop + doorH - liftY).coerceAtLeast(doorTop + cell * 0.16f)
+            val barCol = Color(0xFF282B34)
+            for (bi in 0..3) {
+                val bx = doorLeft + cell * (0.18f + bi * 0.39f)
+                drawLine(barCol, Offset(bx, doorTop), Offset(bx, visibleBottom), cell * 0.10f, StrokeCap.Round)
+            }
+            if (visibleBottom > doorTop + cell * 0.32f) {
+                drawLine(Color(0xFFFF7A33).copy(alpha = 0.85f * pulse), Offset(doorLeft, visibleBottom - cell * 0.24f), Offset(doorLeft + doorW, visibleBottom - cell * 0.24f), cell * 0.09f)
+            }
+            drawLine(barCol, Offset(doorLeft, visibleBottom - cell * 0.06f), Offset(doorLeft + doorW, visibleBottom - cell * 0.06f), cell * 0.10f)
         }
     }
+
+    // Flanking lanterns / braziers
+    drawCircle(accent.copy(alpha = 0.92f * pulse), cell * 0.16f, Offset(doorLeft - cell * 0.32f, doorTop + cell * 0.42f))
+    drawCircle(accent.copy(alpha = 0.92f * pulse), cell * 0.16f, Offset(doorLeft + doorW + cell * 0.32f, doorTop + cell * 0.42f))
 }
 
 /**
@@ -1164,11 +1298,14 @@ fun DrawScope.drawBiomeStylizedTree(
 ) {
     val isYoung = node.type == ResourceNodeType.YOUNG_TREE
     val isLarge = node.type == ResourceNodeType.LARGE_TREE
-    val scale = when {
-        isLarge -> 1.24f
+    val footprintAvg = (node.effectiveW + node.effectiveH) * 0.5f
+    val baseScale = when {
+        isLarge -> 1.18f
         isYoung -> 0.78f
         else -> 1.0f
     }
+    // Scale tree architecture proportionally to its true multi-tile footprint (e.g., 2x2, 3x2, 3x3)
+    val scale = baseScale * (1f + (footprintAvg - 1f) * 0.62f)
     val hash = abs(node.gx * 31 + node.gy * 17)
 
     if (node.isScorched) {
@@ -1237,7 +1374,7 @@ fun DrawScope.drawBiomeStylizedTree(
             drawLine(Color(0xFF83B84E).copy(alpha = 0.85f), Offset(cx + cell * 0.20f * scale, cy - cell * 0.02f), Offset(cx + cell * 0.20f * scale, cy + cell * 0.20f * scale), cell * 0.05f, StrokeCap.Round)
         }
         BiomeType.LAVENDER_FIELDS -> {
-            val s = scale * (1f + (node.effectiveW - 1) * 0.28f)
+            val s = scale
             drawCircle(
                 brush = Brush.radialGradient(
                     listOf(Color(0xFFCBA6FF).copy(alpha = 0.28f * nightBoost), Color.Transparent),
@@ -1259,7 +1396,7 @@ fun DrawScope.drawBiomeStylizedTree(
             drawCircle(Color.White.copy(alpha = 0.72f), cell * 0.09f * scale, Offset(cx - cell * 0.10f * scale, cy - cell * 0.24f * scale))
         }
         BiomeType.AUTUMN_FOREST -> {
-            val s = scale * (1f + (node.effectiveW - 1) * 0.28f)
+            val s = scale
             when (hash % 3) {
                 0 -> {
                     // Crimson pointed maple
@@ -1287,7 +1424,7 @@ fun DrawScope.drawBiomeStylizedTree(
         }
         BiomeType.ICE_LANDS -> {
             // Bright crisp frost spruce silhouette with snowy teal foliage & snow caps
-            val trunkScale = scale * (1f + (node.effectiveW - 1) * 0.35f)
+            val trunkScale = scale
             drawRoundRect(Color(0xFF6E574C), Offset(cx - cell * 0.07f * trunkScale, cy + cell * 0.08f * trunkScale), Size(cell * 0.14f * trunkScale, cell * 0.24f * trunkScale), CornerRadius(cell * 0.04f))
             val topCone = Path().apply {
                 moveTo(cx, cy - cell * 0.46f * trunkScale)
@@ -1398,8 +1535,12 @@ fun DrawScope.drawBiomeStylizedTree(
         }
         BiomeType.GREEN_PLAINS -> {
             val offsetShift = ((hash % 5) - 2) * 0.03f * cell
-            drawRoundRect(node.type.accentColor, Offset(cx - cell * 0.08f * scale, cy + cell * 0.04f), Size(cell * 0.16f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.05f))
+            drawRoundRect(node.type.accentColor, Offset(cx - cell * 0.09f * scale, cy + cell * 0.04f * scale), Size(cell * 0.18f * scale, cell * 0.26f * scale), CornerRadius(cell * 0.05f))
             drawCircle(node.type.primaryColor, cell * 0.31f * scale, Offset(cx + offsetShift, cy - cell * 0.14f * scale))
+            if (footprintAvg >= 1.7f) {
+                drawCircle(Color(0xFF3E8F5B), cell * 0.22f * scale, Offset(cx - cell * 0.20f * scale + offsetShift, cy - cell * 0.06f * scale))
+                drawCircle(Color(0xFF52AD6E), cell * 0.21f * scale, Offset(cx + cell * 0.20f * scale + offsetShift, cy - cell * 0.08f * scale))
+            }
             drawCircle(Color(0xFF7BC48E), cell * 0.16f * scale, Offset(cx - cell * 0.11f * scale + offsetShift, cy - cell * 0.20f * scale))
             drawCircle(Color(0xFF439E62), cell * 0.13f * scale, Offset(cx + cell * 0.12f * scale + offsetShift, cy - cell * 0.10f * scale))
         }

@@ -308,7 +308,8 @@ fun SurvivalCanvas(
             val ny = halfH + (node.centerY() - camY) * cellSize
             when (node.type) {
                 ResourceNodeType.UNDERGROUND_ENTRANCE -> {
-                    drawArchitecturalDungeonEntrance(node, nx, ny, cellSize, renderState.elapsedTime)
+                    val doorOpen = renderState.dungeonDoorOpenStates[node.id] ?: 0f
+                    drawArchitecturalDungeonEntrance(node, nx, ny, cellSize, renderState.elapsedTime, doorOpen)
                 }
                 ResourceNodeType.EVOLUTION_SHRINE -> {
                     drawEvolutionShrineNode(
@@ -699,25 +700,76 @@ private fun DrawScope.drawResourceNode(
 
         ResourceNodeType.CACTUS_TREE -> {
             val g = node.type.primaryColor
-            val s = 0.90f + (h % 5) * 0.05f
-            drawRoundRect(g, Offset(cx - cell * 0.12f * s, cy - cell * 0.34f * s), Size(cell * 0.24f * s, cell * 0.62f * s), CornerRadius(cell * 0.11f))
-            if (flipX > 0f) {
-                drawRoundRect(g, Offset(cx - cell * 0.28f * s, cy - cell * 0.16f * s), Size(cell * 0.18f * s, cell * 0.10f), CornerRadius(cell * 0.05f))
-                drawRoundRect(g, Offset(cx + cell * 0.10f * s, cy - cell * 0.04f * s), Size(cell * 0.16f * s, cell * 0.10f), CornerRadius(cell * 0.05f))
-            } else {
-                drawRoundRect(g, Offset(cx + cell * 0.10f * s, cy - cell * 0.18f * s), Size(cell * 0.18f * s, cell * 0.10f), CornerRadius(cell * 0.05f))
-                drawRoundRect(g, Offset(cx - cell * 0.26f * s, cy - cell * 0.03f * s), Size(cell * 0.16f * s, cell * 0.10f), CornerRadius(cell * 0.05f))
+            val gDark = lerpColor(g, Color.Black, 0.22f)
+            val gHi = lerpColor(g, Color.White, 0.20f)
+            val s = (0.92f + (h % 5) * 0.04f) * (1f + (avgMul - 1f) * 0.48f)
+            if (effW >= 1.8f || effH >= 1.8f) {
+                // Multi-saguaro desert cactus grove spanning the full footprint
+                val offsets = listOf(
+                    Triple(-0.24f * effW, 0.08f * effH, 0.72f),
+                    Triple(0.24f * effW, 0.04f * effH, 0.78f)
+                )
+                for ((ox, oy, ls) in offsets) {
+                    val sx = cx + cell * ox
+                    val sy = cy + cell * oy
+                    val w = cell * 0.20f * s * ls
+                    val ch = cell * 0.54f * s * ls
+                    drawRoundRect(gDark, Offset(sx - w * 0.5f, sy - ch * 0.62f), Size(w, ch), CornerRadius(w * 0.48f))
+                    drawRoundRect(g, Offset(sx - w * 0.40f, sy - ch * 0.58f), Size(w * 0.72f, ch * 0.90f), CornerRadius(w * 0.4f))
+                    drawRoundRect(g, Offset(sx - w * 1.15f, sy - ch * 0.26f), Size(w * 0.85f, w * 0.52f), CornerRadius(w * 0.24f))
+                }
             }
-            if (h % 3 == 0) {
-                drawCircle(Color(0xFFFF7AA8), cell * 0.06f, Offset(cx, cy - cell * 0.36f * s))
+            val trunkW = cell * 0.26f * s
+            val trunkH = cell * 0.64f * s
+            drawRoundRect(gDark, Offset(cx - trunkW * 0.5f, cy - trunkH * 0.56f), Size(trunkW, trunkH), CornerRadius(trunkW * 0.48f))
+            drawRoundRect(g, Offset(cx - trunkW * 0.40f, cy - trunkH * 0.52f), Size(trunkW * 0.75f, trunkH * 0.90f), CornerRadius(trunkW * 0.4f))
+            drawRoundRect(gHi.copy(alpha = 0.45f), Offset(cx - trunkW * 0.22f, cy - trunkH * 0.45f), Size(trunkW * 0.22f, trunkH * 0.74f), CornerRadius(trunkW * 0.12f))
+            if (flipX > 0f) {
+                drawRoundRect(g, Offset(cx - trunkW * 1.25f, cy - trunkH * 0.24f), Size(trunkW * 0.82f, trunkW * 0.46f), CornerRadius(trunkW * 0.22f))
+                drawRoundRect(g, Offset(cx - trunkW * 1.25f, cy - trunkH * 0.52f), Size(trunkW * 0.46f, trunkH * 0.34f), CornerRadius(trunkW * 0.22f))
+                drawRoundRect(g, Offset(cx + trunkW * 0.42f, cy - trunkH * 0.08f), Size(trunkW * 0.76f, trunkW * 0.46f), CornerRadius(trunkW * 0.22f))
+                drawRoundRect(g, Offset(cx + trunkW * 0.72f, cy - trunkH * 0.38f), Size(trunkW * 0.46f, trunkH * 0.36f), CornerRadius(trunkW * 0.22f))
+            } else {
+                drawRoundRect(g, Offset(cx + trunkW * 0.42f, cy - trunkH * 0.26f), Size(trunkW * 0.82f, trunkW * 0.46f), CornerRadius(trunkW * 0.22f))
+                drawRoundRect(g, Offset(cx + trunkW * 0.78f, cy - trunkH * 0.54f), Size(trunkW * 0.46f, trunkH * 0.34f), CornerRadius(trunkW * 0.22f))
+                drawRoundRect(g, Offset(cx - trunkW * 1.18f, cy - trunkH * 0.06f), Size(trunkW * 0.76f, trunkW * 0.46f), CornerRadius(trunkW * 0.22f))
+                drawRoundRect(g, Offset(cx - trunkW * 1.18f, cy - trunkH * 0.36f), Size(trunkW * 0.46f, trunkH * 0.36f), CornerRadius(trunkW * 0.22f))
+            }
+            if (h % 3 == 0 || effW >= 2f) {
+                drawCircle(Color(0xFFFF7AA8), cell * 0.065f * avgMul.coerceAtMost(1.6f), Offset(cx, cy - trunkH * 0.58f))
             }
         }
 
         ResourceNodeType.MUSHROOM_TREE -> {
-            drawRoundRect(Color(0xFFFCEEF6), Offset(cx - cell * 0.10f, cy - cell * 0.02f), Size(cell * 0.20f, cell * 0.30f), CornerRadius(cell * 0.07f))
-            drawRoundRect(node.type.primaryColor, Offset(cx - cell * 0.34f * scaleVar, cy - cell * 0.32f), Size(cell * 0.68f * scaleVar, cell * 0.36f), CornerRadius(cell * 0.20f))
-            drawCircle(Color.White.copy(alpha = 0.85f), cell * 0.05f, Offset(cx - cell * 0.14f * flipX, cy - cell * 0.16f))
-            drawCircle(Color.White.copy(alpha = 0.80f), cell * 0.045f, Offset(cx + cell * 0.12f * flipX, cy - cell * 0.12f))
+            val ms = scaleVar * (1f + (avgMul - 1f) * 0.56f)
+            val capCol = node.type.primaryColor
+            val capShade = lerpColor(capCol, Color.Black, 0.20f)
+            val capHi = lerpColor(capCol, Color.White, 0.22f)
+            if (effW >= 1.8f || effH >= 1.8f) {
+                // Cluster of satellite toadstools around the giant central mushroom
+                val sats = listOf(
+                    Triple(-0.26f * effW, 0.14f * effH, 0.56f),
+                    Triple(0.27f * effW, 0.12f * effH, 0.62f)
+                )
+                for ((ox, oy, ss) in sats) {
+                    val mx = cx + cell * ox
+                    val my = cy + cell * oy
+                    drawRoundRect(Color(0xFFF6E4F0), Offset(mx - cell * 0.07f * ms * ss, my - cell * 0.02f), Size(cell * 0.14f * ms * ss, cell * 0.24f * ms * ss), CornerRadius(cell * 0.06f))
+                    drawOval(capShade, Offset(mx - cell * 0.28f * ms * ss, my - cell * 0.26f * ms * ss), Size(cell * 0.56f * ms * ss, cell * 0.30f * ms * ss))
+                    drawCircle(Color.White.copy(alpha = 0.80f), cell * 0.04f * ms * ss, Offset(mx - cell * 0.10f * ms * ss, my - cell * 0.14f * ms * ss))
+                }
+            }
+            val stemW = cell * 0.22f * ms
+            val stemH = cell * 0.34f * ms
+            drawRoundRect(Color(0xFFFCEEF6), Offset(cx - stemW * 0.5f, cy - cell * 0.04f * ms), Size(stemW, stemH), CornerRadius(stemW * 0.35f))
+            val capW = cell * 0.72f * ms
+            val capH = cell * 0.40f * ms
+            drawOval(capShade, Offset(cx - capW * 0.5f, cy - capH * 0.78f), Size(capW, capH))
+            drawOval(capCol, Offset(cx - capW * 0.48f, cy - capH * 0.82f), Size(capW * 0.96f, capH * 0.90f))
+            drawOval(capHi.copy(alpha = 0.45f), Offset(cx - capW * 0.34f, cy - capH * 0.74f), Size(capW * 0.52f, capH * 0.38f))
+            drawCircle(Color.White.copy(alpha = 0.88f), cell * 0.058f * ms, Offset(cx - capW * 0.22f * flipX, cy - capH * 0.40f))
+            drawCircle(Color.White.copy(alpha = 0.82f), cell * 0.048f * ms, Offset(cx + capW * 0.18f * flipX, cy - capH * 0.30f))
+            drawCircle(Color.White.copy(alpha = 0.78f), cell * 0.040f * ms, Offset(cx + capW * 0.04f, cy - capH * 0.58f))
         }
 
         ResourceNodeType.CORAL_CLUSTER -> {
@@ -901,26 +953,46 @@ private fun DrawScope.drawResourceNode(
 
         ResourceNodeType.SKY_BOULDER -> {
             val bob = sin(time * 2.1f + node.gx) * cell * 0.05f
-            drawOval(Color.Black.copy(alpha = 0.15f), Offset(cx - cell * 0.28f, cy + cell * 0.24f), Size(cell * 0.56f, cell * 0.14f))
-            drawRoundRect(Color(0xFF6B7B8C), Offset(cx - cell * 0.32f, cy - cell * 0.26f + bob), Size(cell * 0.64f, cell * 0.50f), CornerRadius(cell * 0.18f))
-            drawRoundRect(Color(0xFF7AD8C5), Offset(cx - cell * 0.28f, cy - cell * 0.28f + bob), Size(cell * 0.56f, cell * 0.20f), CornerRadius(cell * 0.12f))
-            drawCircle(Color(0xFFBFFDF6), cell * 0.06f, Offset(cx - cell * 0.08f, cy + cell * 0.06f + bob))
+            val bw = cell * (0.64f * effW)
+            val bh = cell * (0.50f * effH)
+            drawOval(Color.Black.copy(alpha = 0.16f), Offset(cx - bw * 0.44f, cy + bh * 0.48f), Size(bw * 0.88f, bh * 0.28f))
+            // Underside jagged floating rock mass
+            drawRoundRect(Color(0xFF4F5E70), Offset(cx - bw * 0.44f, cy - bh * 0.14f + bob), Size(bw * 0.88f, bh * 0.64f), CornerRadius(cell * 0.20f * avgMul.coerceAtMost(1.8f)))
+            drawRoundRect(Color(0xFF6B7B8C), Offset(cx - bw * 0.50f, cy - bh * 0.48f + bob), Size(bw, bh * 0.82f), CornerRadius(cell * 0.22f * avgMul.coerceAtMost(1.8f)))
+            // Lush sky-turf top cap
+            drawRoundRect(Color(0xFF6EC9B8), Offset(cx - bw * 0.46f, cy - bh * 0.54f + bob), Size(bw * 0.92f, bh * 0.36f), CornerRadius(cell * 0.16f * avgMul.coerceAtMost(1.8f)))
+            drawRoundRect(Color(0xFF9DF0DF).copy(alpha = 0.65f), Offset(cx - bw * 0.34f, cy - bh * 0.48f + bob), Size(bw * 0.56f, bh * 0.18f), CornerRadius(cell * 0.12f))
+            if (effW >= 1.8f || effH >= 1.8f) {
+                drawCircle(Color(0xFFBFFDF6), cell * 0.09f * avgMul.coerceAtMost(1.6f), Offset(cx - bw * 0.20f, cy + bh * 0.06f + bob))
+                drawCircle(Color(0xFF9DF0DF), cell * 0.07f * avgMul.coerceAtMost(1.6f), Offset(cx + bw * 0.22f, cy + bh * 0.14f + bob))
+                drawRoundRect(Color(0xFF4F5E70), Offset(cx - bw * 0.18f, cy + bh * 0.38f + bob), Size(bw * 0.36f, bh * 0.22f), CornerRadius(cell * 0.10f))
+            } else {
+                drawCircle(Color(0xFFBFFDF6), cell * 0.065f, Offset(cx - bw * 0.14f, cy + bh * 0.06f + bob))
+            }
         }
 
         ResourceNodeType.SKY_CLOUD_NODE -> {
             val bob = sin(time * 1.8f + node.gy) * cell * 0.05f
+            val cw = effW
+            val ch = effH
+            val glowR = cell * 0.60f * sizeMul
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(Color(0xFFE8FAFF).copy(alpha = 0.65f), Color.Transparent),
                     center = Offset(cx, cy + bob),
-                    radius = cell * 0.58f
+                    radius = glowR
                 ),
-                radius = cell * 0.58f,
+                radius = glowR,
                 center = Offset(cx, cy + bob)
             )
-            drawCircle(Color(0xFFCDE9F5), cell * 0.22f * scaleVar, Offset(cx - cell * 0.15f, cy + cell * 0.04f + bob))
-            drawCircle(Color(0xFFCDE9F5), cell * 0.20f * scaleVar, Offset(cx + cell * 0.16f, cy + cell * 0.04f + bob))
-            drawCircle(Color.White.copy(alpha = 0.94f), cell * 0.25f * scaleVar, Offset(cx, cy - cell * 0.05f + bob))
+            val puffBase = cell * (0.24f * scaleVar * (1f + (avgMul - 1f) * 0.45f))
+            drawCircle(Color(0xFFCDE9F5), puffBase * 0.92f, Offset(cx - cell * 0.22f * cw, cy + cell * 0.05f * ch + bob))
+            drawCircle(Color(0xFFCDE9F5), puffBase * 0.88f, Offset(cx + cell * 0.22f * cw, cy + cell * 0.05f * ch + bob))
+            if (effW >= 1.8f || effH >= 1.8f) {
+                drawCircle(Color(0xFFD9F1FC), puffBase * 0.82f, Offset(cx - cell * 0.12f * cw, cy - cell * 0.14f * ch + bob))
+                drawCircle(Color(0xFFD9F1FC), puffBase * 0.78f, Offset(cx + cell * 0.14f * cw, cy - cell * 0.12f * ch + bob))
+            }
+            drawCircle(Color.White.copy(alpha = 0.95f), puffBase * 1.08f, Offset(cx, cy - cell * 0.04f * ch + bob))
         }
 
         ResourceNodeType.CELESTIAL_FLOWER -> {
@@ -1113,24 +1185,39 @@ private fun DrawScope.drawResourceNode(
 
         ResourceNodeType.HONEY_HIVE_NODE -> {
             val pulse = 0.78f + 0.22f * sin(time * 3f + node.gx)
+            val hs = (1f + (avgMul - 1f) * 0.55f)
+            val glowR = cell * 0.58f * sizeMul
             drawCircle(
                 brush = Brush.radialGradient(
                     listOf(Color(0xFFFFD54F).copy(alpha = 0.38f * pulse), Color.Transparent),
                     Offset(cx, cy),
-                    cell * 0.56f
+                    glowR
                 ),
-                radius = cell * 0.56f,
+                radius = glowR,
                 center = Offset(cx, cy)
             )
-            // Hexagonal golden beehive comb + dripping honey + bee specks
-            drawRoundRect(Color(0xFFE0961E), Offset(cx - cell * 0.25f, cy - cell * 0.22f), Size(cell * 0.50f, cell * 0.44f), CornerRadius(cell * 0.18f))
-            drawRoundRect(Color(0xFFFFD54F), Offset(cx - cell * 0.19f, cy - cell * 0.12f), Size(cell * 0.38f, cell * 0.11f), CornerRadius(cell * 0.05f))
-            drawRoundRect(Color(0xFFFFE57F), Offset(cx - cell * 0.14f, cy + cell * 0.02f), Size(cell * 0.28f, cell * 0.10f), CornerRadius(cell * 0.05f))
-            drawCircle(Color(0xFFFFC107), cell * 0.06f, Offset(cx + cell * 0.06f, cy + cell * 0.24f))
-            val bx = cx + cos(time * 4.5f + node.gy) * cell * 0.30f
-            val by = cy - cell * 0.20f + sin(time * 6f + node.gx) * cell * 0.10f
-            drawCircle(Color(0xFF2B2112), cell * 0.045f, Offset(bx, by))
-            drawCircle(Color(0xFFFFE066), cell * 0.03f, Offset(bx - cell * 0.02f, by))
+            val hw = cell * 0.54f * hs
+            val hh = cell * 0.48f * hs
+            // Multi-tiered golden beehive comb scaled to footprint
+            drawRoundRect(Color(0xFFC97E12), Offset(cx - hw * 0.52f, cy - hh * 0.46f), Size(hw * 1.04f, hh * 0.98f), CornerRadius(hw * 0.34f))
+            drawRoundRect(Color(0xFFE0961E), Offset(cx - hw * 0.48f, cy - hh * 0.50f), Size(hw * 0.96f, hh * 0.90f), CornerRadius(hw * 0.32f))
+            drawRoundRect(Color(0xFFFFD54F), Offset(cx - hw * 0.38f, cy - hh * 0.28f), Size(hw * 0.76f, hh * 0.22f), CornerRadius(hh * 0.10f))
+            drawRoundRect(Color(0xFFFFE57F), Offset(cx - hw * 0.28f, cy + hh * 0.04f), Size(hw * 0.56f, hh * 0.20f), CornerRadius(hh * 0.10f))
+            if (effW >= 1.8f || effH >= 1.8f) {
+                drawCircle(Color(0xFF4F2F0A), hw * 0.14f, Offset(cx, cy + hh * 0.18f))
+                drawCircle(Color(0xFFFFC107), cell * 0.075f * hs, Offset(cx - hw * 0.24f, cy + hh * 0.48f))
+                drawCircle(Color(0xFFFFC107), cell * 0.065f * hs, Offset(cx + hw * 0.24f, cy + hh * 0.44f))
+            } else {
+                drawCircle(Color(0xFFFFC107), cell * 0.06f, Offset(cx + cell * 0.06f, cy + cell * 0.24f))
+            }
+            val beeCount = if (effW >= 1.8f || effH >= 1.8f) 2 else 1
+            for (bi in 0 until beeCount) {
+                val ph = bi * 3.1f
+                val bx = cx + cos(time * 4.5f + node.gy + ph) * (hw * 0.62f)
+                val by = cy - hh * 0.42f + sin(time * 6f + node.gx + ph) * (hh * 0.24f)
+                drawCircle(Color(0xFF2B2112), cell * 0.048f * hs.coerceAtMost(1.35f), Offset(bx, by))
+                drawCircle(Color(0xFFFFE066), cell * 0.032f * hs.coerceAtMost(1.35f), Offset(bx - cell * 0.02f, by))
+            }
         }
 
         ResourceNodeType.NECTAR_FLOWER -> {
@@ -1361,10 +1448,22 @@ private fun DrawScope.drawResourceNode(
         }
 
         ResourceNodeType.UNDERGROUND_EXIT -> {
-            drawRoundRect(Color(0xFFB38252), Offset(cx - cell * 0.22f, cy - cell * 0.32f), Size(cell * 0.08f, cell * 0.64f), CornerRadius(cell * 0.03f))
-            drawRoundRect(Color(0xFFB38252), Offset(cx + cell * 0.14f, cy - cell * 0.32f), Size(cell * 0.08f, cell * 0.64f), CornerRadius(cell * 0.03f))
-            for (r in -1..1) {
-                drawRoundRect(Color(0xFFFFE58F), Offset(cx - cell * 0.18f, cy + r * cell * 0.18f), Size(cell * 0.36f, cell * 0.07f), CornerRadius(cell * 0.03f))
+            val pulse = 0.78f + 0.22f * sin(time * 2.6f)
+            // Inviting sunlit walk-out doorway back to the surface
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFFE9A6).copy(alpha = 0.55f * pulse), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = cell * 1.15f
+                ),
+                radius = cell * 1.15f,
+                center = Offset(cx, cy)
+            )
+            drawRoundRect(Color(0xFF4A3D31), Offset(cx - cell * 0.58f, cy - cell * 0.56f), Size(cell * 1.16f, cell * 1.06f), CornerRadius(cell * 0.22f))
+            drawRoundRect(Color(0xFFFFF3C4).copy(alpha = 0.88f * pulse), Offset(cx - cell * 0.42f, cy - cell * 0.40f), Size(cell * 0.84f, cell * 0.78f), CornerRadius(cell * 0.16f))
+            for (step in 0..2) {
+                val sw = cell * (0.64f - step * 0.10f)
+                drawRoundRect(Color(0xFFB38252).copy(alpha = 0.78f), Offset(cx - sw * 0.5f, cy - cell * 0.24f + step * cell * 0.20f), Size(sw, cell * 0.10f), CornerRadius(cell * 0.04f))
             }
         }
 
@@ -1964,13 +2063,14 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
     halfH: Float,
     cell: Float
 ) {
-    val wInt = state.weatherIntensity.coerceIn(0.25f, 1f)
+    val wInt = state.weatherIntensity.coerceIn(0f, 1f)
+    val activeWeather = if (wInt > 0.01f && state.visualWeather != WeatherType.CLEAR) state.visualWeather else state.weather
     val safeCell = cell.coerceAtLeast(8f)
     val halfTilesW = halfW / safeCell + 5f
     val halfTilesH = halfH / safeCell + 5f
 
-    if (!state.isUnderground) {
-        when (state.weather) {
+    if (!state.isUnderground && wInt > 0.01f) {
+        when (activeWeather) {
             WeatherType.OVERCAST -> {
                 drawRect(Color(0xFF3E4A59).copy(alpha = 0.10f * wInt))
             }
@@ -2034,11 +2134,12 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
                 }
             }
             WeatherType.RAIN, WeatherType.HEAVY_RAIN, WeatherType.THUNDERSTORM, WeatherType.STORM, WeatherType.MAGIC_RAIN -> {
-                val isHeavy = state.weather == WeatherType.HEAVY_RAIN || state.weather == WeatherType.THUNDERSTORM || state.weather == WeatherType.STORM
-                val isMagic = state.weather == WeatherType.MAGIC_RAIN
+                val isHeavy = activeWeather == WeatherType.HEAVY_RAIN || activeWeather == WeatherType.THUNDERSTORM || activeWeather == WeatherType.STORM
+                val isMagic = activeWeather == WeatherType.MAGIC_RAIN
+                val smoothInt = wInt * wInt * (3f - 2f * wInt)
                 drawRect(
                     (if (isMagic) Color(0xFF281C4D) else Color(0xFF172436)).copy(
-                        alpha = (if (isHeavy) 0.18f else 0.08f) * wInt
+                        alpha = (if (isHeavy) 0.18f else 0.09f) * smoothInt
                     )
                 )
                 val step = 3.5f
@@ -2054,12 +2155,15 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
                 for (cy in cyMin..cyMax) {
                     for (cx in cxMin..cxMax) {
                         for (k in 0 until dropsPerCell) {
+                            // Gradually introduce/remove raindrops as intensity ramps up or fades down
+                            val densityGate = weatherHash01(cx, cy, k, 113)
+                            val dropPresence = ((smoothInt * 1.35f) - densityGate).coerceIn(0f, 1f)
+                            if (dropPresence <= 0.02f) continue
                             val phase = weatherHash01(cx, cy, k, 101)
                             val u = weatherHash01(cx, cy, k, 103)
                             val v = weatherHash01(cx, cy, k, 107)
                             val spdMult = 0.86f + weatherHash01(cx, cy, k, 109) * 0.28f
                             val cycle = ((state.elapsedTime * (fallTilesPerSec * spdMult / fallDistTiles)) + phase) % 1f
-                            // Pure world coordinates: independent of camX/camY
                             val wx = cx * step + u * step + cycle * slantTilesX
                             val wy = cy * step + v * step + cycle * fallDistTiles
                             val sx = halfW + (wx - camX) * safeCell
@@ -2071,7 +2175,7 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
                                 else -> 1f
                             }.coerceIn(0f, 1f)
                             drawLine(
-                                dropCol.copy(alpha = 0.48f * wInt * dropFade),
+                                dropCol.copy(alpha = 0.48f * smoothInt * dropPresence * dropFade),
                                 Offset(sx, sy),
                                 Offset(sx + slantTilesX * safeCell * 0.18f, sy + safeCell * lenScale),
                                 strokeWidth = if (isHeavy) 2.3f else 1.7f,
@@ -2080,7 +2184,7 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
                             if (cycle > 0.84f) {
                                 val ripple = (cycle - 0.84f) / 0.16f
                                 drawCircle(
-                                    dropCol.copy(alpha = 0.34f * wInt * (1f - ripple)),
+                                    dropCol.copy(alpha = 0.34f * smoothInt * dropPresence * (1f - ripple)),
                                     radius = safeCell * (0.07f + ripple * 0.26f),
                                     center = Offset(sx, sy),
                                     style = Stroke(width = 1.4f)
@@ -2091,7 +2195,7 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
                 }
             }
             WeatherType.LIGHT_SNOW, WeatherType.SNOW, WeatherType.BLIZZARD -> {
-                val isBlizzard = state.weather == WeatherType.BLIZZARD
+                val isBlizzard = activeWeather == WeatherType.BLIZZARD
                 drawRect(Color(0xFFDCEFFF).copy(alpha = (if (isBlizzard) 0.18f else 0.08f) * wInt))
                 val step = 3.8f
                 val flakesPerCell = if (isBlizzard) 2 else 1
@@ -2124,7 +2228,7 @@ private fun DrawScope.drawLightingAndWeatherOverlay(
                 }
             }
             WeatherType.LIGHT_WIND, WeatherType.STRONG_WIND -> {
-                val isStrong = state.weather == WeatherType.STRONG_WIND
+                val isStrong = activeWeather == WeatherType.STRONG_WIND
                 val step = 5.5f
                 val cxMin = kotlin.math.floor((camX - halfTilesW) / step).toInt() - 1
                 val cxMax = kotlin.math.ceil((camX + halfTilesW) / step).toInt() + 1

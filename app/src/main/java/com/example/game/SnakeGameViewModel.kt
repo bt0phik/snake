@@ -781,7 +781,7 @@ class SnakeGameViewModel(
                 }
                 showBanner(
                     title = "Золотое яблоко!",
-                    subtitle = "+${apple.type.points} очков • КД барьера -5с",
+                    subtitle = "+${apple.type.points} очков • Перезарядка барьера снижена на 5 сек",
                     accent = apple.type.primaryColor
                 )
             }

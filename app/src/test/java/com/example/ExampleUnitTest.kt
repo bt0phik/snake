@@ -1435,4 +1435,51 @@ class ExampleUnitTest {
         assertTrue(singleColorMenuSkins.size >= 15)
         assertTrue(singleColorMenuSkins.all { !it.isRainbow && it.bandColors.isEmpty() })
     }
+
+    @Test
+    fun smoothWeatherTransition_fadesInOutAndCrossFadesGradually() {
+        // 1. Fade in from CLEAR -> RAIN gradually (never jumps to full intensity in 1 tick)
+        var (vis, intensity) = com.example.survival.SurvivalViewModel.stepSmoothWeather(
+            currentVisual = com.example.survival.model.WeatherType.CLEAR,
+            currentIntensity = 0f,
+            targetWeather = com.example.survival.model.WeatherType.RAIN,
+            targetIntensity = 0.78f,
+            dt = 0.1f
+        )
+        assertEquals(com.example.survival.model.WeatherType.RAIN, vis)
+        assertTrue("Rain should ramp up gradually, got $intensity", intensity in 0.01f..0.10f)
+
+        // 2. Fade out from RAIN -> CLEAR holds visualWeather=RAIN while intensity smoothly drops
+        val (outVis, outInt) = com.example.survival.SurvivalViewModel.stepSmoothWeather(
+            currentVisual = com.example.survival.model.WeatherType.RAIN,
+            currentIntensity = 0.6f,
+            targetWeather = com.example.survival.model.WeatherType.CLEAR,
+            targetIntensity = 0f,
+            dt = 0.2f
+        )
+        assertEquals(com.example.survival.model.WeatherType.RAIN, outVis)
+        assertTrue("Rain should fade down smoothly, got $outInt", outInt in 0.45f..0.59f)
+
+        // 3. Once intensity reaches near zero, visualWeather switches cleanly to CLEAR
+        val (doneVis, doneInt) = com.example.survival.SurvivalViewModel.stepSmoothWeather(
+            currentVisual = com.example.survival.model.WeatherType.RAIN,
+            currentIntensity = 0.02f,
+            targetWeather = com.example.survival.model.WeatherType.CLEAR,
+            targetIntensity = 0f,
+            dt = 0.2f
+        )
+        assertEquals(com.example.survival.model.WeatherType.CLEAR, doneVis)
+        assertEquals(0f, doneInt, 0.0001f)
+
+        // 4. Cross-fade RAIN -> SNOW fades rain down first before switching visualWeather
+        val (cfVis, cfInt) = com.example.survival.SurvivalViewModel.stepSmoothWeather(
+            currentVisual = com.example.survival.model.WeatherType.RAIN,
+            currentIntensity = 0.5f,
+            targetWeather = com.example.survival.model.WeatherType.SNOW,
+            targetIntensity = 0.78f,
+            dt = 0.2f
+        )
+        assertEquals(com.example.survival.model.WeatherType.RAIN, cfVis)
+        assertTrue("Cross-fade should decrease old rain first, got $cfInt", cfInt < 0.5f)
+    }
 }

@@ -124,8 +124,7 @@ fun SurvivalHud(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-                        tonalElevation = 4.dp
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -207,8 +206,7 @@ fun SurvivalHud(
                     // Clean Location Chip (no day/evening or truncated weather clutter)
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                        tonalElevation = 3.dp
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
                     ) {
                         val areaTitle = if (state.isUnderground) {
                             "${state.currentDungeonType?.titleRu ?: "Подземелье"} • Глубины"

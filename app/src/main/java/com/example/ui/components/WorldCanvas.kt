@@ -1358,7 +1358,12 @@ internal fun DrawScope.drawClassicSegmentedSnake(
     val t = state.moveProgress.coerceIn(0f, 1f)
     val camX = state.cameraX
     val camY = state.cameraY
-    val rainbowActive = skin.isRainbow || state.activeEffects.rainbowRemainingSec > 0f
+    val rainbowBuffRem = state.activeEffects.rainbowRemainingSec
+    val rainbowBuffBlinkingOff = !skin.isRainbow && rainbowBuffRem in 0.01f..2.5f && run {
+        val freq = if (rainbowBuffRem < 1.0f) 24f else 13f
+        sin(state.elapsedTime * freq) < 0f
+    }
+    val rainbowActive = skin.isRainbow || (rainbowBuffRem > 0f && !rainbowBuffBlinkingOff)
     val n = segments.size
 
     val isCrashing = state.status == GameStatus.CRASHING
@@ -1471,6 +1476,14 @@ internal fun DrawScope.drawClassicSegmentedSnake(
                 size = Size(segPx, segPx),
                 cornerRadius = CornerRadius(corner)
             )
+            if (rainbowBuffBlinkingOff) {
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.28f),
+                    topLeft = Offset(sx - segPx * 0.5f, sy - segPx * 0.5f),
+                    size = Size(segPx, segPx),
+                    cornerRadius = CornerRadius(corner)
+                )
+            }
 
             if (flashAlpha > 0.01f) {
                 drawRoundRect(

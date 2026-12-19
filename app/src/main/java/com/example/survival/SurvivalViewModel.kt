@@ -221,6 +221,7 @@ class SurvivalViewModel(
     private var buffs = SurvivalBuffState()
     private var timeOfDaySec = 36f
     private var weather = WeatherType.CLEAR
+    private var visualWeather = WeatherType.CLEAR
     private var weatherIntensity = 0f
     private var lightningFlashAlpha = 0f
     private var lightningCooldownSec = 5f
@@ -236,6 +237,12 @@ class SurvivalViewModel(
     private var trapTimer = 0f
     private var autoSaveTimer = 0f
     private var shortTreeHintCooldown = 0f
+    private val dungeonDoorOpenStates = HashMap<String, Float>()
+    private var dungeonTransitionCooldownSec = 0f
+    private var lockedDungeonNoticeCooldownSec = 0f
+    private var dungeonDoorDustTimer = 0f
+    private var mustLeaveExitThreshold = false
+    private var lastExitedEntranceId: String? = null
 
     // Inventory, Equipment & Craft Holding Cell
     private val inventory = MutableList(20) { InventorySlot() }
@@ -616,9 +623,15 @@ class SurvivalViewModel(
         buffs = SurvivalBuffState()
         timeOfDaySec = 36f
         weather = WeatherType.CLEAR
+        visualWeather = WeatherType.CLEAR
         weatherIntensity = 0f
         lightningFlashAlpha = 0f
         lightningCooldownSec = 5f
+        dungeonDoorOpenStates.clear()
+        dungeonTransitionCooldownSec = 0f
+        lockedDungeonNoticeCooldownSec = 0f
+        mustLeaveExitThreshold = false
+        lastExitedEntranceId = null
 
         inventory.clear()
         repeat(20) { inventory.add(InventorySlot()) }
@@ -711,6 +724,7 @@ class SurvivalViewModel(
         skillPoints = 0
         timeOfDaySec = save.timeOfDaySec
         weather = runCatching { WeatherType.valueOf(save.weatherId) }.getOrDefault(WeatherType.CLEAR)
+        visualWeather = weather
         weatherIntensity = save.weatherIntensity.coerceIn(0f, 1f)
         lightningFlashAlpha = 0f
 
@@ -881,9 +895,15 @@ class SurvivalViewModel(
         }
 
         timeOfDaySec = (timeOfDaySec + dt) % DAY_CYCLE_DURATION_SEC
-        val targetIntensity = targetWeatherIntensity(weather)
-        val wLerp = 1f - exp(-1.8f * dt)
-        weatherIntensity += (targetIntensity - weatherIntensity) * wLerp
+        val (nextVisualWeather, nextIntensity) = stepSmoothWeather(
+            currentVisual = visualWeather,
+            currentIntensity = weatherIntensity,
+            targetWeather = weather,
+            targetIntensity = targetWeatherIntensity(weather),
+            dt = dt
+        )
+        visualWeather = nextVisualWeather
+        weatherIntensity = nextIntensity
         if (lightningFlashAlpha > 0f) {
             lightningFlashAlpha = (lightningFlashAlpha - dt * 2.5f).coerceAtLeast(0f)
         }
@@ -974,6 +994,9 @@ class SurvivalViewModel(
         if (world.updateDoorsAnimation(head.x, head.y, snakePoints, isUnderground, activeDungeon?.id, dt)) {
             soundEngine.playDoorToggle()
         }
+
+        // Seamless walk-in / walk-out dungeon doors (like surface cabins, no button press required)
+        tickWalkInDungeonDoors(head, dt)
 
         if (moveRes.moved) {
             onHeadMoved(head, GridPos(gx, gy))
@@ -1968,16 +1991,6 @@ class SurvivalViewModel(
                 interactWithEvolutionShrine(node)
                 return
             }
-
-            if (node.type == ResourceNodeType.UNDERGROUND_ENTRANCE) {
-                enterDungeonFromNode(node)
-                return
-            }
-
-            if (node.type == ResourceNodeType.UNDERGROUND_EXIT) {
-                exitDungeonToSurface()
-                return
-            }
         }
 
         // 5. Base Structures (requires LoS)
@@ -2259,8 +2272,13 @@ class SurvivalViewModel(
             when {
                 tappedNode.type == ResourceNodeType.EVOLUTION_SHRINE -> interactWithEvolutionShrine(tappedNode)
                 tappedNode.type.chestTier != null -> openChestNode(tappedNode)
-                tappedNode.type == ResourceNodeType.UNDERGROUND_ENTRANCE -> enterDungeonFromNode(tappedNode)
-                tappedNode.type == ResourceNodeType.UNDERGROUND_EXIT -> exitDungeonToSurface()
+                tappedNode.type == ResourceNodeType.UNDERGROUND_ENTRANCE -> {
+                    val dType = tappedNode.dungeonType ?: com.example.survival.model.DungeonType.ABANDONED_MINE
+                    showNotice(dType.titleRu, "Подползите к двери, чтобы зайти внутрь", dType.accentColor)
+                }
+                tappedNode.type == ResourceNodeType.UNDERGROUND_EXIT -> {
+                    showNotice("Выход на поверхность", "Заползите в светлый проём, чтобы выйти", Color(0xFFFFE58F))
+                }
                 tappedNode.type == ResourceNodeType.FROZEN_POND -> {
                     showNotice("Замёрзший пруд", "Поверхность пруда покрыта прочным льдом", tappedNode.type.primaryColor)
                 }
@@ -2326,6 +2344,125 @@ class SurvivalViewModel(
         publishRenderState()
     }
 
+    private fun tickWalkInDungeonDoors(head: SnakePoint, dt: Float) {
+        if (dungeonTransitionCooldownSec > 0f) {
+            dungeonTransitionCooldownSec = (dungeonTransitionCooldownSec - dt).coerceAtLeast(0f)
+        }
+        if (lockedDungeonNoticeCooldownSec > 0f) {
+            lockedDungeonNoticeCooldownSec = (lockedDungeonNoticeCooldownSec - dt).coerceAtLeast(0f)
+        }
+        if (dungeonDoorDustTimer > 0f) {
+            dungeonDoorDustTimer = (dungeonDoorDustTimer - dt).coerceAtLeast(0f)
+        }
+        if (isPaused || openPanel != SurvivalPanel.NONE || chestReveal != null) return
+
+        val gx = head.x.roundToInt()
+        val gy = head.y.roundToInt()
+
+        if (isUnderground) {
+            val dun = activeDungeon ?: return
+            val exitNode = dun.nodes.values.firstOrNull { it.type == ResourceNodeType.UNDERGROUND_EXIT } ?: return
+            val dist = hypot(head.x - exitNode.gx, head.y - exitNode.gy)
+            if (mustLeaveExitThreshold && dist >= 1.15f) {
+                mustLeaveExitThreshold = false
+            }
+            if (!mustLeaveExitThreshold && dungeonTransitionCooldownSec <= 0f && dist <= 0.72f) {
+                exitDungeonToSurface()
+            }
+            return
+        }
+
+        // Surface: animate nearby dungeon doors and allow seamless walk-in through open doorways
+        val entrances = world.getNodesInArea(gx - 6, gx + 6, gy - 6, gy + 6, false, null)
+            .filter { it.type == ResourceNodeType.UNDERGROUND_ENTRANCE }
+
+        val activeIds = HashSet<String>(entrances.size)
+        for (node in entrances) {
+            activeIds.add(node.id)
+            val dType = node.dungeonType ?: com.example.survival.model.DungeonType.ABANDONED_MINE
+            val doorX = node.centerX()
+            val doorY = node.centerY() + 0.35f
+            val dist = hypot(head.x - doorX, head.y - doorY)
+
+            if (lastExitedEntranceId == node.id && dist >= 1.65f) {
+                lastExitedEntranceId = null
+            }
+
+            var unlocked = node.id in world.unlockedDungeonIds ||
+                node.id in world.dungeons ||
+                node.id in world.savedDungeonSummaries
+
+            // Auto-unlock locked dungeon when approaching with the matching key in inventory
+            if (!unlocked && dist <= 2.35f && lastExitedEntranceId != node.id) {
+                val matchingKey = inventory.mapNotNull { it.item }.firstOrNull { dType.acceptsKey(it) }
+                if (matchingKey != null && SurvivalInventoryHelper.removeItem(inventory, matchingKey, 1)) {
+                    world.unlockedDungeonIds.add(node.id)
+                    unlocked = true
+                    soundEngine.playDiscovery()
+                    spawnBurst(doorX, doorY, dType.accentColor, 14)
+                    showNotice(
+                        "Дверь отперта!",
+                        "Использован «${matchingKey.titleRu}» (${dType.titleRu})",
+                        dType.accentColor
+                    )
+                } else if (dist <= 1.45f && lockedDungeonNoticeCooldownSec <= 0f) {
+                    lockedDungeonNoticeCooldownSec = 3.5f
+                    showNotice(
+                        "Дверь заперта: ${dType.titleRu}",
+                        "Нужен «${dType.requiredKey().titleRu}»",
+                        Color(0xFFFFD54F)
+                    )
+                }
+            }
+
+            val shouldOpen = unlocked && dist <= 2.65f
+            val cur = dungeonDoorOpenStates[node.id] ?: 0f
+            val target = if (shouldOpen) 1f else 0f
+            if (cur != target) {
+                // Heavy sliding stone slab in Ancient Ruins moves with deliberate weight
+                val speed = when (dType) {
+                    com.example.survival.model.DungeonType.ANCIENT_RUINS -> 1.35f
+                    com.example.survival.model.DungeonType.FIRE_CATACOMBS -> 1.65f
+                    else -> 2.15f
+                }
+                val step = dt * speed
+                val next = if (target > cur) (cur + step).coerceAtMost(1f) else (cur - step).coerceAtLeast(0f)
+                if ((cur < 0.15f && next >= 0.15f) || (cur >= 0.85f && next < 0.85f)) {
+                    soundEngine.playDoorToggle()
+                }
+                // Emit themed particles while doorway mechanism slides/opens/closes
+                if (next in 0.05f..0.95f && dungeonDoorDustTimer <= 0f) {
+                    dungeonDoorDustTimer = 0.11f
+                    val dustColor = when (dType) {
+                        com.example.survival.model.DungeonType.ANCIENT_RUINS -> Color(0xFFD9CDBA)
+                        com.example.survival.model.DungeonType.ABANDONED_MINE -> Color(0xFFC29B6B)
+                        com.example.survival.model.DungeonType.MUSHROOM_DUNGEON -> Color(0xFFF279C8)
+                        com.example.survival.model.DungeonType.CRYSTAL_LABYRINTH -> Color(0xFF7CE8FF)
+                        com.example.survival.model.DungeonType.FIRE_CATACOMBS -> Color(0xFFFF8642)
+                    }
+                    spawnBurst(doorX, doorY + 0.35f, dustColor, if (dType == com.example.survival.model.DungeonType.ANCIENT_RUINS) 4 else 2)
+                }
+                dungeonDoorOpenStates[node.id] = next
+            }
+
+            // Walk seamlessly right into the open doorway just like entering a house
+            val openNow = dungeonDoorOpenStates[node.id] ?: 0f
+            if (unlocked &&
+                openNow >= 0.65f &&
+                lastExitedEntranceId != node.id &&
+                dungeonTransitionCooldownSec <= 0f &&
+                dist <= 0.86f
+            ) {
+                enterDungeonFromNode(node)
+                return
+            }
+        }
+        // Clean up faraway door animation entries
+        if (dungeonDoorOpenStates.size > 16) {
+            dungeonDoorOpenStates.keys.retainAll(activeIds)
+        }
+    }
+
     private fun enterDungeonFromNode(node: ResourceNode) {
         val dungeonType = node.dungeonType ?: com.example.survival.model.DungeonType.ABANDONED_MINE
         val requiredKey = dungeonType.requiredKey()
@@ -2354,6 +2491,9 @@ class SurvivalViewModel(
         val dungeon = world.getOrCreateDungeon(node)
         activeDungeon = dungeon
         isUnderground = true
+        dungeonTransitionCooldownSec = 1.4f
+        mustLeaveExitThreshold = true
+        lastExitedEntranceId = null
         bossTelegraphs.clear()
         activeClueNote = null
         activeChestNodeId = null
@@ -2378,10 +2518,14 @@ class SurvivalViewModel(
     }
 
     private fun exitDungeonToSurface() {
+        val exitedId = activeDungeon?.id
         val retX = activeDungeon?.returnSurfaceGx?.toFloat() ?: 8f
-        val retY = (activeDungeon?.returnSurfaceGy ?: -6).toFloat() + 1.5f
+        val retY = (activeDungeon?.returnSurfaceGy ?: -6).toFloat() + 2.1f
         activeDungeon = null
         isUnderground = false
+        dungeonTransitionCooldownSec = 1.5f
+        mustLeaveExitThreshold = false
+        lastExitedEntranceId = exitedId
         bossTelegraphs.clear()
         activeClueNote = null
         activeChestNodeId = null
@@ -5943,14 +6087,17 @@ class SurvivalViewModel(
             if (nl >= p.maxLife) activeParticles.removeAt(i)
             else activeParticles[i] = p.copy(worldX = p.worldX + p.vx * dt, worldY = p.worldY + p.vy * dt, life = nl)
         }
+        val wEff = weatherIntensity.coerceIn(0f, 1f)
+        val wType = if (wEff > 0.01f && visualWeather != WeatherType.CLEAR) visualWeather else weather
+        val isPrecip = wType != WeatherType.CLEAR && wEff > 0.01f
         val spawnChance = when {
-            weather == WeatherType.HEAVY_RAIN || weather == WeatherType.THUNDERSTORM || weather == WeatherType.BLIZZARD -> 0.72f
-            weather != WeatherType.CLEAR -> 0.50f
+            isPrecip && (wType == WeatherType.HEAVY_RAIN || wType == WeatherType.THUNDERSTORM || wType == WeatherType.BLIZZARD) -> 0.30f + 0.42f * wEff
+            isPrecip -> 0.25f + 0.25f * wEff
             else -> 0.30f
         }
-        val maxParts = if (weather != WeatherType.CLEAR) 68 else 42
+        val maxParts = if (isPrecip) (42 + (26 * wEff).toInt()) else 42
         if (activeParticles.size < maxParts && random.nextFloat() < spawnChance) {
-            val (vx, vy, color) = when (weather) {
+            val (vx, vy, color) = when (wType) {
                 WeatherType.RAIN -> Triple(-1.0f, 4.2f, Color(0xFF81D4FA))
                 WeatherType.HEAVY_RAIN, WeatherType.THUNDERSTORM, WeatherType.STORM -> Triple(-1.8f, 5.8f, Color(0xFF70C8FA))
                 WeatherType.LIGHT_SNOW -> Triple(0.35f, 1.1f, Color(0xFFF2FAFF))
@@ -5969,6 +6116,7 @@ class SurvivalViewModel(
                     Triple((random.nextFloat() - 0.5f) * 0.4f, -0.2f, currentBiomeAtHead().particleColor)
                 }
             }
+            val pAlpha = if (isPrecip) (0.65f * wEff).coerceIn(0.08f, 0.65f) else 0.65f
             activeParticles.add(
                 FloatingParticle(
                     worldX = cameraX + (random.nextFloat() - 0.5f) * 18f,
@@ -5977,7 +6125,7 @@ class SurvivalViewModel(
                     vy = vy,
                     radius = 0.06f + random.nextFloat() * 0.07f,
                     color = color,
-                    alpha = 0.65f,
+                    alpha = pAlpha,
                     life = 0f,
                     maxLife = 1.6f + random.nextFloat()
                 )
@@ -6040,7 +6188,7 @@ class SurvivalViewModel(
                 val u = ((t - a.sec) / (b.sec - a.sec).coerceAtLeast(1f)).coerceIn(0f, 1f)
                 val smooth = u * u * (3f - 2f * u)
                 val dark = a.dark + (b.dark - a.dark) * smooth
-                val weatherOvercast = if (weather == WeatherType.OVERCAST || weather.isRainy() || weather == WeatherType.THUNDERSTORM) {
+                val weatherOvercast = if (visualWeather == WeatherType.OVERCAST || visualWeather.isRainy() || visualWeather == WeatherType.THUNDERSTORM) {
                     0.12f * weatherIntensity
                 } else 0f
                 val tint = androidx.compose.ui.graphics.lerp(a.tint, b.tint, smooth)
@@ -6163,18 +6311,7 @@ class SurvivalViewModel(
                 }
                 return if (n.id in completedTrialShrineIds) "$bTitle (изучено)" else "Испытание: $bTitle"
             }
-            if (n.type == ResourceNodeType.UNDERGROUND_ENTRANCE) {
-                val dType = n.dungeonType ?: com.example.survival.model.DungeonType.ABANDONED_MINE
-                val unlocked = n.id in world.unlockedDungeonIds ||
-                    n.id in world.dungeons ||
-                    n.id in world.savedDungeonSummaries
-                return if (!unlocked) {
-                    "Отпереть (${dType.requiredKey().titleRu})"
-                } else {
-                    "Войти: ${dType.titleRu}"
-                }
-            }
-            if (n.type == ResourceNodeType.UNDERGROUND_EXIT) return "Выйти на поверхность"
+            // Dungeons are now walk-in like surface cabins — no enter/exit button prompt needed!
         }
 
         if (findNearestAccessibleStructure(head) { it.isBedTile } != null) return "Спать до утра"
@@ -6412,6 +6549,8 @@ class SurvivalViewModel(
             skyDarknessAlpha = skyDarkness,
             skyTintColor = skyTint,
             weatherIntensity = weatherIntensity,
+            visualWeather = visualWeather,
+            dungeonDoorOpenStates = dungeonDoorOpenStates.toMap(),
             lightningFlashAlpha = lightningFlashAlpha,
             lightningSeed = lightningSeed,
             fallingMeteorites = fallingMeteorites.toList(),
@@ -6529,5 +6668,44 @@ class SurvivalViewModel(
 
     companion object {
         const val DAY_CYCLE_DURATION_SEC = 240f
+
+        /**
+         * Smoothly fades precipitation intensity in and out over several seconds so rain
+         * never snaps on or off instantaneously. When switching between distinct non-clear
+         * weather types, fades the old visualWeather down to near zero before switching.
+         */
+        internal fun stepSmoothWeather(
+            currentVisual: WeatherType,
+            currentIntensity: Float,
+            targetWeather: WeatherType,
+            targetIntensity: Float,
+            dt: Float
+        ): Pair<WeatherType, Float> {
+            val clampedDt = dt.coerceIn(0f, 0.25f)
+            val safeInt = currentIntensity.coerceIn(0f, 1f)
+            if (targetWeather == WeatherType.CLEAR) {
+                val faded = (safeInt - clampedDt * 0.24f).coerceAtLeast(0f)
+                return if (faded <= 0.008f) {
+                    WeatherType.CLEAR to 0f
+                } else {
+                    currentVisual to faded
+                }
+            }
+            if (currentVisual != WeatherType.CLEAR && currentVisual != targetWeather) {
+                val faded = (safeInt - clampedDt * 0.30f).coerceAtLeast(0f)
+                return if (faded <= 0.02f) {
+                    targetWeather to (faded + clampedDt * 0.24f).coerceAtMost(targetIntensity)
+                } else {
+                    currentVisual to faded
+                }
+            }
+            val rate = if (targetIntensity > safeInt) 0.22f else 0.20f
+            val nextInt = if (targetIntensity > safeInt) {
+                (safeInt + clampedDt * rate).coerceAtMost(targetIntensity)
+            } else {
+                (safeInt - clampedDt * rate).coerceAtLeast(targetIntensity)
+            }
+            return targetWeather to nextInt
+        }
     }
 }

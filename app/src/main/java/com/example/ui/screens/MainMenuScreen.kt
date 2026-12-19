@@ -650,8 +650,8 @@ private fun MenuFloatingHeaderCard(
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = Color(0xCC121A17),
-        shadowElevation = 6.dp,
+        color = Color(0xDC121A17),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -699,9 +699,8 @@ private fun MenuFloatingHeaderCard(
 private fun MenuStatsGlassBar(progress: PlayerProgress) {
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-        tonalElevation = 4.dp,
-        shadowElevation = 4.dp,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -757,9 +756,8 @@ private fun MenuActionButtonsColumn(
         Surface(
             onClick = onSurvivalClick,
             shape = RoundedCornerShape(22.dp),
-            color = Color(0xEB245E4A),
-            tonalElevation = 4.dp,
-            shadowElevation = 4.dp,
+            color = Color(0xF0245E4A),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("survival_mode_button")
@@ -962,9 +960,8 @@ private fun MenuActionCard(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-        tonalElevation = 4.dp,
-        shadowElevation = 4.dp,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         modifier = modifier.heightIn(min = 96.dp)
     ) {
         Column(

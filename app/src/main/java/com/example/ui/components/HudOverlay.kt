@@ -71,9 +71,7 @@ fun HudOverlay(
                 // Score & Length capsule
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                    tonalElevation = 4.dp,
-                    shadowElevation = 2.dp
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -94,9 +92,7 @@ fun HudOverlay(
                 // Current Biome Pill
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                    tonalElevation = 4.dp,
-                    shadowElevation = 2.dp
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -120,9 +116,7 @@ fun HudOverlay(
                 // Pause Button
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                    tonalElevation = 4.dp,
-                    shadowElevation = 2.dp
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
                 ) {
                     IconButton(
                         onClick = onPauseClick,
@@ -181,9 +175,7 @@ fun HudOverlay(
                     val accent = Color(banner.accentHex.toInt())
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                        tonalElevation = 6.dp,
-                        shadowElevation = 4.dp,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                         modifier = Modifier.border(
                             width = 1.dp,
                             color = accent.copy(alpha = 0.55f),

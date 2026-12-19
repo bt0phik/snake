@@ -44,7 +44,12 @@ fun DrawScope.drawSmoothGridSnake(
     val t = state.moveProgress.coerceIn(0f, 1f)
     val camX = state.cameraX
     val camY = state.cameraY
-    val rainbowActive = skin.isRainbow || state.activeEffects.rainbowRemainingSec > 0f
+    val rainbowBuffRem = state.activeEffects.rainbowRemainingSec
+    val rainbowBuffBlinkingOff = !skin.isRainbow && rainbowBuffRem in 0.01f..2.5f && run {
+        val freq = if (rainbowBuffRem < 1.0f) 24f else 13f
+        sin(state.elapsedTime * freq) < 0f
+    }
+    val rainbowActive = skin.isRainbow || (rainbowBuffRem > 0f && !rainbowBuffBlinkingOff)
 
     val isCrashing = state.status == GameStatus.CRASHING
     val isGameOver = state.status == GameStatus.GAME_OVER
@@ -122,7 +127,8 @@ fun DrawScope.drawSmoothGridSnake(
         rainbowActive = rainbowActive,
         elapsedTime = state.elapsedTime,
         armorTrimColor = null,
-        swallowedPulses = state.swallowedPulses
+        swallowedPulses = state.swallowedPulses,
+        rainbowBlinkFlash = rainbowBuffBlinkingOff
     )
 
     drawSmoothSnakeHead(
@@ -327,7 +333,8 @@ private fun DrawScope.drawSmoothTubePath(
     rainbowActive: Boolean,
     elapsedTime: Float,
     armorTrimColor: Color?,
-    swallowedPulses: List<SwallowedFoodPulse>
+    swallowedPulses: List<SwallowedFoodPulse>,
+    rainbowBlinkFlash: Boolean = false
 ) {
     val measure = PathMeasure()
     measure.setPath(path, false)
@@ -336,19 +343,21 @@ private fun DrawScope.drawSmoothTubePath(
         val col = if (rainbowActive) Color.hsv((elapsedTime * 140f) % 360f, 0.72f, 0.96f) else skin.headColor
         drawCircle(color = Color.Black.copy(alpha = 0.12f), radius = tubeWidth * 0.5f, center = headScreen + Offset(cell * 0.02f, cell * 0.06f))
         if (armorTrimColor != null) {
-            drawCircle(color = armorTrimColor, radius = tubeWidth * 0.56f, center = headScreen)
+            drawCircle(color = armorTrimColor, radius = tubeWidth * 0.57f, center = headScreen)
         }
         drawCircle(color = col, radius = tubeWidth * 0.5f, center = headScreen)
+        if (rainbowBlinkFlash) {
+            drawCircle(color = Color.White.copy(alpha = 0.28f), radius = tubeWidth * 0.5f, center = headScreen)
+        }
         return
     }
 
-    val steps = (totalLen / (cell * 0.18f)).toInt().coerceIn(28, 220)
+    // High-density centerline sampling guarantees seamless turns with zero outer-arc wedges or inner-corner tears
+    val steps = (totalLen / (cell * 0.09f)).toInt().coerceIn(36, 360)
     val centers = ArrayList<Offset>(steps + 1)
-    val tangents = ArrayList<Offset>(steps + 1)
     val radii = FloatArray(steps + 1)
     val baseRadius = tubeWidth * 0.50f
 
-    // Precompute active swallow pulse envelopes once per draw
     val activePulses = if (swallowedPulses.isEmpty()) emptyList() else swallowedPulses.mapNotNull { pulse ->
         val rawT = (elapsedTime - pulse.eatenAtTime) / pulse.durationSec
         if (rawT !in 0f..1f) null
@@ -367,11 +376,8 @@ private fun DrawScope.drawSmoothTubePath(
         val frac = i.toFloat() / steps.toFloat()
         val dist = (frac * totalLen).coerceIn(0f, totalLen)
         val pos = measure.getPosition(dist)
-        var tan = measure.getTangent(dist)
-        val tLen = hypot(tan.x, tan.y)
-        tan = if (tLen > 0.001f) Offset(tan.x / tLen, tan.y / tLen) else Offset(1f, 0f)
 
-        // Uniform plump body with a gentle convex taper on the last segment so the tail stays nicely round
+        // Uniform plump body with a smooth convex taper on the last segment so the tail stays round
         val bodyTaper = 1f - 0.06f * frac
         val tailFactor = if (frac > tailStartFrac) {
             val tf = ((frac - tailStartFrac) / (1f - tailStartFrac).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
@@ -389,151 +395,93 @@ private fun DrawScope.drawSmoothTubePath(
         }
 
         centers.add(pos)
-        tangents.add(tan)
         radii[i] = (baseRadius * bodyTaper * tailFactor * bulgeMult).coerceAtLeast(cell * 0.16f)
     }
 
-    // Refine corner normals gently where curvature is high to avoid inner crease twists
-    val leftPts = ArrayList<Offset>(steps + 1)
-    val rightPts = ArrayList<Offset>(steps + 1)
-    for (i in 0..steps) {
-        val tan = tangents[i]
-        val nx = -tan.y
-        val ny = tan.x
-        val r = radii[i]
-        val c = centers[i]
-        leftPts.add(Offset(c.x + nx * r, c.y + ny * r))
-        rightPts.add(Offset(c.x - nx * r, c.y - ny * r))
-    }
-
-    val headCenter = centers.first()
-    val headTan = tangents.first()
-    val headR = radii.first()
-    val headN = Offset(-headTan.y, headTan.x)
-    val tailCenter = centers.last()
-    val tailTan = tangents.last()
-    val tailR = radii.last()
-    val tailN = Offset(-tailTan.y, tailTan.x)
-    val circleK = 0.5522848f
-
-    // Unified smooth closed vector ribbon silhouette with true semicircular caps
-    val ribbonPath = Path().apply {
-        moveTo(leftPts[0].x, leftPts[0].y)
-        for (i in 1..steps) {
-            lineTo(leftPts[i].x, leftPts[i].y)
-        }
-        // True circular semicircle tail tip cap
-        val tailTip = tailCenter + Offset(tailTan.x * tailR, tailTan.y * tailR)
-        cubicTo(
-            leftPts[steps].x + tailTan.x * tailR * circleK,
-            leftPts[steps].y + tailTan.y * tailR * circleK,
-            tailTip.x + tailN.x * tailR * circleK,
-            tailTip.y + tailN.y * tailR * circleK,
-            tailTip.x,
-            tailTip.y
-        )
-        cubicTo(
-            tailTip.x - tailN.x * tailR * circleK,
-            tailTip.y - tailN.y * tailR * circleK,
-            rightPts[steps].x + tailTan.x * tailR * circleK,
-            rightPts[steps].y + tailTan.y * tailR * circleK,
-            rightPts[steps].x,
-            rightPts[steps].y
-        )
-        for (i in steps - 1 downTo 0) {
-            lineTo(rightPts[i].x, rightPts[i].y)
-        }
-        // True circular semicircle cap behind head joint
-        val headCap = headCenter - Offset(headTan.x * headR, headTan.y * headR)
-        cubicTo(
-            rightPts[0].x - headTan.x * headR * circleK,
-            rightPts[0].y - headTan.y * headR * circleK,
-            headCap.x - headN.x * headR * circleK,
-            headCap.y - headN.y * headR * circleK,
-            headCap.x,
-            headCap.y
-        )
-        cubicTo(
-            headCap.x + headN.x * headR * circleK,
-            headCap.y + headN.y * headR * circleK,
-            leftPts[0].x - headTan.x * headR * circleK,
-            leftPts[0].y - headTan.y * headR * circleK,
-            leftPts[0].x,
-            leftPts[0].y
-        )
-        close()
-    }
-
-    // 1. Subtle soft ground shadow beneath entire continuous silhouette
-    translate(left = cell * 0.02f, top = cell * 0.06f) {
-        drawPath(
-            path = ribbonPath,
-            color = Color.Black.copy(alpha = 0.12f)
-        )
-    }
-
-    // 2. Survival Armor Trim (continuous crisp outline along ribbon perimeter)
-    if (armorTrimColor != null) {
-        drawPath(
-            path = ribbonPath,
-            color = armorTrimColor,
-            style = Stroke(
-                width = (tubeWidth * 0.14f).coerceAtLeast(2.2f),
-                join = StrokeJoin.Round
-            )
-        )
-    }
-
-    // 3. Fill continuous ribbon clipped cleanly to vector silhouette
     val isUniformSolid = !rainbowActive &&
         skin.bandColors.size < 2 &&
         skin.headColor == skin.bodyStartColor &&
         skin.bodyStartColor == skin.bodyEndColor
+    val hasDynamicWidth = activePulses.isNotEmpty()
 
-    if (isUniformSolid) {
-        val solidColor = if (rainbowActive) {
-            Color.hsv((elapsedTime * 140f) % 360f, 0.72f, 0.96f)
-        } else {
-            skin.headColor
+    // 1. Soft ground shadow (dense round-capped capsules preserve tail taper and never tear at corners)
+    translate(left = cell * 0.02f, top = cell * 0.06f) {
+        val shadowColor = Color.Black.copy(alpha = 0.12f)
+        for (i in steps - 1 downTo 0) {
+            drawLine(
+                color = shadowColor,
+                start = centers[i],
+                end = centers[i + 1],
+                strokeWidth = radii[i] + radii[i + 1],
+                cap = StrokeCap.Round
+            )
         }
-        drawPath(path = ribbonPath, color = solidColor)
-    } else {
-        // Clip to exact vector ribbon so sub-quads and rounded end caps blend seamlessly
-        clipPath(ribbonPath) {
-            val padExtend = 1.6f
-            val quadPath = Path()
-            for (i in 0 until steps) {
-                val frac = (i + 0.5f) / steps.toFloat()
-                val sliceColor = smoothSnakeColorAtFraction(
-                    frac = frac,
-                    totalLen = totalLen,
-                    cell = cell,
-                    skin = skin,
-                    rainbowActive = rainbowActive,
-                    elapsedTime = elapsedTime
-                )
-                val t0 = tangents[i]
-                val t1 = tangents[i + 1]
-                val n0 = Offset(-t0.y, t0.x)
-                val n1 = Offset(-t1.y, t1.x)
-                val r0 = radii[i] * 1.18f
-                val r1 = radii[i + 1] * 1.18f
-                val startExt = if (i == 0) headR * 1.35f + padExtend else padExtend
-                val endExt = if (i == steps - 1) tailR * 1.35f + padExtend else padExtend
-                val c0 = centers[i] - Offset(t0.x * startExt, t0.y * startExt)
-                val c1 = centers[i + 1] + Offset(t1.x * endExt, t1.y * endExt)
+    }
 
-                quadPath.reset()
-                quadPath.moveTo(c0.x + n0.x * r0, c0.y + n0.y * r0)
-                quadPath.lineTo(c1.x + n1.x * r1, c1.y + n1.y * r1)
-                quadPath.lineTo(c1.x - n1.x * r1, c1.y - n1.y * r1)
-                quadPath.lineTo(c0.x - n0.x * r0, c0.y - n0.y * r0)
-                quadPath.close()
-                drawPath(path = quadPath, color = sliceColor)
-            }
-            // Ensure both semicircular end caps are solidly filled to the outer clip edge
-            val tailEndColor = smoothSnakeColorAtFraction(1f, totalLen, cell, skin, rainbowActive, elapsedTime)
-            drawCircle(color = tailEndColor, radius = tailR * 1.25f, center = tailCenter)
+    // 2. Survival Armor Trim (solid outer round-capped silhouette behind body)
+    if (armorTrimColor != null) {
+        val trimExtra = (tubeWidth * 0.14f).coerceAtLeast(2.4f)
+        for (i in steps - 1 downTo 0) {
+            drawLine(
+                color = armorTrimColor,
+                start = centers[i],
+                end = centers[i + 1],
+                strokeWidth = (radii[i] + radii[i + 1]) + trimExtra,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+
+    // 3. Gap-free body rendering: overlapping round-capped capsules from tail to head.
+    // Eliminates self-intersection holes on tight inner turns and wedge gaps on outer arcs.
+    if (isUniformSolid) {
+        val solidColor = skin.headColor
+        for (i in steps - 1 downTo 0) {
+            drawLine(
+                color = solidColor,
+                start = centers[i],
+                end = centers[i + 1],
+                strokeWidth = radii[i] + radii[i + 1],
+                cap = StrokeCap.Round
+            )
+        }
+    } else {
+        // Draw tail-to-head so head-ward bands naturally overlap smoothly over rounded corners
+        for (i in steps - 1 downTo 0) {
+            val frac = (i + 0.5f) / steps.toFloat()
+            val sliceColor = smoothSnakeColorAtFraction(
+                frac = frac,
+                totalLen = totalLen,
+                cell = cell,
+                skin = skin,
+                rainbowActive = rainbowActive,
+                elapsedTime = elapsedTime
+            )
+            drawLine(
+                color = sliceColor,
+                start = centers[i],
+                end = centers[i + 1],
+                strokeWidth = radii[i] + radii[i + 1],
+                cap = StrokeCap.Round
+            )
+        }
+    }
+
+    // Ensure the head neck joint is solidly capped right under the head circle
+    val neckColor = if (isUniformSolid) skin.headColor else smoothSnakeColorAtFraction(0f, totalLen, cell, skin, rainbowActive, elapsedTime)
+    drawCircle(color = neckColor, radius = radii.first(), center = centers.first())
+
+    // Subtle bright blink flash when timed rainbow buff is about to expire
+    if (rainbowBlinkFlash) {
+        val flashCol = Color.White.copy(alpha = 0.28f)
+        for (i in steps - 1 downTo 0) {
+            drawLine(
+                color = flashCol,
+                start = centers[i],
+                end = centers[i + 1],
+                strokeWidth = radii[i] + radii[i + 1],
+                cap = StrokeCap.Round
+            )
         }
     }
 }
