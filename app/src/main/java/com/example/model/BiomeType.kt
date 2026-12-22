@@ -193,6 +193,30 @@ enum class BiomeType(
         particleColor = Color(0xFFFFE57F),
         glowColor = Color(0xFFFFF0A8),
         isDarkBiome = false
+    ),
+    BAMBOO_GROVE(
+        id = "bamboo_grove",
+        titleRu = "Бамбуковая роща",
+        subtitleRu = "Нефритовый лес",
+        descriptionRu = "Тихие нефритово-зелёные чащи с высоким бамбуком, каменными фонарями и парящей листвой.",
+        lightTile = Color(0xFFB5DFB8),
+        darkTile = Color(0xFF8FC496),
+        accentColor = Color(0xFF2E8B57),
+        particleColor = Color(0xFFA8F0B4),
+        glowColor = Color(0xFFC2FAD0),
+        isDarkBiome = false
+    ),
+    SULFUR_SPRINGS(
+        id = "sulfur_springs",
+        titleRu = "Серные источники",
+        subtitleRu = "Пар и минералы",
+        descriptionRu = "Тёплые охристые террасы с бирюзовыми горячими ключами, гейзерами и золотистыми минералами.",
+        lightTile = Color(0xFFEDE2AE),
+        darkTile = Color(0xFFD6C47E),
+        accentColor = Color(0xFF1EB8B0),
+        particleColor = Color(0xFFE6FA9B),
+        glowColor = Color(0xFFB8FFF6),
+        isDarkBiome = false
     );
 
     companion object {

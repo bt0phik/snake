@@ -939,7 +939,8 @@ class SurvivalWorldManager(
         val chancePercent = when (biome) {
             BiomeType.DARK_WASTES, BiomeType.FIRE_LANDS, BiomeType.CRYSTAL_CAVES -> 78
             BiomeType.MUSHROOM_WASTES, BiomeType.DESERT, BiomeType.ICE_LANDS -> 66
-            BiomeType.ENCHANTED_FOREST, BiomeType.TOXIC_SWAMPS, BiomeType.AUTUMN_FOREST -> 58
+            BiomeType.ENCHANTED_FOREST, BiomeType.TOXIC_SWAMPS, BiomeType.AUTUMN_FOREST, BiomeType.BAMBOO_GROVE -> 58
+            BiomeType.SULFUR_SPRINGS -> 68
             else -> 48
         }
         if ((h / 13) % 100 >= chancePercent) return null
@@ -1048,11 +1049,11 @@ class SurvivalWorldManager(
     }
 
     private fun branchForBiome(biome: BiomeType, hash: Int): EvolutionBranch = when (biome) {
-        BiomeType.DESERT, BiomeType.FIRE_LANDS, BiomeType.DARK_WASTES -> EvolutionBranch.PHYSICAL
+        BiomeType.DESERT, BiomeType.FIRE_LANDS, BiomeType.DARK_WASTES, BiomeType.SULFUR_SPRINGS -> EvolutionBranch.PHYSICAL
         BiomeType.GREEN_PLAINS -> if (hash % 2 == 0) EvolutionBranch.PHYSICAL else EvolutionBranch.BODY
         BiomeType.AUTUMN_FOREST, BiomeType.TOXIC_SWAMPS, BiomeType.MUSHROOM_WASTES, BiomeType.HONEY_HIVE -> EvolutionBranch.BODY
         BiomeType.ENCHANTED_FOREST, BiomeType.CRYSTAL_CAVES, BiomeType.LAVENDER_FIELDS, BiomeType.CHERRY_BLOSSOM -> EvolutionBranch.MAGIC
-        BiomeType.ICE_LANDS, BiomeType.SKY_ISLANDS, BiomeType.CORAL_REEF -> EvolutionBranch.EXPLORATION
+        BiomeType.ICE_LANDS, BiomeType.SKY_ISLANDS, BiomeType.CORAL_REEF, BiomeType.BAMBOO_GROVE -> EvolutionBranch.EXPLORATION
     }
 
     // ---- Terraria-Style Multi-Shape Biome Houses ----
@@ -1125,7 +1126,7 @@ class SurvivalWorldManager(
         val shapeVariant = when (biome) {
             BiomeType.ICE_LANDS, BiomeType.MUSHROOM_WASTES, BiomeType.CRYSTAL_CAVES, BiomeType.CORAL_REEF ->
                 listOf(0, 2, 4, 5)[(h / 7) % 4]
-            BiomeType.ENCHANTED_FOREST, BiomeType.DESERT, BiomeType.HONEY_HIVE, BiomeType.CHERRY_BLOSSOM ->
+            BiomeType.ENCHANTED_FOREST, BiomeType.DESERT, BiomeType.HONEY_HIVE, BiomeType.CHERRY_BLOSSOM, BiomeType.BAMBOO_GROVE ->
                 listOf(1, 2, 3, 4, 5)[(h / 11) % 5]
             else -> (h / 5) % 6
         }
@@ -1407,6 +1408,8 @@ class SurvivalWorldManager(
             BiomeType.CORAL_REEF -> Triple(0xFF3B7A8C.toInt(), 0xFFD96B84.toInt(), 0xFF2D5E6E.toInt())
             BiomeType.SKY_ISLANDS -> Triple(0xFF8CA6B8.toInt(), 0xFF5BBCE0.toInt(), 0xFF6E8A9E.toInt())
             BiomeType.LAVENDER_FIELDS, BiomeType.CHERRY_BLOSSOM -> Triple(0xFF85685A.toInt(), 0xFFA66B8A.toInt(), 0xFF6E574B.toInt())
+            BiomeType.BAMBOO_GROVE -> Triple(0xFF5D7A52.toInt(), 0xFF3E6E46.toInt(), 0xFF4A6142.toInt())
+            BiomeType.SULFUR_SPRINGS -> Triple(0xFFC9B47C.toInt(), 0xFF328C88.toInt(), 0xFF9C8A58.toInt())
             else -> when (styleVariant % 3) {
                 1 -> Triple(0xFF67707D.toInt(), 0xFF4B5566.toInt(), 0xFF535963.toInt())
                 2 -> Triple(0xFF6E503B.toInt(), 0xFF4F7A54.toInt(), 0xFF5C4330.toInt())
@@ -1427,9 +1430,9 @@ class SurvivalWorldManager(
     private fun pickSurfaceStructureType(biome: BiomeType, hash: Int): SurfaceStructureType = when (biome) {
         BiomeType.GREEN_PLAINS, BiomeType.AUTUMN_FOREST -> if (hash % 2 == 0) SurfaceStructureType.CAMP else SurfaceStructureType.RUINED_HOUSE
         BiomeType.DESERT, BiomeType.DARK_WASTES -> if (hash % 2 == 0) SurfaceStructureType.RUINED_HOUSE else SurfaceStructureType.SHRINE
-        BiomeType.ENCHANTED_FOREST, BiomeType.LAVENDER_FIELDS, BiomeType.CHERRY_BLOSSOM -> SurfaceStructureType.SHRINE
+        BiomeType.ENCHANTED_FOREST, BiomeType.LAVENDER_FIELDS, BiomeType.CHERRY_BLOSSOM, BiomeType.BAMBOO_GROVE -> SurfaceStructureType.SHRINE
         BiomeType.ICE_LANDS, BiomeType.SKY_ISLANDS -> SurfaceStructureType.WATCHTOWER
-        BiomeType.CRYSTAL_CAVES, BiomeType.FIRE_LANDS -> SurfaceStructureType.MINER_POST
+        BiomeType.CRYSTAL_CAVES, BiomeType.FIRE_LANDS, BiomeType.SULFUR_SPRINGS -> SurfaceStructureType.MINER_POST
         BiomeType.MUSHROOM_WASTES, BiomeType.TOXIC_SWAMPS, BiomeType.CORAL_REEF, BiomeType.HONEY_HIVE -> SurfaceStructureType.HIDEOUT
     }
 
@@ -1451,7 +1454,20 @@ class SurvivalWorldManager(
         }
         val cx = Math.floorDiv(gx, CHUNK_SIZE)
         val cy = Math.floorDiv(gy, CHUNK_SIZE)
-        val base = getBaseSurfaceChunkNodes(cx, cy).firstOrNull { it.occupies(gx, gy) }
+        var base = getBaseSurfaceChunkNodes(cx, cy).firstOrNull { it.occupies(gx, gy) }
+        if (base == null) {
+            // Check neighboring chunks to the left/top so multi-tile nodes (2x2..3x3) overhanging chunk borders are never missed
+            val neighborOffsets = arrayOf(-1 to 0, 0 to -1, -1 to -1)
+            for ((ox, oy) in neighborOffsets) {
+                val found = getBaseSurfaceChunkNodes(cx + ox, cy + oy).firstOrNull {
+                    (it.effectiveW > 1 || it.effectiveH > 1) && it.occupies(gx, gy)
+                }
+                if (found != null) {
+                    base = found
+                    break
+                }
+            }
+        }
         if (base != null) {
             val resolved = nodeOverrides[base.id] ?: base
             if (resolved.looted ||
@@ -1570,6 +1586,79 @@ class SurvivalWorldManager(
         return true
     }
 
+    private fun staticCellObstacleHalfExtentAt(
+        gx: Int,
+        gy: Int,
+        isUnderground: Boolean,
+        activeDungeon: DungeonInstance? = null
+    ): Float {
+        if (isUnderground && activeDungeon != null) {
+            if (gx !in 0 until activeDungeon.width || gy !in 0 until activeDungeon.height) return 0.49f
+            val tile = activeDungeon.tiles[gy * activeDungeon.width + gx]
+            if (tile == DungeonTileKind.WALL || tile == DungeonTileKind.VOID ||
+                tile == DungeonTileKind.SECRET_WALL || tile == DungeonTileKind.PUZZLE_GATE
+            ) {
+                return 0.48f
+            }
+        } else {
+            val cabin = getSurfaceCabinForTile(gx, gy)
+            if (cabin != null) {
+                val p = GridPos(gx, gy)
+                if (p in cabin.wallPositions) return 0.44f
+                val furn = cabin.furniture.firstOrNull { it.first == p }?.second
+                if (furn != null && furn != CabinFurnitureKind.BEDROLL && furn != CabinFurnitureKind.LANTERN_STAND) {
+                    return 0.25f
+                }
+            }
+        }
+        val struct = getStructureAt(gx, gy, isUnderground, activeDungeon?.id)
+        if (struct != null && struct.type.blocksMovement) {
+            if (struct.type.isDoorTile) {
+                val openRatio = doorOpenStates[struct.id] ?: 0f
+                if (openRatio >= 0.45f) return 0f
+            }
+            return 0.43f
+        }
+        val node = getNodeAt(gx, gy, isUnderground, activeDungeon) ?: return 0f
+        if (node.type == ResourceNodeType.EVOLUTION_SHRINE) return 0.62f
+        if (!node.type.blocksMovement || node.looted || node.regrowthRemainingSec > 0f) return 0f
+        // Multi-tile nodes use unified centered rounded-box collision instead of rigid per-cell squares
+        if (node.effectiveW > 1 || node.effectiveH > 1) return 0f
+        return if (node.type == ResourceNodeType.LARGE_TREE) 0.40f else 0.34f
+    }
+
+    /**
+     * Returns (halfW, halfH, cornerRadius) of the centered collision rounded-box for a multi-tile ResourceNode,
+     * sized to match its scaled visual silhouette around (node.centerX(), node.centerY()).
+     */
+    fun multiTileCollisionShape(node: ResourceNode): Triple<Float, Float, Float> {
+        val ew = node.effectiveW.toFloat()
+        val eh = node.effectiveH.toFloat()
+        return when {
+            node.type.isTree -> {
+                val hw = ew * 0.36f
+                val hh = eh * 0.32f
+                Triple(hw, hh, minOf(hw, hh) * 0.78f)
+            }
+            node.type == ResourceNodeType.HONEY_HIVE_NODE -> {
+                val hw = ew * 0.38f
+                val hh = eh * 0.36f
+                Triple(hw, hh, minOf(hw, hh) * 0.70f)
+            }
+            node.type == ResourceNodeType.FROZEN_POND -> {
+                val hw = ew * 0.43f
+                val hh = eh * 0.38f
+                Triple(hw, hh, minOf(hw, hh) * 0.60f)
+            }
+            else -> {
+                // Rocks, crystal clusters, veins, ice spires, sky boulders, coral clusters
+                val hw = ew * 0.41f
+                val hh = eh * 0.37f
+                Triple(hw, hh, minOf(hw, hh) * 0.46f)
+            }
+        }
+    }
+
     fun resolveCircleCollision(
         fx: Float,
         fy: Float,
@@ -1580,12 +1669,26 @@ class SurvivalWorldManager(
         var cx = fx
         var cy = fy
 
+        val searchMinGx = fx.roundToInt() - 4
+        val searchMaxGx = fx.roundToInt() + 4
+        val searchMinGy = fy.roundToInt() - 4
+        val searchMaxGy = fy.roundToInt() + 4
+        val nearbyMultiNodes = getNodesInArea(
+            searchMinGx, searchMaxGx, searchMinGy, searchMaxGy, isUnderground, activeDungeon
+        ).filter {
+            (it.effectiveW > 1 || it.effectiveH > 1) &&
+                it.type.blocksMovement &&
+                !it.looted &&
+                it.regrowthRemainingSec <= 0f
+        }
+
         repeat(3) {
             val baseGx = cx.roundToInt()
             val baseGy = cy.roundToInt()
+            // 1. Standard 1x1 cell obstacles (walls, cabins, structures, shrines, 1x1 nodes)
             for (gy in (baseGy - 1)..(baseGy + 1)) {
                 for (gx in (baseGx - 1)..(baseGx + 1)) {
-                    val half = obstacleHalfExtentAt(gx, gy, isUnderground, activeDungeon)
+                    val half = staticCellObstacleHalfExtentAt(gx, gy, isUnderground, activeDungeon)
                     if (half <= 0f) continue
 
                     val minX = gx - half
@@ -1606,10 +1709,10 @@ class SurvivalWorldManager(
                             cx += (dx / dist) * push
                             cy += (dy / dist) * push
                         } else {
-                            val leftBlocked = obstacleHalfExtentAt(gx - 1, gy, isUnderground, activeDungeon) > 0f
-                            val rightBlocked = obstacleHalfExtentAt(gx + 1, gy, isUnderground, activeDungeon) > 0f
-                            val topBlocked = obstacleHalfExtentAt(gx, gy - 1, isUnderground, activeDungeon) > 0f
-                            val bottomBlocked = obstacleHalfExtentAt(gx, gy + 1, isUnderground, activeDungeon) > 0f
+                            val leftBlocked = staticCellObstacleHalfExtentAt(gx - 1, gy, isUnderground, activeDungeon) > 0f
+                            val rightBlocked = staticCellObstacleHalfExtentAt(gx + 1, gy, isUnderground, activeDungeon) > 0f
+                            val topBlocked = staticCellObstacleHalfExtentAt(gx, gy - 1, isUnderground, activeDungeon) > 0f
+                            val bottomBlocked = staticCellObstacleHalfExtentAt(gx, gy + 1, isUnderground, activeDungeon) > 0f
                             val leftDist = abs(cx - minX) + if (leftBlocked) 10f else 0f
                             val rightDist = abs(maxX - cx) + if (rightBlocked) 10f else 0f
                             val topDist = abs(cy - minY) + if (topBlocked) 10f else 0f
@@ -1621,6 +1724,40 @@ class SurvivalWorldManager(
                                 topDist -> cy = minY - radius - 0.005f
                                 else -> cy = maxY + radius + 0.005f
                             }
+                        }
+                    }
+                }
+            }
+
+            // 2. Unified multi-tile ResourceNode rounded-box collision (smooth corner sliding, zero chunk seams)
+            for (node in nearbyMultiNodes) {
+                val ncx = node.centerX()
+                val ncy = node.centerY()
+                val (hw, hh, cornerR) = multiTileCollisionShape(node)
+                val innerHw = (hw - cornerR).coerceAtLeast(0f)
+                val innerHh = (hh - cornerR).coerceAtLeast(0f)
+                val closestX = cx.coerceIn(ncx - innerHw, ncx + innerHw)
+                val closestY = cy.coerceIn(ncy - innerHh, ncy + innerHh)
+                val dx = cx - closestX
+                val dy = cy - closestY
+                val minDist = cornerR + radius
+                val distSq = dx * dx + dy * dy
+                if (distSq < minDist * minDist) {
+                    if (distSq > 1e-6f) {
+                        val dist = kotlin.math.sqrt(distSq)
+                        val push = minDist - dist + 0.002f
+                        cx += (dx / dist) * push
+                        cy += (dy / dist) * push
+                    } else {
+                        // Deep inside core: push out along nearest cardinal axis
+                        val relX = cx - ncx
+                        val relY = cy - ncy
+                        val penX = (hw + radius) - abs(relX)
+                        val penY = (hh + radius) - abs(relY)
+                        if (penX < penY) {
+                            cx = ncx + (if (relX >= 0f) 1f else -1f) * (hw + radius + 0.005f)
+                        } else {
+                            cy = ncy + (if (relY >= 0f) 1f else -1f) * (hh + radius + 0.005f)
                         }
                     }
                 }
@@ -1640,7 +1777,7 @@ class SurvivalWorldManager(
         val baseGy = fy.roundToInt()
         for (gy in (baseGy - 1)..(baseGy + 1)) {
             for (gx in (baseGx - 1)..(baseGx + 1)) {
-                val half = obstacleHalfExtentAt(gx, gy, isUnderground, activeDungeon)
+                val half = staticCellObstacleHalfExtentAt(gx, gy, isUnderground, activeDungeon)
                 if (half <= 0f) continue
                 val closestX = fx.coerceIn(gx - half, gx + half)
                 val closestY = fy.coerceIn(gy - half, gy + half)
@@ -1649,6 +1786,29 @@ class SurvivalWorldManager(
                 if (dx * dx + dy * dy < radius * radius) {
                     return true
                 }
+            }
+        }
+        val multiNodes = getNodesInArea(
+            baseGx - 3, baseGx + 3, baseGy - 3, baseGy + 3, isUnderground, activeDungeon
+        )
+        for (node in multiNodes) {
+            if ((node.effectiveW <= 1 && node.effectiveH <= 1) ||
+                !node.type.blocksMovement ||
+                node.looted ||
+                node.regrowthRemainingSec > 0f
+            ) continue
+            val ncx = node.centerX()
+            val ncy = node.centerY()
+            val (hw, hh, cornerR) = multiTileCollisionShape(node)
+            val innerHw = (hw - cornerR).coerceAtLeast(0f)
+            val innerHh = (hh - cornerR).coerceAtLeast(0f)
+            val closestX = fx.coerceIn(ncx - innerHw, ncx + innerHw)
+            val closestY = fy.coerceIn(ncy - innerHh, ncy + innerHh)
+            val dx = fx - closestX
+            val dy = fy - closestY
+            val minDist = cornerR + radius
+            if (dx * dx + dy * dy < minDist * minDist) {
+                return true
             }
         }
         return false
@@ -1909,8 +2069,10 @@ class SurvivalWorldManager(
         BiomeType.MUSHROOM_WASTES, BiomeType.TOXIC_SWAMPS -> DungeonType.MUSHROOM_DUNGEON
         BiomeType.CRYSTAL_CAVES, BiomeType.ICE_LANDS, BiomeType.CORAL_REEF -> DungeonType.CRYSTAL_LABYRINTH
         BiomeType.FIRE_LANDS -> DungeonType.FIRE_CATACOMBS
-        BiomeType.ENCHANTED_FOREST, BiomeType.LAVENDER_FIELDS, BiomeType.CHERRY_BLOSSOM ->
+        BiomeType.ENCHANTED_FOREST, BiomeType.LAVENDER_FIELDS, BiomeType.CHERRY_BLOSSOM, BiomeType.BAMBOO_GROVE ->
             if (hash % 2 == 0) DungeonType.MUSHROOM_DUNGEON else DungeonType.ANCIENT_RUINS
+        BiomeType.SULFUR_SPRINGS ->
+            if (hash % 2 == 0) DungeonType.FIRE_CATACOMBS else DungeonType.CRYSTAL_LABYRINTH
         else -> DungeonType.entries[hash % DungeonType.entries.size]
     }
 
@@ -1966,6 +2128,8 @@ class SurvivalWorldManager(
         BiomeType.TOXIC_SWAMPS, BiomeType.CORAL_REEF -> CreatureKind.FROG
         BiomeType.CRYSTAL_CAVES -> CreatureKind.CRYSTAL_CRITTER
         BiomeType.SKY_ISLANDS -> CreatureKind.BIRD
+        BiomeType.BAMBOO_GROVE -> if (random.nextBoolean()) CreatureKind.BIRD else CreatureKind.BUTTERFLY
+        BiomeType.SULFUR_SPRINGS -> if (random.nextBoolean()) CreatureKind.LIZARD else CreatureKind.FROG
     }
 
     fun ensureMerchantNearby(head: GridPos, isUnderground: Boolean, random: Random): MerchantNpc? {

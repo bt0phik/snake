@@ -1095,6 +1095,10 @@ class SnakeGameViewModel(
         ObstacleType.PEARL_SHELL -> 0xFF478F9EL
         ObstacleType.HONEYCOMB_PILLAR -> 0xFFD98716L
         ObstacleType.AMBER_TREE -> 0xFFE39E24L
+        ObstacleType.BAMBOO_CLUSTER -> 0xFF3E9E63L
+        ObstacleType.STONE_LANTERN -> 0xFFFFD873L
+        ObstacleType.SULFUR_VENT -> 0xFFD9AE32L
+        ObstacleType.GEYSER_POOL -> 0xFF28C9C0L
         ObstacleType.NONE -> 0xFF42F5FFL
     }
 
@@ -1272,7 +1276,9 @@ class SnakeGameViewModel(
             BiomeType.LAVENDER_FIELDS,
             BiomeType.CHERRY_BLOSSOM,
             BiomeType.CORAL_REEF,
-            BiomeType.HONEY_HIVE -> 0.14f
+            BiomeType.HONEY_HIVE,
+            BiomeType.BAMBOO_GROVE,
+            BiomeType.SULFUR_SPRINGS -> 0.14f
             else -> 0.28f
         }
         if (ambientSpawnTimer < interval || particles.size > 75) return
@@ -1284,6 +1290,8 @@ class SnakeGameViewModel(
             BiomeType.FIRE_LANDS -> (random.nextFloat() - 0.5f) * 0.5f to -(0.9f + random.nextFloat() * 1.1f)
             BiomeType.ICE_LANDS, BiomeType.AUTUMN_FOREST -> (random.nextFloat() - 0.3f) * 0.6f to (0.5f + random.nextFloat() * 0.7f)
             BiomeType.CHERRY_BLOSSOM -> (0.45f + random.nextFloat() * 0.55f) to (0.42f + random.nextFloat() * 0.48f)
+            BiomeType.BAMBOO_GROVE -> (0.36f + random.nextFloat() * 0.48f) to (0.30f + random.nextFloat() * 0.40f)
+            BiomeType.SULFUR_SPRINGS -> (random.nextFloat() - 0.5f) * 0.30f to -(0.65f + random.nextFloat() * 0.75f)
             BiomeType.CORAL_REEF -> (random.nextFloat() - 0.5f) * 0.25f to -(0.55f + random.nextFloat() * 0.65f)
             BiomeType.HONEY_HIVE -> (random.nextFloat() - 0.5f) * 0.35f to -(0.18f + random.nextFloat() * 0.28f)
             BiomeType.SKY_ISLANDS -> (0.5f + random.nextFloat() * 0.7f) to (random.nextFloat() - 0.5f) * 0.3f
@@ -1294,8 +1302,8 @@ class SnakeGameViewModel(
             else -> (random.nextFloat() - 0.5f) * 0.4f to -(0.3f + random.nextFloat() * 0.5f)
         }
         val radius = when (currentBiome) {
-            BiomeType.TOXIC_SWAMPS, BiomeType.CORAL_REEF -> 0.08f + random.nextFloat() * 0.11f
-            BiomeType.MUSHROOM_WASTES, BiomeType.HONEY_HIVE -> 0.05f + random.nextFloat() * 0.07f
+            BiomeType.TOXIC_SWAMPS, BiomeType.CORAL_REEF, BiomeType.SULFUR_SPRINGS -> 0.08f + random.nextFloat() * 0.11f
+            BiomeType.MUSHROOM_WASTES, BiomeType.HONEY_HIVE, BiomeType.BAMBOO_GROVE -> 0.05f + random.nextFloat() * 0.07f
             else -> 0.06f + random.nextFloat() * 0.09f
         }
         particles.add(

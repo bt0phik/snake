@@ -5758,11 +5758,17 @@ class SurvivalViewModel(
                 r < 0.80f -> WeatherType.THUNDERSTORM
                 else -> WeatherType.OVERCAST
             }
-            biome == BiomeType.ENCHANTED_FOREST || biome == BiomeType.MUSHROOM_WASTES || biome == BiomeType.LAVENDER_FIELDS || biome == BiomeType.CHERRY_BLOSSOM -> when {
+            biome == BiomeType.ENCHANTED_FOREST || biome == BiomeType.MUSHROOM_WASTES || biome == BiomeType.LAVENDER_FIELDS || biome == BiomeType.CHERRY_BLOSSOM || biome == BiomeType.BAMBOO_GROVE -> when {
                 r < 0.26f -> WeatherType.MAGIC_RAIN
                 r < 0.46f -> WeatherType.FOG
                 r < 0.64f -> WeatherType.LIGHT_WIND
                 r < 0.78f -> WeatherType.OVERCAST
+                else -> WeatherType.CLEAR
+            }
+            biome == BiomeType.SULFUR_SPRINGS -> when {
+                r < 0.40f -> WeatherType.FOG
+                r < 0.62f -> WeatherType.OVERCAST
+                r < 0.78f -> WeatherType.LIGHT_WIND
                 else -> WeatherType.CLEAR
             }
             biome == BiomeType.FIRE_LANDS || biome == BiomeType.DARK_WASTES -> when {

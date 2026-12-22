@@ -1287,6 +1287,89 @@ fun DrawScope.drawSwampWaterAndFlora(
     }
 }
 
+fun DrawScope.drawBambooGroundFlora(
+    gx: Int,
+    gy: Int,
+    left: Float,
+    top: Float,
+    cell: Float,
+    time: Float
+) {
+    val patchNoise = WorldNoise.valueNoise(gx * 0.24f, gy * 0.24f, 6113L)
+    val r1 = WorldNoise.hashFloat01(gx, gy, 4129L)
+    val cx = left + cell * 0.5f
+    val cy = top + cell * 0.5f
+
+    if (patchNoise > 0.64f) {
+        // Soft dappled bamboo canopy shadow on mossy floor
+        drawRoundRect(
+            color = Color(0xFF3E6E46).copy(alpha = 0.24f),
+            topLeft = Offset(left + cell * 0.06f, top + cell * 0.08f),
+            size = Size(cell * 0.88f, cell * 0.84f),
+            cornerRadius = CornerRadius(cell * 0.30f)
+        )
+    }
+    if (r1 < 0.09f) {
+        // Sprouting young bamboo shoots + tiny river pebble
+        val sway = sin(time * 2.0f + r1 * 12f) * cell * 0.025f
+        drawLine(Color(0xFF2E7D4E), Offset(cx - cell * 0.10f, cy + cell * 0.20f), Offset(cx - cell * 0.12f + sway, cy - cell * 0.10f), cell * 0.055f, StrokeCap.Round)
+        drawLine(Color(0xFF52B778), Offset(cx + cell * 0.08f, cy + cell * 0.22f), Offset(cx + cell * 0.12f + sway, cy - cell * 0.04f), cell * 0.048f, StrokeCap.Round)
+        drawCircle(Color(0xFF9EAFA3).copy(alpha = 0.7f), cell * 0.055f, Offset(cx + cell * 0.16f, cy + cell * 0.18f))
+    } else if (r1 in 0.10f..0.16f) {
+        // Fallen jade bamboo leaves
+        drawRoundRect(Color(0xFF499E64).copy(alpha = 0.72f), Offset(cx - cell * 0.20f, cy - cell * 0.06f), Size(cell * 0.16f, cell * 0.06f), CornerRadius(cell * 0.03f))
+        drawRoundRect(Color(0xFF7FD497).copy(alpha = 0.65f), Offset(cx + cell * 0.04f, cy + cell * 0.08f), Size(cell * 0.15f, cell * 0.055f), CornerRadius(cell * 0.03f))
+    }
+}
+
+fun DrawScope.drawSulfurGroundPools(
+    gx: Int,
+    gy: Int,
+    left: Float,
+    top: Float,
+    cell: Float,
+    time: Float
+) {
+    val patchNoise = WorldNoise.valueNoise(gx * 0.22f, gy * 0.22f, 8821L)
+    val r1 = WorldNoise.hashFloat01(gx, gy, 5309L)
+    val cx = left + cell * 0.5f
+    val cy = top + cell * 0.5f
+
+    if (patchNoise > 0.64f) {
+        // Steaming travertine rim + glowing turquoise hot-spring water
+        drawRoundRect(
+            color = Color(0xFFF7F0CF).copy(alpha = 0.68f),
+            topLeft = Offset(left + cell * 0.05f, top + cell * 0.07f),
+            size = Size(cell * 0.90f, cell * 0.86f),
+            cornerRadius = CornerRadius(cell * 0.30f)
+        )
+        drawRoundRect(
+            color = Color(0xFF1BB3AB).copy(alpha = 0.76f),
+            topLeft = Offset(left + cell * 0.12f, top + cell * 0.14f),
+            size = Size(cell * 0.76f, cell * 0.72f),
+            cornerRadius = CornerRadius(cell * 0.26f)
+        )
+        drawRoundRect(
+            color = Color(0xFF7FF5EE).copy(alpha = 0.42f),
+            topLeft = Offset(left + cell * 0.22f, top + cell * 0.22f),
+            size = Size(cell * 0.48f, cell * 0.34f),
+            cornerRadius = CornerRadius(cell * 0.18f)
+        )
+        val steam = (time * 0.8f + r1) % 1f
+        drawCircle(
+            color = Color(0xFFFFFCEB).copy(alpha = 0.38f * (1f - steam)),
+            radius = cell * (0.06f + steam * 0.12f),
+            center = Offset(cx + sin(time * 2f + r1 * 6f) * cell * 0.08f, cy - steam * cell * 0.22f)
+        )
+    } else if (r1 < 0.08f) {
+        // Small warm mineral fissure releasing faint sulfur mist
+        drawRoundRect(Color(0xFFC29E2F).copy(alpha = 0.72f), Offset(cx - cell * 0.16f, cy - cell * 0.06f), Size(cell * 0.32f, cell * 0.16f), CornerRadius(cell * 0.08f))
+        drawCircle(Color(0xFF2B2412).copy(alpha = 0.55f), cell * 0.05f, Offset(cx, cy + cell * 0.02f))
+        val p = (time * 0.9f + r1 * 5f) % 1f
+        drawCircle(Color(0xFFE8FA9D).copy(alpha = 0.42f * (1f - p)), cell * (0.05f + p * 0.09f), Offset(cx, cy - p * cell * 0.24f))
+    }
+}
+
 fun DrawScope.drawBiomeStylizedTree(
     node: ResourceNode,
     biome: BiomeType,
@@ -1532,6 +1615,52 @@ fun DrawScope.drawBiomeStylizedTree(
             val dropBob = sin(time * 3f + node.gx) * cell * 0.03f
             drawCircle(Color(0xFFFFC107), cell * 0.055f, Offset(cx - cell * 0.16f, cy + cell * 0.08f + dropBob))
             drawCircle(Color(0xFFFFC107), cell * 0.05f, Offset(cx + cell * 0.14f, cy + cell * 0.06f - dropBob))
+        }
+        BiomeType.BAMBOO_GROVE -> {
+            // Segmented tall jade bamboo grove scaled to multi-tile footprint
+            val sway = sin(time * 1.9f + node.gx * 0.5f) * cell * 0.025f
+            val stalkDark = Color(0xFF247548)
+            val stalkLight = Color(0xFF49B573)
+            val nodeRing = Color(0xFF1A5233)
+            val stalkOffsets = if (footprintAvg >= 1.7f) floatArrayOf(-0.24f, -0.07f, 0.10f, 0.25f) else floatArrayOf(-0.15f, 0.03f, 0.18f)
+            stalkOffsets.forEachIndexed { idx, ox ->
+                val sx = cx + ox * cell * scale
+                val h = cell * (0.58f + (idx % 2) * 0.12f) * scale
+                val w = cell * (0.085f + if (idx == 1) 0.015f else 0f) * scale.coerceAtMost(1.85f)
+                val col = if (idx % 2 == 0) stalkDark else stalkLight
+                drawRoundRect(col, Offset(sx - w * 0.5f + sway * 0.4f, cy + cell * 0.22f * scale - h), Size(w, h), CornerRadius(w * 0.38f))
+                // Bamboo horizontal culm rings
+                for (seg in 1..3) {
+                    val ry = cy + cell * 0.22f * scale - h * (seg / 4f)
+                    drawLine(nodeRing, Offset(sx - w * 0.55f + sway * 0.3f, ry), Offset(sx + w * 0.55f + sway * 0.3f, ry), (cell * 0.026f).coerceAtLeast(1.2f), StrokeCap.Round)
+                }
+            }
+            // Feathery jade top canopy
+            drawCircle(Color(0xFF2E8B57), cell * 0.27f * scale, Offset(cx - cell * 0.06f * scale + sway, cy - cell * 0.24f * scale))
+            drawCircle(Color(0xFF59C480), cell * 0.20f * scale, Offset(cx + cell * 0.12f * scale + sway, cy - cell * 0.26f * scale))
+            drawCircle(Color(0xFFA8F0B4).copy(alpha = 0.72f), cell * 0.10f * scale, Offset(cx - cell * 0.12f * scale + sway, cy - cell * 0.30f * scale))
+        }
+        BiomeType.SULFUR_SPRINGS -> {
+            // Tiered golden travertine fumarole cone with steaming turquoise crater
+            val s = scale
+            val coneBase = Path().apply {
+                moveTo(cx - cell * 0.42f * s, cy + cell * 0.24f * s)
+                lineTo(cx - cell * 0.20f * s, cy - cell * 0.22f * s)
+                lineTo(cx + cell * 0.20f * s, cy - cell * 0.22f * s)
+                lineTo(cx + cell * 0.42f * s, cy + cell * 0.24f * s)
+                close()
+            }
+            drawPath(coneBase, Color(0xFFC29E38))
+            drawRoundRect(Color(0xFFEBD173), Offset(cx - cell * 0.30f * s, cy - cell * 0.06f * s), Size(cell * 0.60f * s, cell * 0.18f * s), CornerRadius(cell * 0.08f * s))
+            drawOval(Color(0xFF1EB8B0), Offset(cx - cell * 0.20f * s, cy - cell * 0.28f * s), Size(cell * 0.40f * s, cell * 0.16f * s))
+            drawOval(Color(0xFF9EFFF9), Offset(cx - cell * 0.12f * s, cy - cell * 0.25f * s), Size(cell * 0.24f * s, cell * 0.09f * s))
+            // Rising mineral steam puff
+            val puff = (time * 0.7f + (hash % 7) * 0.14f) % 1f
+            drawCircle(
+                Color(0xFFFFFCEB).copy(alpha = 0.48f * (1f - puff)),
+                cell * (0.10f + puff * 0.14f) * s.coerceAtMost(1.6f),
+                Offset(cx + sin(time * 2.2f + hash) * cell * 0.08f, cy - cell * 0.28f * s - puff * cell * 0.34f * s)
+            )
         }
         BiomeType.GREEN_PLAINS -> {
             val offsetShift = ((hash % 5) - 2) * 0.03f * cell

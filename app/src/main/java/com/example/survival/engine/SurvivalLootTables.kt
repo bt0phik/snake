@@ -89,6 +89,8 @@ object SurvivalLootTables {
                 BiomeType.CORAL_REEF -> SurvivalItemType.CORAL_WOOD to SurvivalItemType.ENERGY_SHARD
                 BiomeType.HONEY_HIVE -> SurvivalItemType.HONEY_WOOD to SurvivalItemType.HONEYCOMB
                 BiomeType.SKY_ISLANDS -> SurvivalItemType.SKY_FRUIT to SurvivalItemType.SOLAR_CRYSTAL
+                BiomeType.BAMBOO_GROVE -> SurvivalItemType.WOOD to SurvivalItemType.MAGIC_ESSENCE
+                BiomeType.SULFUR_SPRINGS -> SurvivalItemType.STONE to SurvivalItemType.SOLAR_CRYSTAL
             }
             addItem(regionalWood, 3 + rng.nextInt(5))
             addItem(regionalRare, 1 + rng.nextInt(3))
@@ -101,8 +103,8 @@ object SurvivalLootTables {
             val regionalKey = when (biome) {
                 BiomeType.MUSHROOM_WASTES, BiomeType.TOXIC_SWAMPS -> SurvivalItemType.MUSHROOM_KEY
                 BiomeType.CRYSTAL_CAVES, BiomeType.ICE_LANDS, BiomeType.CORAL_REEF -> SurvivalItemType.CRYSTAL_KEY
-                BiomeType.FIRE_LANDS -> SurvivalItemType.FIRE_KEY
-                BiomeType.DESERT, BiomeType.DARK_WASTES, BiomeType.ENCHANTED_FOREST -> SurvivalItemType.RUINS_KEY
+                BiomeType.FIRE_LANDS, BiomeType.SULFUR_SPRINGS -> SurvivalItemType.FIRE_KEY
+                BiomeType.DESERT, BiomeType.DARK_WASTES, BiomeType.ENCHANTED_FOREST, BiomeType.BAMBOO_GROVE -> SurvivalItemType.RUINS_KEY
                 else -> SurvivalItemType.MINE_KEY
             }
             val keyChance = when (tier) {

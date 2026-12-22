@@ -177,6 +177,21 @@ object SurvivalEcosystems {
                     r2 < 0.88f -> ResourceNode(id, gx, gy, false, ResourceNodeType.HONEY_HIVE_NODE, SurvivalItemType.HONEYCOMB, variant = variant)
                     else -> ResourceNode(id, gx, gy, false, ResourceNodeType.NECTAR_FLOWER, SurvivalItemType.ROYAL_NECTAR, variant = variant)
                 }
+
+                BiomeType.BAMBOO_GROVE -> when {
+                    isMulti && r2 < 0.72f -> multiNode(id, gx, gy, ResourceNodeType.LARGE_TREE, SurvivalItemType.WOOD, 2, 2, variant)
+                    isMulti -> multiNode(id, gx, gy, ResourceNodeType.ROCK, SurvivalItemType.STONE, 2, 2, variant)
+                    r2 < 0.74f -> ResourceNode(id, gx, gy, false, ResourceNodeType.TREE, SurvivalItemType.WOOD, variant = variant)
+                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.ROCK, SurvivalItemType.STONE, variant = variant)
+                }
+
+                BiomeType.SULFUR_SPRINGS -> when {
+                    isMulti && r2 < 0.55f -> multiNode(id, gx, gy, ResourceNodeType.BASALT_VEIN, SurvivalItemType.HEAT_MATERIAL, rect.first, rect.second, variant)
+                    isMulti -> multiNode(id, gx, gy, ResourceNodeType.CRYSTAL_CLUSTER, SurvivalItemType.SOLAR_CRYSTAL, 2, 2, variant)
+                    r2 < 0.44f -> ResourceNode(id, gx, gy, false, ResourceNodeType.ROCK, SurvivalItemType.STONE, variant = variant)
+                    r2 < 0.72f -> ResourceNode(id, gx, gy, false, ResourceNodeType.COAL_VEIN, SurvivalItemType.COAL, variant = variant)
+                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.IRON_VEIN, SurvivalItemType.IRON_ORE, variant = variant)
+                }
             }
         }
 
@@ -269,6 +284,18 @@ object SurvivalEcosystems {
                     else -> ResourceNode(id, gx, gy, false, ResourceNodeType.FLOWER_PATCH, SurvivalItemType.BEESWAX, variant = variant)
                 }
 
+                BiomeType.BAMBOO_GROVE -> when {
+                    r2 < 0.45f -> ResourceNode(id, gx, gy, false, ResourceNodeType.BERRY_BUSH, SurvivalItemType.FOREST_FRUIT, variant = variant)
+                    r2 < 0.74f -> ResourceNode(id, gx, gy, false, ResourceNodeType.FLOWER_PATCH, SurvivalItemType.FLOWER_DYE, variant = variant)
+                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.RARE_HERB, SurvivalItemType.MAGIC_ESSENCE, variant = variant)
+                }
+
+                BiomeType.SULFUR_SPRINGS -> when {
+                    r2 < 0.48f -> ResourceNode(id, gx, gy, false, ResourceNodeType.RARE_HERB, SurvivalItemType.SOLAR_CRYSTAL, variant = variant)
+                    r2 < 0.78f -> ResourceNode(id, gx, gy, false, ResourceNodeType.SAND_MOUND, SurvivalItemType.SAND, variant = variant)
+                    else -> ResourceNode(id, gx, gy, false, ResourceNodeType.COAL_VEIN, SurvivalItemType.COAL, variant = variant)
+                }
+
                 BiomeType.GREEN_PLAINS -> when {
                     r2 < 0.46f -> ResourceNode(id, gx, gy, false, ResourceNodeType.BERRY_BUSH, SurvivalItemType.BERRY, variant = variant)
                     r2 < 0.68f -> ResourceNode(id, gx, gy, false, ResourceNodeType.FLOWER_PATCH, SurvivalItemType.FLOWER_DYE, variant = variant)
@@ -289,6 +316,8 @@ object SurvivalEcosystems {
         BiomeType.SKY_ISLANDS -> if (r1 < 0.004f) SurvivalItemType.RAINBOW_APPLE else SurvivalItemType.SKY_FRUIT
         BiomeType.ENCHANTED_FOREST -> if (r1 < 0.024f) SurvivalItemType.MAGIC_APPLE else SurvivalItemType.MAGIC_FRUIT
         BiomeType.DESERT, BiomeType.HONEY_HIVE -> if (r1 < 0.032f) SurvivalItemType.GOLDEN_APPLE else SurvivalItemType.RED_APPLE
+        BiomeType.BAMBOO_GROVE -> if (r1 < 0.028f) SurvivalItemType.MAGIC_APPLE else SurvivalItemType.FOREST_FRUIT
+        BiomeType.SULFUR_SPRINGS -> if (r1 < 0.026f) SurvivalItemType.GOLDEN_APPLE else SurvivalItemType.FIRE_APPLE
         else -> when {
             r1 < 0.0012f -> SurvivalItemType.RAINBOW_APPLE
             r1 < 0.014f -> SurvivalItemType.MAGIC_APPLE

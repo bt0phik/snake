@@ -43,7 +43,11 @@ enum class ObstacleType {
     CORAL_BRANCH,
     PEARL_SHELL,
     HONEYCOMB_PILLAR,
-    AMBER_TREE
+    AMBER_TREE,
+    BAMBOO_CLUSTER,
+    STONE_LANTERN,
+    SULFUR_VENT,
+    GEYSER_POOL
 }
 
 enum class DecorType {
@@ -71,7 +75,11 @@ enum class DecorType {
     SEA_ANEMONE,
     BUBBLE_VENT,
     HONEY_PUDDLE,
-    HEX_TILE
+    HEX_TILE,
+    BAMBOO_SHOOTS,
+    JADE_LEAVES,
+    STEAM_VENT,
+    MINERAL_POOL
 }
 
 enum class SecretType(
@@ -201,6 +209,22 @@ enum class SecretType(
         color = Color(0xFFF5AA25),
         glowColor = Color(0x99FFE799),
         bonusPoints = 115
+    ),
+    JADE_SHRINE(
+        id = "jade_shrine",
+        titleRu = "Нефритовое святилище",
+        descriptionRu = "Тихий резной камень в сердце бамбуковой рощи, хранящий свежесть ветра.",
+        color = Color(0xFF33B572),
+        glowColor = Color(0x99A6F5C8),
+        bonusPoints = 115
+    ),
+    THERMAL_OBELISK(
+        id = "thermal_obelisk",
+        titleRu = "Термальный обелиск",
+        descriptionRu = "Древняя минеральная стела над дымящимися бирюзовыми источниками.",
+        color = Color(0xFF22CFC6),
+        glowColor = Color(0x99B5FFF9),
+        bonusPoints = 125
     );
 
     companion object {

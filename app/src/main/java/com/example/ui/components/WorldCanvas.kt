@@ -31,6 +31,7 @@ import com.example.game.GameRenderState
 import com.example.model.AppleItem
 import com.example.model.AppleType
 import com.example.model.BarrierExplosionEvent
+import com.example.model.BiomeType
 import com.example.model.DecorType
 import com.example.model.Direction
 import com.example.model.GameStatus
@@ -38,6 +39,9 @@ import com.example.model.ObstacleType
 import com.example.model.SecretItem
 import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
+import com.example.ui.survival.drawBambooGroundFlora
+import com.example.ui.survival.drawSulfurGroundPools
+import com.example.ui.survival.drawSwampWaterAndFlora
 import com.example.world.TileData
 import kotlin.math.PI
 import kotlin.math.abs
@@ -197,6 +201,12 @@ fun WorldCanvas(
                     topLeft = Offset(screenX, screenY),
                     size = Size(cellSize + 0.8f, cellSize + 0.8f)
                 )
+                when (tile.tileBiome) {
+                    BiomeType.TOXIC_SWAMPS -> drawSwampWaterAndFlora(gx, gy, screenX, screenY, cellSize, renderState.elapsedTime)
+                    BiomeType.BAMBOO_GROVE -> drawBambooGroundFlora(gx, gy, screenX, screenY, cellSize, renderState.elapsedTime)
+                    BiomeType.SULFUR_SPRINGS -> drawSulfurGroundPools(gx, gy, screenX, screenY, cellSize, renderState.elapsedTime)
+                    else -> Unit
+                }
                 if (tile.decor != DecorType.NONE) {
                     drawClassicTileDecor(tile, screenX, screenY, cellSize, renderState.elapsedTime)
                 }
@@ -470,65 +480,81 @@ internal fun DrawScope.drawClassicTileDecor(
             )
         }
         DecorType.SWAMP_PUDDLE -> {
-            val ripple = 0.55f + 0.45f * sin(time * 2.1f + v * 7f)
-            // Murky bog water puddle with mossy shore
+            val ripple = 0.55f + 0.45f * sin(time * 2.5f + v * 7f)
+            // Murky bog pool matching Survival's algae sheen & bubbling surface
             drawRoundRect(
-                color = Color(0xFF42592B).copy(alpha = 0.50f),
-                topLeft = Offset(left + cell * 0.08f, top + cell * 0.12f),
-                size = Size(cell * 0.84f, cell * 0.76f),
-                cornerRadius = CornerRadius(cell * 0.34f)
+                color = Color(0xFF284129).copy(alpha = 0.78f),
+                topLeft = Offset(left + cell * 0.05f, top + cell * 0.06f),
+                size = Size(cell * 0.90f, cell * 0.88f),
+                cornerRadius = CornerRadius(cell * 0.28f)
             )
             drawRoundRect(
-                color = Color(0xFF284336).copy(alpha = 0.78f),
-                topLeft = Offset(left + cell * 0.14f, top + cell * 0.18f),
-                size = Size(cell * 0.72f, cell * 0.64f),
-                cornerRadius = CornerRadius(cell * 0.28f)
+                color = Color(0xFF4F7A38).copy(alpha = 0.48f),
+                topLeft = Offset(left + cell * 0.14f, top + cell * 0.16f),
+                size = Size(cell * 0.68f, cell * 0.58f),
+                cornerRadius = CornerRadius(cell * 0.22f)
             )
             // Lily pad
             drawCircle(
-                color = Color(0xFF5D9442),
-                radius = cell * 0.13f,
-                center = Offset(cx - cell * 0.10f, cy - cell * 0.04f)
+                color = Color(0xFF4FA34B).copy(alpha = 0.90f),
+                radius = cell * 0.15f,
+                center = Offset(cx - cell * 0.12f, cy - cell * 0.05f)
             )
             drawCircle(
-                color = Color(0xFF284336),
-                radius = cell * 0.04f,
-                center = Offset(cx - cell * 0.04f, cy - cell * 0.04f)
+                color = Color(0xFF284129),
+                radius = cell * 0.045f,
+                center = Offset(cx - cell * 0.05f, cy - cell * 0.05f)
             )
-            // Subtle water bubble
+            // Glowing toxic bubble
             drawCircle(
-                color = Color(0xFF88D482).copy(alpha = 0.48f * ripple),
-                radius = cell * (0.04f + 0.02f * ripple),
-                center = Offset(cx + cell * 0.14f, cy + cell * 0.10f)
+                color = Color(0xFFA7EB59).copy(alpha = 0.62f * ripple),
+                radius = cell * (0.048f + 0.024f * ripple),
+                center = Offset(cx + cell * 0.15f, cy + cell * 0.10f)
             )
         }
         DecorType.TOXIC_GLOW_PLANT -> {
             val sway = sin(time * 2.2f + v * 5.8f) * cell * 0.03f
-            // Cattail reeds + subtle marsh spore
+            val pulse = 0.68f + 0.32f * sin(time * 3.0f + v * 6.2f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF7BE85D).copy(alpha = 0.36f * pulse), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = cell * 0.46f
+                ),
+                radius = cell * 0.46f,
+                center = Offset(cx, cy)
+            )
+            // Cattail reeds matching Survival swamp flora
             drawLine(
-                color = Color(0xFF4F7836),
-                start = Offset(cx - cell * 0.10f, cy + cell * 0.22f),
-                end = Offset(cx - cell * 0.13f + sway, cy - cell * 0.18f),
-                strokeWidth = cell * 0.055f,
+                color = Color(0xFF5D803A),
+                start = Offset(cx - cell * 0.12f, cy + cell * 0.26f),
+                end = Offset(cx - cell * 0.14f + sway, cy - cell * 0.22f),
+                strokeWidth = cell * 0.052f,
                 cap = StrokeCap.Round
             )
             drawRoundRect(
-                color = Color(0xFF6B4828),
-                topLeft = Offset(cx - cell * 0.16f + sway, cy - cell * 0.18f),
-                size = Size(cell * 0.07f, cell * 0.12f),
-                cornerRadius = CornerRadius(cell * 0.03f)
+                color = Color(0xFF593822),
+                topLeft = Offset(cx - cell * 0.19f + sway, cy - cell * 0.24f),
+                size = Size(cell * 0.10f, cell * 0.19f),
+                cornerRadius = CornerRadius(cell * 0.05f)
             )
             drawLine(
-                color = Color(0xFF5E8C3E),
-                start = Offset(cx + cell * 0.08f, cy + cell * 0.22f),
-                end = Offset(cx + cell * 0.12f + sway * 0.8f, cy - cell * 0.12f),
-                strokeWidth = cell * 0.05f,
+                color = Color(0xFF6B9944),
+                start = Offset(cx + cell * 0.10f, cy + cell * 0.26f),
+                end = Offset(cx + cell * 0.14f + sway * 0.8f, cy - cell * 0.12f),
+                strokeWidth = cell * 0.048f,
                 cap = StrokeCap.Round
             )
+            drawRoundRect(
+                color = Color(0xFF633E24),
+                topLeft = Offset(cx + cell * 0.09f + sway * 0.8f, cy - cell * 0.16f),
+                size = Size(cell * 0.09f, cell * 0.16f),
+                cornerRadius = CornerRadius(cell * 0.04f)
+            )
             drawCircle(
-                color = Color(0xFF8BE872).copy(alpha = 0.55f),
+                color = Color(0xFFA8F04D).copy(alpha = 0.78f * pulse),
                 radius = cell * 0.06f,
-                center = Offset(cx + cell * 0.06f, cy + cell * 0.06f)
+                center = Offset(cx + cell * 0.02f, cy + cell * 0.08f)
             )
         }
         DecorType.LAVENDER_PATCH -> {
@@ -654,6 +680,30 @@ internal fun DrawScope.drawClassicTileDecor(
                 close()
             }
             drawPath(hexPath, color = Color(0xFFD98B1C).copy(alpha = 0.32f))
+        }
+        DecorType.BAMBOO_SHOOTS -> {
+            val sway = sin(time * 2.0f + v * 6f) * cell * 0.025f
+            drawLine(Color(0xFF287849), Offset(cx - cell * 0.11f, cy + cell * 0.22f), Offset(cx - cell * 0.13f + sway, cy - cell * 0.12f), cell * 0.055f, StrokeCap.Round)
+            drawLine(Color(0xFF52B778), Offset(cx + cell * 0.09f, cy + cell * 0.24f), Offset(cx + cell * 0.12f + sway, cy - cell * 0.06f), cell * 0.048f, StrokeCap.Round)
+            drawCircle(Color(0xFFA0B3A5).copy(alpha = 0.72f), cell * 0.055f, Offset(cx + cell * 0.16f, cy + cell * 0.18f))
+        }
+        DecorType.JADE_LEAVES -> {
+            drawRoundRect(Color(0xFF3E945B).copy(alpha = 0.78f), Offset(cx - cell * 0.18f, cy - cell * 0.08f), Size(cell * 0.17f, cell * 0.065f), CornerRadius(cell * 0.03f))
+            drawRoundRect(Color(0xFF7DD99A).copy(alpha = 0.72f), Offset(cx + cell * 0.04f, cy + cell * 0.08f), Size(cell * 0.15f, cell * 0.06f), CornerRadius(cell * 0.03f))
+            drawRoundRect(Color(0xFF2E7D4E).copy(alpha = 0.65f), Offset(cx - cell * 0.04f, cy + cell * 0.18f), Size(cell * 0.12f, cell * 0.05f), CornerRadius(cell * 0.025f))
+        }
+        DecorType.STEAM_VENT -> {
+            val puff = (time * 0.85f + v) % 1f
+            drawRoundRect(Color(0xFFC29E38).copy(alpha = 0.78f), Offset(cx - cell * 0.18f, cy - cell * 0.06f), Size(cell * 0.36f, cell * 0.18f), CornerRadius(cell * 0.09f))
+            drawCircle(Color(0xFF2B2412).copy(alpha = 0.60f), cell * 0.055f, Offset(cx, cy + cell * 0.02f))
+            drawCircle(Color(0xFFFFFCEB).copy(alpha = 0.52f * (1f - puff)), cell * (0.06f + puff * 0.11f), Offset(cx, cy - puff * cell * 0.28f))
+        }
+        DecorType.MINERAL_POOL -> {
+            val steam = (time * 0.7f + v) % 1f
+            drawRoundRect(Color(0xFFF7F0CF).copy(alpha = 0.72f), Offset(left + cell * 0.06f, top + cell * 0.10f), Size(cell * 0.88f, cell * 0.80f), CornerRadius(cell * 0.30f))
+            drawRoundRect(Color(0xFF1EB8B0).copy(alpha = 0.78f), Offset(left + cell * 0.14f, top + cell * 0.18f), Size(cell * 0.72f, cell * 0.64f), CornerRadius(cell * 0.25f))
+            drawCircle(Color(0xFF9EFFF9).copy(alpha = 0.52f), cell * 0.11f, Offset(cx - cell * 0.12f, cy - cell * 0.08f))
+            drawCircle(Color(0xFFFFFCEB).copy(alpha = 0.40f * (1f - steam)), cell * (0.05f + steam * 0.10f), Offset(cx + cell * 0.10f, cy - steam * cell * 0.20f))
         }
         DecorType.NONE -> Unit
     }
@@ -940,38 +990,36 @@ internal fun DrawScope.drawClassicObstacle(
             drawCircle(highlight, cell * 0.15f, Offset(cx - cell * 0.10f, cy - cell * 0.16f))
         }
         ObstacleType.SWAMP_WILLOW -> {
+            // Mangrove tree matching Survival Toxic Swamps: murky bog pool + 4 arching roots + layered mossy canopy + swaying vines
+            val vineSway = sin(time * 2.1f + variant * 5f) * cell * 0.025f
             drawRoundRect(
-                color = Color(0xFF284336).copy(alpha = 0.78f),
-                topLeft = Offset(cx - cell * 0.42f, cy + cell * 0.04f),
-                size = Size(cell * 0.84f, cell * 0.36f),
-                cornerRadius = CornerRadius(cell * 0.18f)
+                color = Color(0xFF233924).copy(alpha = 0.86f),
+                topLeft = Offset(cx - cell * 0.44f, cy - cell * 0.02f),
+                size = Size(cell * 0.88f, cell * 0.42f),
+                cornerRadius = CornerRadius(cell * 0.22f)
             )
-            val rootColor = Color(0xFF564733)
-            drawLine(rootColor, Offset(cx, cy + cell * 0.02f), Offset(cx - cell * 0.28f, cy + cell * 0.30f), cell * 0.08f, StrokeCap.Round)
-            drawLine(rootColor, Offset(cx, cy + cell * 0.02f), Offset(cx + cell * 0.28f, cy + cell * 0.30f), cell * 0.08f, StrokeCap.Round)
+            val rootCol = Color(0xFF4D3E2D)
+            // 4 arching aerial mangrove prop-roots plunging into the bog water
+            drawLine(rootCol, Offset(cx, cy - cell * 0.02f), Offset(cx - cell * 0.32f, cy + cell * 0.28f), cell * 0.078f, StrokeCap.Round)
+            drawLine(rootCol, Offset(cx, cy - cell * 0.02f), Offset(cx + cell * 0.32f, cy + cell * 0.28f), cell * 0.078f, StrokeCap.Round)
+            drawLine(rootCol, Offset(cx, cy + cell * 0.02f), Offset(cx - cell * 0.14f, cy + cell * 0.34f), cell * 0.068f, StrokeCap.Round)
+            drawLine(rootCol, Offset(cx, cy + cell * 0.02f), Offset(cx + cell * 0.14f, cy + cell * 0.34f), cell * 0.068f, StrokeCap.Round)
+            // Central gnarled trunk
             drawRoundRect(
-                color = rootColor,
-                topLeft = Offset(cx - cell * 0.09f, cy - cell * 0.08f),
-                size = Size(cell * 0.18f, cell * 0.34f),
+                color = Color(0xFF5D4C37),
+                topLeft = Offset(cx - cell * 0.085f, cy - cell * 0.18f),
+                size = Size(cell * 0.17f, cell * 0.28f),
                 cornerRadius = CornerRadius(cell * 0.05f)
             )
-            drawRoundRect(
-                color = Color(0xFF3E6630),
-                topLeft = Offset(cx - cell * 0.38f, cy - cell * 0.40f),
-                size = Size(cell * 0.76f, cell * 0.52f),
-                cornerRadius = CornerRadius(cell * 0.26f)
-            )
-            drawRoundRect(outlineColor, Offset(cx - cell * 0.38f, cy - cell * 0.40f), Size(cell * 0.76f, cell * 0.52f), CornerRadius(cell * 0.26f), style = outlineStroke)
-            drawRoundRect(
-                color = Color(0xFF5A8A3E),
-                topLeft = Offset(cx - cell * 0.28f, cy - cell * 0.34f),
-                size = Size(cell * 0.56f, cell * 0.34f),
-                cornerRadius = CornerRadius(cell * 0.18f)
-            )
-            val vineColor = Color(0xFF7CB046).copy(alpha = 0.88f)
-            drawRoundRect(vineColor, Offset(cx - cell * 0.28f, cy - cell * 0.06f), Size(cell * 0.07f, cell * 0.26f), CornerRadius(cell * 0.03f))
-            drawRoundRect(vineColor, Offset(cx - cell * 0.14f, cy - cell * 0.02f), Size(cell * 0.06f, cell * 0.22f), CornerRadius(cell * 0.03f))
-            drawRoundRect(vineColor, Offset(cx + cell * 0.19f, cy - cell * 0.05f), Size(cell * 0.07f, cell * 0.25f), CornerRadius(cell * 0.03f))
+            // Layered circular mossy canopy matching Survival silhouette
+            drawCircle(Color(0xFF3E6932), cell * 0.34f, Offset(cx, cy - cell * 0.19f))
+            drawCircle(outlineColor, cell * 0.34f, Offset(cx, cy - cell * 0.19f), style = outlineStroke)
+            drawCircle(Color(0xFF5B8F41), cell * 0.22f, Offset(cx - cell * 0.11f, cy - cell * 0.25f))
+            // Hanging lime-green moss vines
+            val vineColor = Color(0xFF83B84E).copy(alpha = 0.88f)
+            drawLine(vineColor, Offset(cx - cell * 0.22f, cy - cell * 0.04f), Offset(cx - cell * 0.22f + vineSway, cy + cell * 0.18f), cell * 0.052f, StrokeCap.Round)
+            drawLine(vineColor, Offset(cx + cell * 0.20f, cy - cell * 0.02f), Offset(cx + cell * 0.20f + vineSway * 0.8f, cy + cell * 0.20f), cell * 0.052f, StrokeCap.Round)
+            drawLine(vineColor, Offset(cx - cell * 0.06f, cy - cell * 0.02f), Offset(cx - cell * 0.06f + vineSway * 0.6f, cy + cell * 0.14f), cell * 0.045f, StrokeCap.Round)
         }
         ObstacleType.LAVENDER_CYPRESS -> {
             val glow = 0.7f + 0.3f * sin(time * 2.0f + variant * 6f)
@@ -1176,6 +1224,64 @@ internal fun DrawScope.drawClassicObstacle(
             )
             drawRoundRect(outlineColor, Offset(cx - cell * 0.34f, cy - cell * 0.38f), Size(cell * 0.68f, cell * 0.60f), CornerRadius(cell * 0.24f), style = outlineStroke)
             drawCircle(Color(0xFFFFDF73), cell * 0.15f, Offset(cx - cell * 0.10f, cy - cell * 0.16f))
+        }
+        ObstacleType.BAMBOO_CLUSTER -> {
+            val sway = sin(time * 2.0f + variant * 6f) * cell * 0.025f
+            val offsets = floatArrayOf(-0.18f, 0.0f, 0.18f)
+            offsets.forEachIndexed { idx, ox ->
+                val sx = cx + ox * cell
+                val h = cell * (if (idx == 1) 0.66f else 0.56f)
+                val w = cell * 0.10f
+                val col = if (idx % 2 == 0) Color(0xFF247548) else Color(0xFF49B573)
+                drawRoundRect(col, Offset(sx - w * 0.5f + sway * 0.4f, cy + cell * 0.26f - h), Size(w, h), CornerRadius(w * 0.35f))
+                drawRoundRect(outlineColor, Offset(sx - w * 0.5f + sway * 0.4f, cy + cell * 0.26f - h), Size(w, h), CornerRadius(w * 0.35f), style = outlineStroke)
+                for (seg in 1..2) {
+                    val ry = cy + cell * 0.26f - h * (seg / 3f)
+                    drawLine(Color(0xFF174F31), Offset(sx - w * 0.55f + sway * 0.3f, ry), Offset(sx + w * 0.55f + sway * 0.3f, ry), (cell * 0.028f).coerceAtLeast(1.2f), StrokeCap.Round)
+                }
+            }
+            drawCircle(Color(0xFF2E8B57), cell * 0.25f, Offset(cx - cell * 0.05f + sway, cy - cell * 0.24f))
+            drawCircle(outlineColor, cell * 0.25f, Offset(cx - cell * 0.05f + sway, cy - cell * 0.24f), style = outlineStroke)
+            drawCircle(Color(0xFF66CF8C), cell * 0.16f, Offset(cx + cell * 0.11f + sway, cy - cell * 0.26f))
+        }
+        ObstacleType.STONE_LANTERN -> {
+            val glow = 0.72f + 0.28f * sin(time * 2.5f + variant * 6f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFFD873).copy(alpha = 0.44f * glow), Color.Transparent),
+                    center = Offset(cx, cy - cell * 0.04f),
+                    radius = cell * 0.56f
+                ),
+                radius = cell * 0.56f,
+                center = Offset(cx, cy - cell * 0.04f)
+            )
+            drawRoundRect(Color(0xFF6E7F73), Offset(cx - cell * 0.15f, cy - cell * 0.12f), Size(cell * 0.30f, cell * 0.42f), CornerRadius(cell * 0.06f))
+            drawRoundRect(outlineColor, Offset(cx - cell * 0.15f, cy - cell * 0.12f), Size(cell * 0.30f, cell * 0.42f), CornerRadius(cell * 0.06f), style = outlineStroke)
+            drawRoundRect(Color(0xFF536358), Offset(cx - cell * 0.30f, cy - cell * 0.30f), Size(cell * 0.60f, cell * 0.19f), CornerRadius(cell * 0.08f))
+            drawRoundRect(outlineColor, Offset(cx - cell * 0.30f, cy - cell * 0.30f), Size(cell * 0.60f, cell * 0.19f), CornerRadius(cell * 0.08f), style = outlineStroke)
+            drawCircle(Color(0xFFFFE799), cell * 0.085f, Offset(cx, cy - cell * 0.02f))
+        }
+        ObstacleType.SULFUR_VENT -> {
+            val cone = Path().apply {
+                moveTo(cx - cell * 0.36f, cy + cell * 0.26f)
+                lineTo(cx - cell * 0.18f, cy - cell * 0.20f)
+                lineTo(cx + cell * 0.18f, cy - cell * 0.20f)
+                lineTo(cx + cell * 0.36f, cy + cell * 0.26f)
+                close()
+            }
+            drawPath(cone, Color(0xFFC29E38))
+            drawPath(cone, outlineColor, style = outlineStroke)
+            drawRoundRect(Color(0xFFEBD173), Offset(cx - cell * 0.24f, cy - cell * 0.04f), Size(cell * 0.48f, cell * 0.14f), CornerRadius(cell * 0.06f))
+            drawOval(Color(0xFF1EB8B0), Offset(cx - cell * 0.18f, cy - cell * 0.27f), Size(cell * 0.36f, cell * 0.14f))
+            val puff = (time * 0.75f + variant) % 1f
+            drawCircle(Color(0xFFFFFCEB).copy(alpha = 0.50f * (1f - puff)), cell * (0.07f + puff * 0.11f), Offset(cx, cy - cell * 0.26f - puff * cell * 0.28f))
+        }
+        ObstacleType.GEYSER_POOL -> {
+            val pulse = 0.65f + 0.35f * sin(time * 3.2f + variant * 6f)
+            drawOval(Color(0xFFF5EED0), Offset(cx - cell * 0.38f, cy - cell * 0.24f), Size(cell * 0.76f, cell * 0.54f))
+            drawOval(outlineColor, Offset(cx - cell * 0.38f, cy - cell * 0.24f), Size(cell * 0.76f, cell * 0.54f), style = outlineStroke)
+            drawOval(Color(0xFF1EB8B0), Offset(cx - cell * 0.28f, cy - cell * 0.16f), Size(cell * 0.56f, cell * 0.38f))
+            drawCircle(Color(0xFFA6FFF9).copy(alpha = 0.80f * pulse), cell * (0.07f + 0.04f * pulse), Offset(cx, cy + cell * 0.02f))
         }
         ObstacleType.NONE -> Unit
     }

@@ -117,7 +117,7 @@ class WorldGenerator(
         }
         if (ring == 2) {
             val ringIdx = ringIndex2(cellX, cellY)
-            return if (ringIdx < 6) {
+            return if (ringIdx < 8) {
                 ringBiomes[(8 + ringIdx) % ringBiomes.size]
             } else {
                 val h = WorldNoise.hash2D(cellX, cellY, seed + 701L) and Long.MAX_VALUE
@@ -147,7 +147,9 @@ class WorldGenerator(
             cx == 0 && cy == -2 -> 3
             cx == 2 && cy == 2 -> 4
             cx == -2 && cy == -2 -> 5
-            else -> (abs(cx * 5 + cy * 3) % 8) + 6
+            cx == 2 && cy == -2 -> 6
+            cx == -2 && cy == 2 -> 7
+            else -> (abs(cx * 5 + cy * 3) % 8) + 8
         }
     }
 
@@ -337,6 +339,8 @@ class WorldGenerator(
         BiomeType.CHERRY_BLOSSOM -> ObstacleType.TORII_LANTERN
         BiomeType.CORAL_REEF -> ObstacleType.PEARL_SHELL
         BiomeType.HONEY_HIVE -> ObstacleType.HONEYCOMB_PILLAR
+        BiomeType.BAMBOO_GROVE -> ObstacleType.BAMBOO_CLUSTER
+        BiomeType.SULFUR_SPRINGS -> ObstacleType.SULFUR_VENT
     }
 
     fun pickObstacleForBiome(biome: BiomeType, rVar: Float = 0.5f): ObstacleType {
@@ -356,6 +360,8 @@ class WorldGenerator(
             BiomeType.CHERRY_BLOSSOM -> if (rVar < 0.72f) ObstacleType.SAKURA_TREE else ObstacleType.TORII_LANTERN
             BiomeType.CORAL_REEF -> if (rVar < 0.68f) ObstacleType.CORAL_BRANCH else ObstacleType.PEARL_SHELL
             BiomeType.HONEY_HIVE -> if (rVar < 0.65f) ObstacleType.HONEYCOMB_PILLAR else ObstacleType.AMBER_TREE
+            BiomeType.BAMBOO_GROVE -> if (rVar < 0.72f) ObstacleType.BAMBOO_CLUSTER else ObstacleType.STONE_LANTERN
+            BiomeType.SULFUR_SPRINGS -> if (rVar < 0.62f) ObstacleType.SULFUR_VENT else ObstacleType.GEYSER_POOL
         }
     }
 
@@ -399,6 +405,16 @@ class WorldGenerator(
             BiomeType.HONEY_HIVE -> when {
                 rObs < 0.026f -> ObstacleType.HONEYCOMB_PILLAR
                 rObs < 0.038f -> ObstacleType.AMBER_TREE
+                else -> ObstacleType.NONE
+            }
+            BiomeType.BAMBOO_GROVE -> when {
+                rObs < 0.029f -> ObstacleType.BAMBOO_CLUSTER
+                rObs < 0.039f -> ObstacleType.STONE_LANTERN
+                else -> ObstacleType.NONE
+            }
+            BiomeType.SULFUR_SPRINGS -> when {
+                rObs < 0.025f -> ObstacleType.SULFUR_VENT
+                rObs < 0.037f -> ObstacleType.GEYSER_POOL
                 else -> ObstacleType.NONE
             }
         }
@@ -447,8 +463,8 @@ class WorldGenerator(
                 else -> DecorType.NONE
             }
             BiomeType.TOXIC_SWAMPS -> when {
-                patchNoise > 0.66f -> DecorType.SWAMP_PUDDLE
-                rDecor < 0.085f -> DecorType.TOXIC_GLOW_PLANT
+                patchNoise > 0.63f -> DecorType.SWAMP_PUDDLE
+                rDecor < 0.115f -> DecorType.TOXIC_GLOW_PLANT
                 else -> DecorType.NONE
             }
             BiomeType.LAVENDER_FIELDS -> when {
@@ -475,6 +491,16 @@ class WorldGenerator(
                 rDecor < 0.13f -> DecorType.HEX_TILE
                 else -> DecorType.NONE
             }
+            BiomeType.BAMBOO_GROVE -> when {
+                rDecor < 0.08f -> DecorType.BAMBOO_SHOOTS
+                rDecor < 0.16f -> DecorType.JADE_LEAVES
+                else -> DecorType.NONE
+            }
+            BiomeType.SULFUR_SPRINGS -> when {
+                patchNoise > 0.66f -> DecorType.MINERAL_POOL
+                rDecor < 0.095f -> DecorType.STEAM_VENT
+                else -> DecorType.NONE
+            }
         }
     }
 
@@ -494,6 +520,8 @@ class WorldGenerator(
         BiomeType.CHERRY_BLOSSOM -> SecretType.SAKURA_SHRINE
         BiomeType.CORAL_REEF -> SecretType.SUNKEN_PEARL
         BiomeType.HONEY_HIVE -> SecretType.ROYAL_NECTAR
+        BiomeType.BAMBOO_GROVE -> SecretType.JADE_SHRINE
+        BiomeType.SULFUR_SPRINGS -> SecretType.THERMAL_OBELISK
     }
 
     fun pickAppleTypeForBiome(biome: BiomeType, roll: Float): AppleType {
@@ -573,6 +601,20 @@ class WorldGenerator(
                 roll < 0.78f -> AppleType.HONEY
                 roll < 0.92f -> AppleType.GOLDEN
                 roll < 0.992f -> AppleType.FIRE
+                else -> AppleType.RAINBOW
+            }
+            BiomeType.BAMBOO_GROVE -> when {
+                roll < 0.34f -> AppleType.RED
+                roll < 0.64f -> AppleType.GOLDEN
+                roll < 0.82f -> AppleType.BLUE
+                roll < 0.992f -> AppleType.PURPLE
+                else -> AppleType.RAINBOW
+            }
+            BiomeType.SULFUR_SPRINGS -> when {
+                roll < 0.34f -> AppleType.FIRE
+                roll < 0.68f -> AppleType.GOLDEN
+                roll < 0.86f -> AppleType.CRYSTAL
+                roll < 0.992f -> AppleType.PEARL
                 else -> AppleType.RAINBOW
             }
         }

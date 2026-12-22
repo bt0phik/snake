@@ -192,8 +192,11 @@ fun SurvivalCanvas(
                         topLeft = Offset(screenX, screenY),
                         size = Size(cellSize + 0.8f, cellSize + 0.8f)
                     )
-                    if (tileBiome == BiomeType.TOXIC_SWAMPS) {
-                        drawSwampWaterAndFlora(gx, gy, screenX, screenY, cellSize, renderState.elapsedTime)
+                    when (tileBiome) {
+                        BiomeType.TOXIC_SWAMPS -> drawSwampWaterAndFlora(gx, gy, screenX, screenY, cellSize, renderState.elapsedTime)
+                        BiomeType.BAMBOO_GROVE -> drawBambooGroundFlora(gx, gy, screenX, screenY, cellSize, renderState.elapsedTime)
+                        BiomeType.SULFUR_SPRINGS -> drawSulfurGroundPools(gx, gy, screenX, screenY, cellSize, renderState.elapsedTime)
+                        else -> Unit
                     }
                 }
             }
@@ -1281,6 +1284,8 @@ private fun DrawScope.drawResourceNode(
                 BiomeType.TOXIC_SWAMPS -> Color(0xFF4A6E38) to Color(0xFFA8F04D)
                 BiomeType.HONEY_HIVE -> Color(0xFF9C842C) to Color(0xFFFFD54F)
                 BiomeType.CORAL_REEF -> Color(0xFF28827D) to Color(0xFFFF7A9A)
+                BiomeType.BAMBOO_GROVE -> Color(0xFF2E7D4E) to Color(0xFFB5FAD0)
+                BiomeType.SULFUR_SPRINGS -> Color(0xFF9C8430) to Color(0xFF39E6DC)
                 else -> node.type.primaryColor to node.type.accentColor
             }
             val br = cell * 0.25f * scaleVar
@@ -1297,6 +1302,8 @@ private fun DrawScope.drawResourceNode(
                 BiomeType.HONEY_HIVE -> Color(0xFFFFD147)
                 BiomeType.CHERRY_BLOSSOM -> Color(0xFFFF9EC7)
                 BiomeType.SKY_ISLANDS -> Color(0xFF70F5FF)
+                BiomeType.BAMBOO_GROVE -> Color(0xFFE0FFF0)
+                BiomeType.SULFUR_SPRINGS -> Color(0xFFFFE57F)
                 else -> node.type.primaryColor
             }
             val centerCol = if (biome == BiomeType.LAVENDER_FIELDS) Color(0xFFF3E8FF) else node.type.accentColor
@@ -1335,6 +1342,8 @@ private fun DrawScope.drawResourceNode(
                 BiomeType.TOXIC_SWAMPS -> Color(0xFF7BE85D)
                 BiomeType.DESERT -> Color(0xFFFFB74D)
                 BiomeType.CORAL_REEF -> Color(0xFF4BE6DC)
+                BiomeType.BAMBOO_GROVE -> Color(0xFF73F5AA)
+                BiomeType.SULFUR_SPRINGS -> Color(0xFF42F5EB)
                 else -> Color(0xFF9D6BFF)
             }
             drawCircle(

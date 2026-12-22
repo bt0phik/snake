@@ -1482,4 +1482,87 @@ class ExampleUnitTest {
         assertEquals(com.example.survival.model.WeatherType.RAIN, cfVis)
         assertTrue("Cross-fade should decrease old rain first, got $cfInt", cfInt < 0.5f)
     }
+
+    @Test
+    fun multiTileCollision_handlesChunkBoundaryOverhangAndCenteredRoundedBox() {
+        val manager = SurvivalWorldManager()
+        manager.reset(newSeed = 777777L, newWorldGenVersion = 2)
+
+        // Place a 3x2 multi-tile rock node spanning across chunk boundary (x = 15 in chunk 0 -> 16, 17 in chunk 1)
+        val rockKey = manager.keyAt(false, 15, 6)
+        val rock = ResourceNode(
+            id = rockKey,
+            gx = 15,
+            gy = 6,
+            isUnderground = false,
+            type = ResourceNodeType.ROCK,
+            subtypeItem = SurvivalItemType.STONE,
+            sizeTiles = 3,
+            sizeW = 3,
+            sizeH = 2
+        )
+        manager.dynamicNodes[rockKey] = rock
+
+        // Verify ALL occupied cells across the chunk boundary resolve to the rock node
+        for (ty in 6..7) {
+            for (tx in 15..17) {
+                val found = manager.getNodeAt(tx, ty, false, null)
+                assertEquals("Expected rock node at ($tx,$ty)", rockKey, found?.id)
+            }
+        }
+
+        // Verify collision blocks the rock core across the boundary (x = 16.0, 16.5, 17.0)
+        assertTrue(manager.isContinuousPositionBlocked(16.0f, 6.5f, false, null, radius = 0.27f))
+        assertTrue(manager.isContinuousPositionBlocked(16.8f, 6.5f, false, null, radius = 0.27f))
+
+        // Verify resolveCircleCollision pushes the player cleanly outside without leaving them blocked
+        val (rx, ry) = manager.resolveCircleCollision(16.9f, 6.5f, 0.30f, false, null)
+        assertFalse(
+            "Player pushed to ($rx, $ry) must no longer intersect multi-tile rock",
+            manager.isContinuousPositionBlocked(rx, ry, false, null, radius = 0.27f)
+        )
+        assertTrue("Expected player pushed east of rock center, got x=$rx", rx > 17.0f)
+
+        // Verify rounded-box corners are forgiving (outer diagonal margin beyond visual silhouette isn't a harsh square trap)
+        assertFalse(manager.isContinuousPositionBlocked(14.55f, 5.55f, false, null, radius = 0.27f))
+
+        // Also test a real procedurally generated multi-tile node overhanging a chunk edge if found
+        val areaNodes = manager.getNodesInArea(0, 100, 0, 100, false, null)
+            .filter { (it.effectiveW > 1 || it.effectiveH > 1) && it.type.blocksMovement }
+        assertTrue("Expected procedural multi-tile blocking nodes", areaNodes.isNotEmpty())
+        val sample = areaNodes.first()
+        assertTrue(manager.isContinuousPositionBlocked(sample.centerX(), sample.centerY(), false, null, radius = 0.27f))
+        val (sx, sy) = manager.resolveCircleCollision(sample.centerX() + 0.2f, sample.centerY(), 0.30f, false, null)
+        assertFalse(
+            "Expected resolveCircleCollision to eject outside procedural multi-tile node ${sample.type} at (${sample.gx},${sample.gy}) ${sample.effectiveW}x${sample.effectiveH}",
+            manager.isContinuousPositionBlocked(sx, sy, false, null, radius = 0.27f)
+        )
+    }
+
+    @Test
+    fun newBiomes_bambooGroveAndSulfurSpringsWorkInBothModes() {
+        assertEquals(17, BiomeType.entries.size)
+        assertEquals(BiomeType.BAMBOO_GROVE, BiomeType.fromId("bamboo_grove"))
+        assertEquals(BiomeType.SULFUR_SPRINGS, BiomeType.fromId("sulfur_springs"))
+
+        val gen = WorldGenerator(seed = FIXED_WORLD_SEED)
+        assertTrue(gen.pickObstacleForBiome(BiomeType.BAMBOO_GROVE, 0.2f) == ObstacleType.BAMBOO_CLUSTER)
+        assertTrue(gen.pickObstacleForBiome(BiomeType.BAMBOO_GROVE, 0.9f) == ObstacleType.STONE_LANTERN)
+        assertTrue(gen.pickObstacleForBiome(BiomeType.SULFUR_SPRINGS, 0.2f) == ObstacleType.SULFUR_VENT)
+        assertTrue(gen.pickObstacleForBiome(BiomeType.SULFUR_SPRINGS, 0.9f) == ObstacleType.GEYSER_POOL)
+
+        listOf(BiomeType.BAMBOO_GROVE, BiomeType.SULFUR_SPRINGS).forEach { biome ->
+            val nodes = (0 until 10).mapNotNull { i ->
+                SurvivalEcosystems.pickSurfaceNode(
+                    id = "new_${biome.id}_$i",
+                    gx = 1 + i * 3,
+                    gy = 1,
+                    biome = biome,
+                    r1 = 0.05f,
+                    r2 = i / 10f
+                )
+            }
+            assertTrue("Expected cohesive Survival nodes in ${biome.id}", nodes.isNotEmpty())
+        }
+    }
 }
