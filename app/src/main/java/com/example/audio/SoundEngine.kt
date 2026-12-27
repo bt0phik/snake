@@ -29,19 +29,24 @@ class SoundEngine {
 
     fun updateSettings(newSettings: AudioSettings) {
         settings = newSettings
-        stopAmbientMusic()
+        BackgroundMusicPlayer.updateState(
+            musicEnabled = newSettings.musicEnabled,
+            musicVolume = newSettings.musicVolume,
+            isForeground = isForeground
+        )
+    }
+
+    fun selectMusicTrack(option: MusicTrackOption) {
+        BackgroundMusicPlayer.selectTrack(option)
     }
 
     fun onForegroundChanged(foreground: Boolean) {
         isForeground = foreground
-        if (!foreground) {
-            stopAmbientMusic()
-        }
-    }
-
-    private fun startAmbientMusic() {
-        // Ambient FM/LFO synth loop disabled to prevent repetitive throbbing sounds during gameplay
-        stopAmbientMusic()
+        BackgroundMusicPlayer.updateState(
+            musicEnabled = settings.musicEnabled,
+            musicVolume = settings.musicVolume,
+            isForeground = foreground
+        )
     }
 
     private fun stopAmbientMusic() {

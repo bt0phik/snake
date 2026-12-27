@@ -66,6 +66,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.audio.BackgroundMusicPlayer
+import com.example.audio.MusicTrackOption
 import com.example.data.CloudProgressRepository
 import com.example.data.LocalProgressRepository
 import com.example.data.SnakeDatabase
@@ -107,6 +109,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val audioPrefs = getSharedPreferences("snake_audio_prefs", MODE_PRIVATE)
+        val savedTrackId = audioPrefs.getString("music_track_id", MusicTrackOption.AUTO.id) ?: MusicTrackOption.AUTO.id
+        BackgroundMusicPlayer.selectTrack(MusicTrackOption.fromId(savedTrackId))
         setContent {
             SnakeWorldTheme {
                 val viewModel: SnakeGameViewModel = viewModel(

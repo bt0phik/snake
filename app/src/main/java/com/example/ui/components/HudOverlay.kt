@@ -1,9 +1,16 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,6 +50,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
 import com.example.R
 import com.example.game.GameRenderState
 import com.example.model.SpeedEffectType
@@ -133,35 +145,75 @@ fun HudOverlay(
                 }
             }
 
-            // Subtle Barrier readiness pill + Active Buff Chips
+            // Subtle Barrier readiness pill + Active Buff Chips with smooth sliding layout
             val effects = renderState.activeEffects
-            Row(
-                modifier = Modifier.padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BarrierStatusPill(renderState = renderState)
+            var lastSpeedKind by remember { mutableStateOf(SpeedEffectType.SPEED_BOOST) }
+            var lastSpeedText by remember { mutableStateOf("") }
+            if (effects.speedEffect != SpeedEffectType.NONE) {
+                lastSpeedKind = effects.speedEffect
+                val label = if (effects.speedEffect == SpeedEffectType.SPEED_BOOST) "Ускорение" else "Замедление"
+                lastSpeedText = "$label ${ceil(effects.speedRemainingSec).toInt()}с"
+            }
+            var lastRainbowText by remember { mutableStateOf("") }
+            if (effects.rainbowRemainingSec > 0f) {
+                lastRainbowText = "Сияние ${ceil(effects.rainbowRemainingSec).toInt()}с"
+            }
 
-                if (effects.speedEffect == SpeedEffectType.SPEED_BOOST) {
-                    EffectChip(
-                        icon = Icons.Rounded.Bolt,
-                        text = "Ускорение ${ceil(effects.speedRemainingSec).toInt()}с",
-                        tint = Color(0xFFA26BFF)
-                    )
-                } else if (effects.speedEffect == SpeedEffectType.SLOW_DOWN) {
-                    EffectChip(
-                        icon = Icons.Rounded.AcUnit,
-                        text = "Замедление ${ceil(effects.speedRemainingSec).toInt()}с",
-                        tint = Color(0xFF53BCEB)
-                    )
+            val slideSpring = spring<androidx.compose.ui.unit.IntOffset>(
+                stiffness = Spring.StiffnessMediumLow,
+                dampingRatio = Spring.DampingRatioNoBouncy
+            )
+            val sizeSpring = spring<androidx.compose.ui.unit.IntSize>(
+                stiffness = Spring.StiffnessMediumLow,
+                dampingRatio = Spring.DampingRatioNoBouncy
+            )
+
+            Row(
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .animateContentSize(animationSpec = sizeSpring),
+                verticalAlignment = Alignment.Top
+            ) {
+                AnimatedVisibility(
+                    visible = effects.speedEffect != SpeedEffectType.NONE,
+                    enter = expandHorizontally(expandFrom = Alignment.End, animationSpec = sizeSpring) +
+                        slideInHorizontally(initialOffsetX = { -it / 2 }, animationSpec = slideSpring) +
+                        fadeIn(),
+                    exit = shrinkHorizontally(shrinkTowards = Alignment.End, animationSpec = sizeSpring) +
+                        slideOutHorizontally(targetOffsetX = { -it / 2 }, animationSpec = slideSpring) +
+                        fadeOut()
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val isBoost = lastSpeedKind == SpeedEffectType.SPEED_BOOST
+                        EffectChip(
+                            icon = if (isBoost) Icons.Rounded.Bolt else Icons.Rounded.AcUnit,
+                            text = lastSpeedText,
+                            tint = if (isBoost) Color(0xFFA26BFF) else Color(0xFF53BCEB)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
                 }
-                if (effects.rainbowRemainingSec > 0f) {
-                    EffectChip(
-                        icon = Icons.Rounded.AutoAwesome,
-                        text = "Сияние ${ceil(effects.rainbowRemainingSec).toInt()}с",
-                        tint = Color(0xFFFF74C6)
-                    )
+
+                AnimatedVisibility(
+                    visible = effects.rainbowRemainingSec > 0f,
+                    enter = expandHorizontally(expandFrom = Alignment.End, animationSpec = sizeSpring) +
+                        slideInHorizontally(initialOffsetX = { -it / 2 }, animationSpec = slideSpring) +
+                        fadeIn(),
+                    exit = shrinkHorizontally(shrinkTowards = Alignment.End, animationSpec = sizeSpring) +
+                        slideOutHorizontally(targetOffsetX = { -it / 2 }, animationSpec = slideSpring) +
+                        fadeOut()
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        EffectChip(
+                            icon = Icons.Rounded.AutoAwesome,
+                            text = lastRainbowText,
+                            tint = Color(0xFFFF74C6)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
                 }
+
+                BarrierStatusPill(renderState = renderState)
             }
 
             // Discovery / Biome Toast Banner
@@ -242,55 +294,91 @@ private fun BarrierStatusPill(renderState: GameRenderState) {
         else -> 1f - (cooldown / renderState.barrierMaxCooldownSec).coerceIn(0f, 1f)
     }
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = if (isActive || isReady) 0.92f else 0.80f),
-        tonalElevation = 3.dp,
-        modifier = Modifier
-            .testTag("classic_barrier_hud")
-            .border(
-                width = if (isActive || isReady) 1.dp else 0.5.dp,
-                color = accent.copy(alpha = if (isActive) 0.85f else if (isReady) 0.55f else 0.25f),
-                shape = RoundedCornerShape(14.dp)
-            )
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Shield,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(15.dp)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Column {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (isActive || isReady) FontWeight.SemiBold else FontWeight.Normal
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = if (isActive || isReady) 0.92f else 0.84f),
+            modifier = Modifier
+                .testTag("classic_barrier_hud")
+                .border(
+                    width = if (isActive || isReady) 1.dp else 0.5.dp,
+                    color = accent.copy(alpha = if (isActive) 0.85f else if (isReady) 0.55f else 0.25f),
+                    shape = RoundedCornerShape(14.dp)
                 )
-                if (!isReady) {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .width(72.dp)
-                            .size(width = 72.dp, height = 3.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
-                    ) {
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Column {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (isActive || isReady) FontWeight.SemiBold else FontWeight.Normal
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (!isReady) {
                         Box(
                             modifier = Modifier
-                                .width((72f * fraction).dp)
-                                .size(width = (72f * fraction).dp, height = 3.dp)
+                                .padding(top = 2.dp)
+                                .width(72.dp)
+                                .size(width = 72.dp, height = 3.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(accent)
-                        )
+                                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width((72f * fraction).dp)
+                                    .size(width = (72f * fraction).dp, height = 3.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(accent)
+                            )
+                        }
                     }
                 }
+            }
+        }
+
+        // Golden "-5 с" notice directly beneath the barrier cooldown timer
+        var lastNoticeText by remember { mutableStateOf("") }
+        if (renderState.barrierReduceNoticeText != null) {
+            lastNoticeText = renderState.barrierReduceNoticeText
+        }
+        AnimatedVisibility(
+            visible = renderState.barrierReduceNoticeText != null,
+            enter = fadeIn() + slideInVertically { -it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier.padding(top = 4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .testTag("barrier_cooldown_reduce_badge")
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(Color(0xFFFFE57F), Color(0xFFFFB732))
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = Color(0xFFFFF8D6).copy(alpha = 0.90f),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = lastNoticeText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = Color(0xFF4F2B00)
+                )
             }
         }
     }
@@ -304,8 +392,7 @@ private fun EffectChip(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-        tonalElevation = 3.dp
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),

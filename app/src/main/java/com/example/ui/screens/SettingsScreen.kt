@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import android.content.Context
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -58,6 +60,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.audio.BackgroundMusicPlayer
+import com.example.audio.MusicTrackOption
 import com.example.game.CloudAccountUiState
 import com.example.model.AudioSettings
 import com.example.survival.multiplayer.launchInteractiveGoogleSignIn
@@ -315,6 +319,14 @@ private fun MusicSettingsCard(
     settings: AudioSettings,
     onUpdateSettings: ((AudioSettings) -> AudioSettings) -> Unit
 ) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("snake_audio_prefs", Context.MODE_PRIVATE) }
+    var selectedTrack by remember {
+        mutableStateOf(
+            MusicTrackOption.fromId(prefs.getString("music_track_id", MusicTrackOption.AUTO.id) ?: MusicTrackOption.AUTO.id)
+        )
+    }
+
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -336,7 +348,7 @@ private fun MusicSettingsCard(
                     Column {
                         Text("Фоновая музыка", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Спокойный атмосферный синтезатор",
+                            "Приятные мелодии без авторских прав",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -361,6 +373,31 @@ private fun MusicSettingsCard(
                     value = settings.musicVolume,
                     onValueChange = { v -> onUpdateSettings { it.copy(musicVolume = v) } }
                 )
+
+                Text(
+                    text = "Трек",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MusicTrackOption.entries.forEach { option ->
+                        FilterChip(
+                            selected = selectedTrack == option,
+                            onClick = {
+                                selectedTrack = option
+                                prefs.edit().putString("music_track_id", option.id).apply()
+                                BackgroundMusicPlayer.selectTrack(option)
+                            },
+                            label = { Text(option.titleRu) },
+                            modifier = Modifier.testTag("music_track_${option.id}")
+                        )
+                    }
+                }
             }
         }
     }

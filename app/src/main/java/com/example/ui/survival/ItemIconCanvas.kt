@@ -30,6 +30,8 @@ import com.example.survival.model.EquipmentSlot
 import com.example.survival.model.ItemCategory
 import com.example.survival.model.ItemRarity
 import com.example.survival.model.SurvivalItemType
+import com.example.ui.components.drawPrismRainbowApple
+import com.example.ui.components.drawRoyalGoldenApple
 
 @Composable
 fun ItemVectorIcon(
@@ -366,14 +368,33 @@ fun DrawScope.drawProceduralItemVector(
         }
 
         // Apples & Fruits
-        SurvivalItemType.RED_APPLE, SurvivalItemType.GOLDEN_APPLE,
-        SurvivalItemType.MAGIC_APPLE, SurvivalItemType.RAINBOW_APPLE,
+        SurvivalItemType.GOLDEN_APPLE -> {
+            drawRoyalGoldenApple(
+                cx = cx,
+                cy = h * 0.54f,
+                radius = m * 0.34f,
+                time = 0.4f,
+                showHalo = false,
+                showSparkles = true
+            )
+        }
+        SurvivalItemType.RAINBOW_APPLE -> {
+            drawPrismRainbowApple(
+                cx = cx,
+                cy = h * 0.54f,
+                radius = m * 0.34f,
+                time = 0.4f,
+                showHalo = false,
+                showSparkles = true
+            )
+        }
+        SurvivalItemType.RED_APPLE,
+        SurvivalItemType.MAGIC_APPLE,
         SurvivalItemType.FOREST_FRUIT, SurvivalItemType.MAGIC_FRUIT,
         SurvivalItemType.VOID_APPLE, SurvivalItemType.FROST_APPLE,
         SurvivalItemType.CRYSTAL_APPLE, SurvivalItemType.SWAMP_FRUIT,
         SurvivalItemType.FIRE_APPLE, SurvivalItemType.SKY_FRUIT -> {
-            val appleCol = if (item == SurvivalItemType.RAINBOW_APPLE) Color(0xFFFF66B8) else p
-            drawCircle(appleCol, m * 0.32f, Offset(cx, h * 0.56f))
+            drawCircle(p, m * 0.32f, Offset(cx, h * 0.56f))
             drawRoundRect(Color(0xFF66BA7E), Offset(cx + m * 0.02f, h * 0.14f), Size(w * 0.22f, h * 0.14f), CornerRadius(m * 0.07f))
             drawCircle(a.copy(alpha = 0.8f), m * 0.09f, Offset(cx - m * 0.11f, h * 0.46f))
         }

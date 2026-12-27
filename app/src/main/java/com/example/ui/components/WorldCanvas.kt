@@ -1357,6 +1357,34 @@ internal fun DrawScope.drawClassicApple(
         )
     }
 
+    if (apple.type == AppleType.GOLDEN || apple.type == AppleType.RAINBOW) {
+        // Grounded contact shadow beneath floating special apple
+        drawOval(
+            color = Color.Black.copy(alpha = 0.16f),
+            topLeft = Offset(cx - cell * 0.24f * popScale, cy + cell * 0.21f),
+            size = Size(cell * 0.48f * popScale, cell * 0.16f * popScale)
+        )
+        val r = cell * 0.31f * popScale
+        if (apple.type == AppleType.GOLDEN) {
+            drawRoyalGoldenApple(
+                cx = cx,
+                cy = y - cell * 0.02f * popScale,
+                radius = r,
+                time = time,
+                phaseOffset = apple.phaseOffset
+            )
+        } else {
+            drawPrismRainbowApple(
+                cx = cx,
+                cy = y - cell * 0.02f * popScale,
+                radius = r,
+                time = time,
+                phaseOffset = apple.phaseOffset
+            )
+        }
+        return
+    }
+
     // Soft glow
     drawCircle(
         brush = Brush.radialGradient(

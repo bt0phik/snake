@@ -527,65 +527,65 @@ class WorldGenerator(
     fun pickAppleTypeForBiome(biome: BiomeType, roll: Float): AppleType {
         return when (biome) {
             BiomeType.GREEN_PLAINS -> when {
-                roll < 0.74f -> AppleType.RED
-                roll < 0.86f -> AppleType.GOLDEN
+                roll < 0.82f -> AppleType.RED
+                roll < 0.86f -> AppleType.GOLDEN // 4% (rare)
                 roll < 0.93f -> AppleType.PURPLE
                 roll < 0.992f -> AppleType.BLUE
                 else -> AppleType.RAINBOW
             }
             BiomeType.DESERT -> when {
-                roll < 0.44f -> AppleType.RED
-                roll < 0.82f -> AppleType.GOLDEN
+                roll < 0.70f -> AppleType.RED
+                roll < 0.80f -> AppleType.GOLDEN // 10%
                 roll < 0.91f -> AppleType.FIRE
                 roll < 0.992f -> AppleType.BLUE
                 else -> AppleType.RAINBOW
             }
             BiomeType.ENCHANTED_FOREST -> when {
-                roll < 0.38f -> AppleType.RED
-                roll < 0.79f -> AppleType.PURPLE
-                roll < 0.90f -> AppleType.MUSHROOM
-                roll < 0.992f -> AppleType.GOLDEN
+                roll < 0.43f -> AppleType.RED
+                roll < 0.84f -> AppleType.PURPLE
+                roll < 0.952f -> AppleType.MUSHROOM
+                roll < 0.992f -> AppleType.GOLDEN // 4%
                 else -> AppleType.RAINBOW
             }
             BiomeType.ICE_LANDS -> AppleType.BLUE
             BiomeType.FIRE_LANDS -> when {
-                roll < 0.72f -> AppleType.FIRE
-                else -> AppleType.GOLDEN
+                roll < 0.92f -> AppleType.FIRE
+                else -> AppleType.GOLDEN // 8%
             }
             BiomeType.SKY_ISLANDS -> when {
-                roll < 0.43f -> AppleType.RED
-                roll < 0.81f -> AppleType.GOLDEN
+                roll < 0.68f -> AppleType.RED
+                roll < 0.79f -> AppleType.GOLDEN // 11%
                 roll < 0.988f -> AppleType.PEARL
                 else -> AppleType.RAINBOW
             }
             BiomeType.MUSHROOM_WASTES -> when {
-                roll < 0.33f -> AppleType.RED
-                roll < 0.76f -> AppleType.MUSHROOM
-                roll < 0.90f -> AppleType.PURPLE
-                roll < 0.992f -> AppleType.GOLDEN
+                roll < 0.38f -> AppleType.RED
+                roll < 0.81f -> AppleType.MUSHROOM
+                roll < 0.952f -> AppleType.PURPLE
+                roll < 0.992f -> AppleType.GOLDEN // 4%
                 else -> AppleType.RAINBOW
             }
             BiomeType.CRYSTAL_CAVES -> AppleType.CRYSTAL
             BiomeType.AUTUMN_FOREST -> when {
-                roll < 0.42f -> AppleType.RED
-                roll < 0.80f -> AppleType.GOLDEN
+                roll < 0.69f -> AppleType.RED
+                roll < 0.79f -> AppleType.GOLDEN // 10%
                 roll < 0.91f -> AppleType.MUSHROOM
                 roll < 0.992f -> AppleType.PURPLE
                 else -> AppleType.RAINBOW
             }
             BiomeType.TOXIC_SWAMPS -> AppleType.SWAMP
             BiomeType.LAVENDER_FIELDS -> when {
-                roll < 0.37f -> AppleType.RED
-                roll < 0.66f -> AppleType.PURPLE
-                roll < 0.85f -> AppleType.GOLDEN
+                roll < 0.51f -> AppleType.RED
+                roll < 0.80f -> AppleType.PURPLE
+                roll < 0.85f -> AppleType.GOLDEN // 5%
                 roll < 0.992f -> AppleType.MUSHROOM
                 else -> AppleType.RAINBOW
             }
             BiomeType.DARK_WASTES -> AppleType.VOID
             BiomeType.CHERRY_BLOSSOM -> when {
-                roll < 0.35f -> AppleType.RED
-                roll < 0.78f -> AppleType.SAKURA
-                roll < 0.90f -> AppleType.GOLDEN
+                roll < 0.43f -> AppleType.RED
+                roll < 0.86f -> AppleType.SAKURA
+                roll < 0.90f -> AppleType.GOLDEN // 4%
                 roll < 0.992f -> AppleType.PURPLE
                 else -> AppleType.RAINBOW
             }
@@ -597,22 +597,22 @@ class WorldGenerator(
                 else -> AppleType.RAINBOW
             }
             BiomeType.HONEY_HIVE -> when {
-                roll < 0.36f -> AppleType.RED
-                roll < 0.78f -> AppleType.HONEY
-                roll < 0.92f -> AppleType.GOLDEN
+                roll < 0.45f -> AppleType.RED
+                roll < 0.87f -> AppleType.HONEY
+                roll < 0.92f -> AppleType.GOLDEN // 5%
                 roll < 0.992f -> AppleType.FIRE
                 else -> AppleType.RAINBOW
             }
             BiomeType.BAMBOO_GROVE -> when {
-                roll < 0.34f -> AppleType.RED
-                roll < 0.64f -> AppleType.GOLDEN
+                roll < 0.56f -> AppleType.RED
+                roll < 0.64f -> AppleType.GOLDEN // 8%
                 roll < 0.82f -> AppleType.BLUE
                 roll < 0.992f -> AppleType.PURPLE
                 else -> AppleType.RAINBOW
             }
             BiomeType.SULFUR_SPRINGS -> when {
-                roll < 0.34f -> AppleType.FIRE
-                roll < 0.68f -> AppleType.GOLDEN
+                roll < 0.59f -> AppleType.FIRE
+                roll < 0.68f -> AppleType.GOLDEN // 9%
                 roll < 0.86f -> AppleType.CRYSTAL
                 roll < 0.992f -> AppleType.PEARL
                 else -> AppleType.RAINBOW

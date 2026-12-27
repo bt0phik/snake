@@ -1565,4 +1565,51 @@ class ExampleUnitTest {
             assertTrue("Expected cohesive Survival nodes in ${biome.id}", nodes.isNotEmpty())
         }
     }
+
+    @Test
+    fun goldenApple_isRareInBothClassicAndSurvival() {
+        val gen = WorldGenerator(seed = FIXED_WORLD_SEED)
+        val samples = 2000
+        fun classicGoldenRate(biome: BiomeType): Float =
+            (0 until samples).count { i ->
+                gen.pickAppleTypeForBiome(biome, i.toFloat() / samples) == com.example.model.AppleType.GOLDEN
+            }.toFloat() / samples
+
+        assertTrue(classicGoldenRate(BiomeType.GREEN_PLAINS) <= 0.05f)
+        assertTrue(classicGoldenRate(BiomeType.ENCHANTED_FOREST) <= 0.05f)
+        assertTrue(classicGoldenRate(BiomeType.FIRE_LANDS) <= 0.10f)
+        assertTrue(classicGoldenRate(BiomeType.DESERT) <= 0.12f)
+        assertTrue(classicGoldenRate(BiomeType.LAVENDER_FIELDS) <= 0.06f)
+
+        fun survivalGoldenRate(biome: BiomeType): Float =
+            (0 until samples).count { i ->
+                SurvivalEcosystems.pickBiomeAppleItem(biome, i.toFloat() / samples) == SurvivalItemType.GOLDEN_APPLE
+            }.toFloat() / samples
+
+        assertTrue(survivalGoldenRate(BiomeType.GREEN_PLAINS) <= 0.01f)
+        assertTrue(survivalGoldenRate(BiomeType.FIRE_LANDS) <= 0.012f)
+        assertTrue(survivalGoldenRate(BiomeType.DESERT) <= 0.015f)
+        assertTrue(survivalGoldenRate(BiomeType.SULFUR_SPRINGS) <= 0.012f)
+    }
+
+    @Test
+    fun backgroundMusicTracks_synthesizeValidPleasantLoops() {
+        val tracks = com.example.audio.MusicTrackOption.playableTracks
+        assertEquals(3, tracks.size)
+        tracks.forEach { option ->
+            val pcm = com.example.audio.BackgroundMusicPlayer.renderTrackSamplesForTest(option)
+            assertTrue("Track ${option.id} should be at least 10 seconds at 22050Hz", pcm.size >= 22050 * 10)
+            var maxAbs = 0f
+            var energySum = 0.0
+            for (s in pcm) {
+                assertTrue("Sample must be finite in ${option.id}", s.isFinite())
+                val a = abs(s)
+                if (a > maxAbs) maxAbs = a
+                energySum += (s * s).toDouble()
+            }
+            val rms = kotlin.math.sqrt(energySum / pcm.size)
+            assertTrue("Track ${option.id} must not clip (maxAbs=$maxAbs)", maxAbs <= 1.0f)
+            assertTrue("Track ${option.id} must be clearly audible (rms=$rms)", rms > 0.02)
+        }
+    }
 }

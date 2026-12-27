@@ -33,6 +33,8 @@ import com.example.model.BiomeType
 import com.example.model.FloatingParticle
 import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
+import com.example.ui.components.drawPrismRainbowApple
+import com.example.ui.components.drawRoyalGoldenApple
 import com.example.ui.components.drawSegmentedCrashShockwave
 import com.example.ui.components.drawSmoothSurvivalSnake
 import com.example.survival.engine.SurfaceStructureInfo
@@ -1427,14 +1429,40 @@ private fun DrawScope.drawResourceNode(
                     style = Stroke(width = cell * 0.05f * (1f - ringT * 0.6f))
                 )
             }
-            drawCircle(appleColor.copy(alpha = 0.32f), cell * 0.34f * popScale, Offset(cx, cy + bob))
-            drawCircle(appleColor, cell * 0.22f * popScale, Offset(cx, cy + bob))
-            drawRoundRect(
-                color = node.subtypeItem?.accentColor ?: Color(0xFF66BA7E),
-                topLeft = Offset(cx + cell * 0.02f * popScale, cy - cell * 0.26f * popScale + bob),
-                size = Size(cell * 0.14f * popScale, cell * 0.08f * popScale),
-                cornerRadius = CornerRadius(cell * 0.04f * popScale)
-            )
+            if (node.subtypeItem == SurvivalItemType.GOLDEN_APPLE || node.subtypeItem == SurvivalItemType.RAINBOW_APPLE) {
+                drawOval(
+                    color = Color.Black.copy(alpha = 0.15f),
+                    topLeft = Offset(cx - cell * 0.22f * popScale, cy + cell * 0.20f),
+                    size = Size(cell * 0.44f * popScale, cell * 0.14f * popScale)
+                )
+                val r = cell * 0.27f * popScale
+                if (node.subtypeItem == SurvivalItemType.GOLDEN_APPLE) {
+                    drawRoyalGoldenApple(
+                        cx = cx,
+                        cy = cy + bob,
+                        radius = r,
+                        time = time,
+                        phaseOffset = (node.gx * 0.7f + node.gy * 0.4f)
+                    )
+                } else {
+                    drawPrismRainbowApple(
+                        cx = cx,
+                        cy = cy + bob,
+                        radius = r,
+                        time = time,
+                        phaseOffset = (node.gx * 0.7f + node.gy * 0.4f)
+                    )
+                }
+            } else {
+                drawCircle(appleColor.copy(alpha = 0.32f), cell * 0.34f * popScale, Offset(cx, cy + bob))
+                drawCircle(appleColor, cell * 0.22f * popScale, Offset(cx, cy + bob))
+                drawRoundRect(
+                    color = node.subtypeItem?.accentColor ?: Color(0xFF66BA7E),
+                    topLeft = Offset(cx + cell * 0.02f * popScale, cy - cell * 0.26f * popScale + bob),
+                    size = Size(cell * 0.14f * popScale, cell * 0.08f * popScale),
+                    cornerRadius = CornerRadius(cell * 0.04f * popScale)
+                )
+            }
         }
 
         ResourceNodeType.UNDERGROUND_ENTRANCE -> {

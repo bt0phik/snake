@@ -96,6 +96,8 @@ data class GameRenderState(
     val barrierSpawnProgress: Float = 1f,
     val barrierCooldownRemainingSec: Float = 0f,
     val barrierMaxCooldownSec: Float = 30.0f,
+    val barrierReduceNoticeId: Long = 0L,
+    val barrierReduceNoticeText: String? = null,
     val barrierExplosions: List<BarrierExplosionEvent> = emptyList()
 )
 
@@ -179,6 +181,9 @@ class SnakeGameViewModel(
     private var barrierActiveRemainingSec = 0f
     private var barrierSpawnElapsedSec = 0f
     private var barrierCooldownRemainingSec = 0f
+    private var barrierReduceNoticeId = 0L
+    private var barrierReduceNoticeText: String? = null
+    private var barrierReduceNoticeTimer = 0f
     private val barrierExplosions = ArrayList<BarrierExplosionEvent>(8)
     private data class PendingObstacleRespawn(val gx: Int, val gy: Int, var remainingSec: Float)
     private val pendingObstacleRespawns = ArrayList<PendingObstacleRespawn>(24)
@@ -416,6 +421,8 @@ class SnakeGameViewModel(
         barrierActiveRemainingSec = 0f
         barrierSpawnElapsedSec = 0f
         barrierCooldownRemainingSec = 0f
+        barrierReduceNoticeText = null
+        barrierReduceNoticeTimer = 0f
         barrierExplosions.clear()
         pendingObstacleRespawns.clear()
         sparseObstacleSpawnTimer = 0f
@@ -591,6 +598,13 @@ class SnakeGameViewModel(
             barrierCooldownRemainingSec = (barrierCooldownRemainingSec - dt).coerceAtLeast(0f)
         }
 
+        if (barrierReduceNoticeTimer > 0f) {
+            barrierReduceNoticeTimer -= dt
+            if (barrierReduceNoticeTimer <= 0f) {
+                barrierReduceNoticeText = null
+            }
+        }
+
         for (i in barrierExplosions.lastIndex downTo 0) {
             val ev = barrierExplosions[i]
             val nextAge = ev.ageSec + dt
@@ -666,6 +680,8 @@ class SnakeGameViewModel(
             barrierSpawnProgress = spawnProgress,
             barrierCooldownRemainingSec = barrierCooldownRemainingSec,
             barrierMaxCooldownSec = barrierMaxCooldownSec,
+            barrierReduceNoticeId = barrierReduceNoticeId,
+            barrierReduceNoticeText = barrierReduceNoticeText,
             barrierExplosions = barrierExplosions.toList()
         )
     }
@@ -777,13 +793,25 @@ class SnakeGameViewModel(
         when (apple.type) {
             AppleType.GOLDEN -> {
                 if (barrierCooldownRemainingSec > 0f) {
-                    barrierCooldownRemainingSec = (barrierCooldownRemainingSec - 5f).coerceAtLeast(0f)
+                    val prevCooldown = barrierCooldownRemainingSec
+                    barrierCooldownRemainingSec = (prevCooldown - 5f).coerceAtLeast(0f)
+                    val reducedSec = minOf(5, kotlin.math.ceil(prevCooldown).toInt()).coerceAtLeast(1)
+                    val notice = "-$reducedSec с"
+                    barrierReduceNoticeId++
+                    barrierReduceNoticeText = notice
+                    barrierReduceNoticeTimer = 2.4f
+                    showBanner(
+                        title = "Золотое яблоко!",
+                        subtitle = "+${apple.type.points} очков • Барьер $notice",
+                        accent = apple.type.primaryColor
+                    )
+                } else {
+                    showBanner(
+                        title = "Золотое яблоко!",
+                        subtitle = "+${apple.type.points} очков",
+                        accent = apple.type.primaryColor
+                    )
                 }
-                showBanner(
-                    title = "Золотое яблоко!",
-                    subtitle = "+${apple.type.points} очков • Перезарядка барьера снижена на 5 сек",
-                    accent = apple.type.primaryColor
-                )
             }
             AppleType.PURPLE, AppleType.FIRE -> {
                 activeEffects = activeEffects.copy(
