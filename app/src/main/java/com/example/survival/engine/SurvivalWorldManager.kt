@@ -937,11 +937,11 @@ class SurvivalWorldManager(
 
         val biome = surfaceGen.evaluateBiomeAndColors(cx, cy).tileBiome
         val chancePercent = when (biome) {
-            BiomeType.DARK_WASTES, BiomeType.FIRE_LANDS, BiomeType.CRYSTAL_CAVES -> 78
-            BiomeType.MUSHROOM_WASTES, BiomeType.DESERT, BiomeType.ICE_LANDS -> 66
-            BiomeType.ENCHANTED_FOREST, BiomeType.TOXIC_SWAMPS, BiomeType.AUTUMN_FOREST, BiomeType.BAMBOO_GROVE -> 58
-            BiomeType.SULFUR_SPRINGS -> 68
-            else -> 48
+            BiomeType.DARK_WASTES, BiomeType.FIRE_LANDS, BiomeType.CRYSTAL_CAVES -> 84
+            BiomeType.MUSHROOM_WASTES, BiomeType.DESERT, BiomeType.ICE_LANDS, BiomeType.SULFUR_SPRINGS -> 80
+            BiomeType.ENCHANTED_FOREST, BiomeType.TOXIC_SWAMPS, BiomeType.AUTUMN_FOREST, BiomeType.BAMBOO_GROVE -> 76
+            BiomeType.CHERRY_BLOSSOM, BiomeType.CORAL_REEF, BiomeType.HONEY_HIVE, BiomeType.LAVENDER_FIELDS -> 74
+            BiomeType.SKY_ISLANDS, BiomeType.GREEN_PLAINS -> 72
         }
         if ((h / 13) % 100 >= chancePercent) return null
         return GridPos(cx, cy)
@@ -1876,7 +1876,7 @@ class SurvivalWorldManager(
         val maxX = baseX + CHUNK_SIZE - 1
         val maxY = baseY + CHUNK_SIZE - 1
 
-        // Precompute sector-based dungeons (9x7 courtyards) and shrines (3x3) touching this chunk
+        // Precompute sector-based dungeons (11x9 courtyards) and shrines (3x3) touching this chunk
         val chunkDungeons = HashMap<Long, ResourceNode>(2)
         val nearbyCourtyardDungeons = ArrayList<GridPos>(2)
         fun considerDungeon(gx: Int, gy: Int) {
@@ -1884,16 +1884,16 @@ class SurvivalWorldManager(
             if (gx in baseX..maxX && gy in baseY..maxY) {
                 chunkDungeons[packPos(gx, gy)] = node
             }
-            if (gx in (baseX - 4)..(maxX + 4) && gy in (baseY - 4)..(maxY + 4)) {
+            if (gx in (baseX - 5)..(maxX + 5) && gy in (baseY - 3)..(maxY + 5)) {
                 nearbyCourtyardDungeons.add(GridPos(gx, gy))
             }
         }
         considerDungeon(starterDungeon1.pos.x, starterDungeon1.pos.y)
         considerDungeon(starterDungeon2.pos.x, starterDungeon2.pos.y)
-        val minDsx = Math.floorDiv(baseX - 4, DUNGEON_SECTOR_SIZE)
-        val maxDsx = Math.floorDiv(maxX + 4, DUNGEON_SECTOR_SIZE)
-        val minDsy = Math.floorDiv(baseY - 4, DUNGEON_SECTOR_SIZE)
-        val maxDsy = Math.floorDiv(maxY + 4, DUNGEON_SECTOR_SIZE)
+        val minDsx = Math.floorDiv(baseX - 5, DUNGEON_SECTOR_SIZE)
+        val maxDsx = Math.floorDiv(maxX + 5, DUNGEON_SECTOR_SIZE)
+        val minDsy = Math.floorDiv(baseY - 3, DUNGEON_SECTOR_SIZE)
+        val maxDsy = Math.floorDiv(maxY + 5, DUNGEON_SECTOR_SIZE)
         for (dsy in minDsy..maxDsy) {
             for (dsx in minDsx..maxDsx) {
                 val cand = dungeonCandidatePosInSector(dsx, dsy) ?: continue
@@ -1931,7 +1931,7 @@ class SurvivalWorldManager(
         fun isTileReservedForSpecial(tx: Int, ty: Int): Boolean {
             val tpKey = packPos(tx, ty)
             if (tpKey in chunkDungeons || tpKey in chunkShrines) return true
-            if (nearbyCourtyardDungeons.any { abs(tx - it.x) <= 4 && abs(ty - it.y) <= 3 }) return true
+            if (nearbyCourtyardDungeons.any { abs(tx - it.x) <= 5 && ty in (it.y - 5)..(it.y + 3) }) return true
             if (nearbyCourtyardShrines.any { abs(tx - it.x) <= 1 && abs(ty - it.y) <= 1 }) return true
             if (hypot(tx.toFloat(), ty.toFloat()) < 4.5f) return true
             if (isInsideCabinClearing(tx, ty)) return true
@@ -1965,8 +1965,8 @@ class SurvivalWorldManager(
 
                 if (occupiedInChunk[cellIdx]) continue
 
-                // Clear 9x7 architectural courtyard around every dungeon building and 3x3 courtyard around every shrine
-                if (nearbyCourtyardDungeons.any { abs(gx - it.x) <= 4 && abs(gy - it.y) <= 3 }) {
+                // Clear 11x9 architectural courtyard around every monumental biome dungeon and 3x3 courtyard around every shrine
+                if (nearbyCourtyardDungeons.any { abs(gx - it.x) <= 5 && gy in (it.y - 5)..(it.y + 3) }) {
                     continue
                 }
                 if (nearbyCourtyardShrines.any { abs(gx - it.x) <= 1 && abs(gy - it.y) <= 1 }) {

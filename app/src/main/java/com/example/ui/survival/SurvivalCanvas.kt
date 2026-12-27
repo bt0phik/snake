@@ -314,7 +314,8 @@ fun SurvivalCanvas(
             when (node.type) {
                 ResourceNodeType.UNDERGROUND_ENTRANCE -> {
                     val doorOpen = renderState.dungeonDoorOpenStates[node.id] ?: 0f
-                    drawArchitecturalDungeonEntrance(node, nx, ny, cellSize, renderState.elapsedTime, doorOpen)
+                    val biome = getSurfaceBiomeAt(node.gx, node.gy)
+                    drawMonumentalBiomeDungeonEntrance(node, biome, nx, ny, cellSize, renderState.elapsedTime, doorOpen)
                 }
                 ResourceNodeType.EVOLUTION_SHRINE -> {
                     drawEvolutionShrineNode(

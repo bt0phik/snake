@@ -727,15 +727,28 @@ internal fun DrawScope.drawClassicTileDecor(
             drawPath(hexPath, color = Color(0xFFD98B1C).copy(alpha = 0.32f))
         }
         DecorType.BAMBOO_SHOOTS -> {
-            val sway = sin(time * 2.0f + v * 6f) * cell * 0.025f
-            drawLine(Color(0xFF287849), Offset(cx - cell * 0.11f, cy + cell * 0.22f), Offset(cx - cell * 0.13f + sway, cy - cell * 0.12f), cell * 0.055f, StrokeCap.Round)
-            drawLine(Color(0xFF52B778), Offset(cx + cell * 0.09f, cy + cell * 0.24f), Offset(cx + cell * 0.12f + sway, cy - cell * 0.06f), cell * 0.048f, StrokeCap.Round)
-            drawCircle(Color(0xFFA0B3A5).copy(alpha = 0.72f), cell * 0.055f, Offset(cx + cell * 0.16f, cy + cell * 0.18f))
+            drawBambooShootSprout(
+                cx = cx - cell * 0.11f,
+                baseY = cy + cell * 0.22f,
+                width = cell * 0.16f,
+                height = cell * 0.28f,
+                outlineColor = Color(0xFF1A4226),
+                strokeW = (cell * 0.024f).coerceAtLeast(1f)
+            )
+            drawBambooShootSprout(
+                cx = cx + cell * 0.10f,
+                baseY = cy + cell * 0.24f,
+                width = cell * 0.12f,
+                height = cell * 0.20f,
+                outlineColor = Color(0xFF1A4226),
+                strokeW = (cell * 0.022f).coerceAtLeast(0.9f)
+            )
+            drawCircle(Color(0xFF9EAFA3).copy(alpha = 0.78f), cell * 0.055f, Offset(cx + cell * 0.22f, cy + cell * 0.20f))
         }
         DecorType.JADE_LEAVES -> {
-            drawRoundRect(Color(0xFF3E945B).copy(alpha = 0.78f), Offset(cx - cell * 0.18f, cy - cell * 0.08f), Size(cell * 0.17f, cell * 0.065f), CornerRadius(cell * 0.03f))
-            drawRoundRect(Color(0xFF7DD99A).copy(alpha = 0.72f), Offset(cx + cell * 0.04f, cy + cell * 0.08f), Size(cell * 0.15f, cell * 0.06f), CornerRadius(cell * 0.03f))
-            drawRoundRect(Color(0xFF2E7D4E).copy(alpha = 0.65f), Offset(cx - cell * 0.04f, cy + cell * 0.18f), Size(cell * 0.12f, cell * 0.05f), CornerRadius(cell * 0.025f))
+            drawFallenBambooLeaf(cx - cell * 0.12f, cy - cell * 0.06f, cell * 0.22f, -24f, Color(0xFF2E7D4A).copy(alpha = 0.72f))
+            drawFallenBambooLeaf(cx + cell * 0.11f, cy + cell * 0.09f, cell * 0.20f, 32f, Color(0xFF5DC47A).copy(alpha = 0.76f))
+            drawFallenBambooLeaf(cx - cell * 0.04f, cy + cell * 0.19f, cell * 0.15f, -55f, Color(0xFF23663B).copy(alpha = 0.65f))
         }
         DecorType.STEAM_VENT -> {
             val puff = (time * 0.85f + v) % 1f
@@ -1271,98 +1284,16 @@ internal fun DrawScope.drawClassicObstacle(
             drawCircle(Color(0xFFFFDF73), cell * 0.15f, Offset(cx - cell * 0.10f, cy - cell * 0.16f))
         }
         ObstacleType.BAMBOO_CLUSTER -> {
-            val sway = sin(time * 2.0f + variant * 6.2f) * cell * 0.032f
-            val culmBaseY = cy + cell * 0.28f
-
-            // Grounded mossy earth mound with soft shade
-            drawOval(Color.Black.copy(alpha = 0.20f), Offset(cx - cell * 0.36f, cy + cell * 0.14f), Size(cell * 0.72f, cell * 0.26f))
-            drawOval(Color(0xFF285C37), Offset(cx - cell * 0.32f, cy + cell * 0.10f), Size(cell * 0.64f, cell * 0.24f))
-            drawOval(Color(0xFF478F52), Offset(cx - cell * 0.26f, cy + cell * 0.11f), Size(cell * 0.44f, cell * 0.15f))
-
-            // 5 depth-layered curved bamboo culms with raised pale nodes & glossy sheen
-            val oxArr = floatArrayOf(-0.22f, 0.22f, -0.10f, 0.11f, 0.0f)
-            val hArr = floatArrayOf(0.56f, 0.54f, 0.64f, 0.60f, 0.70f)
-            val wArr = floatArrayOf(0.088f, 0.085f, 0.098f, 0.092f, 0.108f)
-            val tiltArr = floatArrayOf(-0.06f, 0.07f, -0.02f, 0.03f, 0.0f)
-            val backArr = booleanArrayOf(true, true, false, false, false)
-            for (idx in oxArr.indices) {
-                val ox = oxArr[idx]
-                val h = hArr[idx]
-                val w = wArr[idx]
-                val tilt = tiltArr[idx]
-                val back = backArr[idx]
-                val bx = cx + ox * cell
-                val topX = bx + tilt * cell + sway * (if (back) 0.55f else 1.0f)
-                val topY = culmBaseY - h * cell
-                val halfStalkW = w * cell * 0.5f
-                val stalkDark = if (back) Color(0xFF1F633C) else Color(0xFF2D8C54)
-                val stalkMid = if (back) Color(0xFF338C58) else Color(0xFF52BD76)
-                val stalkSpec = if (back) Color(0xFF69C78A) else Color(0xFFB5F2BE)
-
-                val stalkPath = Path().apply {
-                    moveTo(bx - halfStalkW, culmBaseY)
-                    quadraticTo((bx + topX) * 0.5f - halfStalkW * 1.15f, (culmBaseY + topY) * 0.5f, topX - halfStalkW * 0.85f, topY)
-                    lineTo(topX + halfStalkW * 0.85f, topY)
-                    quadraticTo((bx + topX) * 0.5f + halfStalkW * 1.15f, (culmBaseY + topY) * 0.5f, bx + halfStalkW, culmBaseY)
-                    close()
-                }
-                drawPath(
-                    path = stalkPath,
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(stalkDark, stalkMid, stalkSpec, stalkDark),
-                        startX = bx - halfStalkW,
-                        endX = bx + halfStalkW
-                    )
-                )
-                drawPath(stalkPath, outlineColor, style = Stroke(width = (cell * 0.028f).coerceAtLeast(1.1f), join = StrokeJoin.Round))
-
-                // Raised pale bamboo culm node rings
-                val rings = if (h > 0.62f) 3 else 2
-                for (seg in 1..rings) {
-                    val t = seg.toFloat() / (rings + 0.5f)
-                    val ry = culmBaseY - h * cell * t
-                    val rx = bx + (topX - bx) * t
-                    drawLine(
-                        color = Color(0xFF17452B),
-                        start = Offset(rx - halfStalkW * 1.25f, ry + cell * 0.008f),
-                        end = Offset(rx + halfStalkW * 1.25f, ry + cell * 0.008f),
-                        strokeWidth = (cell * 0.030f).coerceAtLeast(1.3f),
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = Color(0xFFCFF5C1),
-                        start = Offset(rx - halfStalkW * 1.1f, ry - cell * 0.012f),
-                        end = Offset(rx + halfStalkW * 1.1f, ry - cell * 0.012f),
-                        strokeWidth = (cell * 0.019f).coerceAtLeast(0.9f),
-                        cap = StrokeCap.Round
-                    )
-                }
-
-                // Pointed radiating bamboo leaf sprays (no more solid circles!)
-                val leafAngles = if (idx % 2 == 0) floatArrayOf(-155f, -125f, -45f, -18f) else floatArrayOf(-142f, -95f, -55f, -12f)
-                for (la in leafAngles) {
-                    val rad = la * (PI.toFloat() / 180f)
-                    val len = cell * (0.20f + ((idx + abs(la.toInt())) % 3) * 0.045f)
-                    val tipX = topX + cos(rad) * len
-                    val tipY = topY + sin(rad) * len * 0.85f
-                    val perpX = -sin(rad) * cell * 0.048f
-                    val perpY = cos(rad) * cell * 0.048f
-                    val midX = (topX + tipX) * 0.5f
-                    val midY = (topY + tipY) * 0.5f
-                    val blade = Path().apply {
-                        moveTo(topX, topY)
-                        quadraticTo(midX + perpX, midY + perpY, tipX, tipY)
-                        quadraticTo(midX - perpX, midY - perpY, topX, topY)
-                        close()
-                    }
-                    val bladeCol = if (la < -90f) Color(0xFF2D8E52) else Color(0xFF5BD182)
-                    drawPath(blade, if (back) bladeCol.copy(alpha = 0.86f) else bladeCol)
-                    drawPath(blade, outlineColor.copy(alpha = 0.72f), style = Stroke(width = (cell * 0.018f).coerceAtLeast(0.8f)))
-                }
-            }
-            // Tiny jade sprout at foreground base
-            drawCircle(Color(0xFF9DF0A8), cell * 0.04f, Offset(cx - cell * 0.16f, cy + cell * 0.18f))
-            drawCircle(Color(0xFF7AD990), cell * 0.032f, Offset(cx + cell * 0.19f, cy + cell * 0.20f))
+            drawStylizedBambooCluster(
+                cx = cx,
+                cy = cy,
+                cell = cell,
+                time = time,
+                phase = variant * 6.2f,
+                scale = 1.0f,
+                isLargeGrove = false,
+                outlineColor = outlineColor
+            )
         }
         ObstacleType.STONE_LANTERN -> {
             val glow = 0.74f + 0.26f * sin(time * 2.6f + variant * 6f)
