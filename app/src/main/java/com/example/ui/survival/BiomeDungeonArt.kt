@@ -13,8 +13,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.model.BiomeType
 import com.example.survival.model.DungeonType
 import com.example.survival.model.ResourceNode
+import com.example.survival.model.SnakePoint
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
@@ -28,6 +30,24 @@ import kotlin.math.sin
  * - Wide stepped horizontal staircase flanked by twin biome guardian pillars/sculptures
  */
 fun DrawScope.drawMonumentalBiomeDungeonEntrance(
+    node: ResourceNode,
+    biome: BiomeType,
+    cx: Float,
+    cy: Float,
+    cell: Float,
+    time: Float,
+    openRatio: Float = 0f
+) {
+    drawMonumentalBiomeDungeonBase(node, biome, cx, cy, cell, time, openRatio)
+    drawMonumentalBiomeDungeonRoof(node, biome, null, cx, cy, cell, time)
+}
+
+/**
+ * Draws the solid ground-level half of the monumental biome dungeon (plaza, wing walls, central facade,
+ * recessed doorway + animated door, wide horizontal staircase, and twin flanking guardians).
+ * Rendered underneath the snake so it glides cleanly onto the stairs into the doorway.
+ */
+fun DrawScope.drawMonumentalBiomeDungeonBase(
     node: ResourceNode,
     biome: BiomeType,
     cx: Float,
@@ -127,8 +147,13 @@ fun DrawScope.drawMonumentalBiomeDungeonEntrance(
         style = Stroke(width = strokeW)
     )
 
-    // 4. Huge overhanging biome canopy / cliff roof towering across the top of the monument
-    drawMonumentalOverhangCanopy(biome, p, cx, cy, cell, strokeW, pulse)
+    // 4. Cast deep shadow from the overhanging cutaway roof onto top of central facade & wings
+    drawRoundRect(
+        color = p.outline.copy(alpha = 0.34f),
+        topLeft = Offset(cx - cell * 4.55f, cy - cell * 2.38f),
+        size = Size(cell * 9.10f, cell * 0.42f),
+        cornerRadius = CornerRadius(cell * 0.20f)
+    )
 
     // 5. Left subtle carved biome crest + Right asymmetric glowing oval porthole window (from sketch!)
     drawBiomeFacadeCrest(biome, p, cx - cell * 1.02f, cy - cell * 1.38f, cell * 0.30f)
@@ -289,6 +314,32 @@ fun DrawScope.drawMonumentalBiomeDungeonEntrance(
     drawDungeonAmbientMotes(biome, p.moteColor, cx, cy, cell, time, node.gx * 17 + node.gy * 31)
 }
 
+/**
+ * Draws the overhanging monumental roof/canopy on the cutaway roof layer (after the snake),
+ * mirroring how surface cabin roofs layer over the world and softly fade as the snake nears the doorway.
+ */
+fun DrawScope.drawMonumentalBiomeDungeonRoof(
+    node: ResourceNode,
+    biome: BiomeType,
+    snakeHead: SnakePoint?,
+    cx: Float,
+    cy: Float,
+    cell: Float,
+    time: Float
+) {
+    val p = paletteForBiomeDungeon(biome)
+    val pulse = 0.74f + 0.26f * sin(time * 2.4f + node.gx * 0.8f)
+    val strokeW = (cell * 0.055f).coerceAtLeast(1.8f)
+    val doorDist = if (snakeHead != null) {
+        hypot(snakeHead.x - node.centerX(), snakeHead.y - (node.centerY() + 0.35f))
+    } else 99f
+    val roofAlpha = if (doorDist < 1.35f) {
+        val t = ((doorDist - 0.35f) / 1.0f).coerceIn(0f, 1f)
+        0.38f + 0.62f * t
+    } else 1f
+    drawMonumentalOverhangCanopy(biome, p, cx, cy, cell, strokeW, pulse, roofAlpha)
+}
+
 private fun DrawScope.drawWingButtressWalls(
     biome: BiomeType,
     p: BiomeDungeonPalette,
@@ -422,19 +473,12 @@ private fun DrawScope.drawMonumentalOverhangCanopy(
     cy: Float,
     cell: Float,
     strokeW: Float,
-    pulse: Float
+    pulse: Float,
+    alpha: Float = 1f
 ) {
     val canopyTop = cy - cell * 4.92f
     val canopyBottom = cy - cell * 2.26f
     val halfW = cell * 4.92f
-
-    // Cast deep drop shadow from canopy onto top of central facade & wings
-    drawRoundRect(
-        color = p.outline.copy(alpha = 0.34f),
-        topLeft = Offset(cx - cell * 4.55f, canopyBottom - cell * 0.12f),
-        size = Size(cell * 9.10f, cell * 0.42f),
-        cornerRadius = CornerRadius(cell * 0.20f)
-    )
 
     val silhouette = when (biome) {
         BiomeType.MUSHROOM_WASTES -> Path().apply {
@@ -489,7 +533,7 @@ private fun DrawScope.drawMonumentalOverhangCanopy(
             close()
         }
         else -> Path().apply {
-            // Lush organic cliff / dome overhang
+            // Lush scalloped cliff / dome overhang with organic billow lobes
             moveTo(cx - halfW, canopyBottom + cell * 0.12f)
             quadraticTo(cx - halfW * 0.98f, canopyTop + cell * 0.86f, cx - halfW * 0.55f, canopyTop + cell * 0.26f)
             quadraticTo(cx - halfW * 0.22f, canopyTop - cell * 0.18f, cx, canopyTop - cell * 0.12f)
@@ -504,7 +548,11 @@ private fun DrawScope.drawMonumentalOverhangCanopy(
     drawPath(
         path = silhouette,
         brush = Brush.verticalGradient(
-            colors = listOf(p.canopyHighlight, p.canopyMid, p.canopyDark),
+            colors = listOf(
+                p.canopyHighlight.copy(alpha = alpha),
+                p.canopyMid.copy(alpha = alpha),
+                p.canopyDark.copy(alpha = alpha)
+            ),
             startY = canopyTop,
             endY = canopyBottom + cell * 0.15f
         )
@@ -513,11 +561,28 @@ private fun DrawScope.drawMonumentalOverhangCanopy(
     // Biome canopy signature details
     when (biome) {
         BiomeType.MUSHROOM_WASTES -> {
-            drawCircle(Color(0xFFFFD8F0).copy(alpha = 0.80f), cell * 0.42f, Offset(cx - cell * 2.1f, canopyTop + cell * 1.15f))
-            drawCircle(Color(0xFFFFE6F5).copy(alpha = 0.72f), cell * 0.30f, Offset(cx + cell * 2.4f, canopyTop + cell * 1.28f))
-            drawCircle(Color.White.copy(alpha = 0.78f), cell * 0.34f, Offset(cx - cell * 0.15f, canopyTop + cell * 0.62f))
-            drawCircle(Color(0xFFFFD8F0).copy(alpha = 0.62f), cell * 0.24f, Offset(cx + cell * 1.1f, canopyTop + cell * 1.02f))
-            drawCircle(Color(0xFFFFD8F0).copy(alpha = 0.58f), cell * 0.22f, Offset(cx - cell * 3.4f, canopyTop + cell * 1.75f))
+            drawCircle(Color(0xFFFFD8F0).copy(alpha = 0.80f * alpha), cell * 0.42f, Offset(cx - cell * 2.1f, canopyTop + cell * 1.15f))
+            drawCircle(Color(0xFFFFE6F5).copy(alpha = 0.72f * alpha), cell * 0.30f, Offset(cx + cell * 2.4f, canopyTop + cell * 1.28f))
+            drawCircle(Color.White.copy(alpha = 0.78f * alpha), cell * 0.34f, Offset(cx - cell * 0.15f, canopyTop + cell * 0.62f))
+            drawCircle(Color(0xFFFFD8F0).copy(alpha = 0.62f * alpha), cell * 0.24f, Offset(cx + cell * 1.1f, canopyTop + cell * 1.02f))
+            drawCircle(Color(0xFFFFD8F0).copy(alpha = 0.58f * alpha), cell * 0.22f, Offset(cx - cell * 3.4f, canopyTop + cell * 1.75f))
+        }
+        BiomeType.GREEN_PLAINS -> {
+            // Layered leafy turf mounds, mossy stone arch keystone & drooping vines
+            for (i in -3..3) {
+                val tx = cx + i * cell * 1.20f
+                val ty = canopyTop + cell * (0.95f + (abs(i) % 2) * 0.35f)
+                drawCircle(p.canopyHighlight.copy(alpha = 0.62f * alpha), cell * (0.42f - abs(i) * 0.03f), Offset(tx, ty))
+            }
+            for (vx in floatArrayOf(-3.4f, -2.2f, 2.1f, 3.5f)) {
+                val len = cell * (0.36f + (abs(vx.toInt()) % 2) * 0.22f)
+                drawLine(Color(0xFF4F9E5D).copy(alpha = 0.85f * alpha), Offset(cx + vx * cell, canopyBottom - cell * 0.16f), Offset(cx + vx * cell, canopyBottom + len), cell * 0.11f, StrokeCap.Round)
+                drawCircle(Color(0xFF83D487).copy(alpha = 0.90f * alpha), cell * 0.08f, Offset(cx + vx * cell, canopyBottom + len + cell * 0.04f))
+            }
+            // Carved stone keystone crest right above the doorway
+            drawRoundRect(Color(0xFF9FB09E).copy(alpha = alpha), Offset(cx - cell * 0.52f, canopyBottom - cell * 0.56f), Size(cell * 1.04f, cell * 0.62f), CornerRadius(cell * 0.14f))
+            drawRoundRect(p.outline.copy(alpha = alpha), Offset(cx - cell * 0.52f, canopyBottom - cell * 0.56f), Size(cell * 1.04f, cell * 0.62f), CornerRadius(cell * 0.14f), style = Stroke(width = strokeW * 0.7f))
+            drawCircle(p.portholeGlow.copy(alpha = 0.72f * pulse * alpha), cell * 0.13f, Offset(cx, canopyBottom - cell * 0.25f))
         }
         BiomeType.FIRE_LANDS -> {
             // Glowing magma fissures running through the volcanic ridge
@@ -528,40 +593,40 @@ private fun DrawScope.drawMonumentalOverhangCanopy(
                 lineTo(cx + cell * 1.2f, canopyTop + cell * 0.92f)
                 lineTo(cx + cell * 2.6f, canopyBottom - cell * 0.52f)
             }
-            drawPath(crack, Color(0xFFFF6D24).copy(alpha = 0.78f * pulse), style = Stroke(width = cell * 0.14f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            drawPath(crack, Color(0xFFFFE07D).copy(alpha = 0.65f * pulse), style = Stroke(width = cell * 0.05f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(crack, Color(0xFFFF6D24).copy(alpha = 0.78f * pulse * alpha), style = Stroke(width = cell * 0.14f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(crack, Color(0xFFFFE07D).copy(alpha = 0.65f * pulse * alpha), style = Stroke(width = cell * 0.05f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         BiomeType.TOXIC_SWAMPS -> {
             // Dripping neon-lime ooze stalactites hanging from overhang lip
             for (i in -3..3) {
                 val dx = cx + i * cell * 1.12f
                 val dropLen = cell * (0.28f + (abs(i) % 2) * 0.22f)
-                drawLine(Color(0xFF9DE344).copy(alpha = 0.85f * pulse), Offset(dx, canopyBottom - cell * 0.18f), Offset(dx, canopyBottom + dropLen), cell * 0.12f, StrokeCap.Round)
-                drawCircle(Color(0xFFD6FF7D).copy(alpha = 0.88f * pulse), cell * 0.07f, Offset(dx, canopyBottom + dropLen + cell * 0.08f))
+                drawLine(Color(0xFF9DE344).copy(alpha = 0.85f * pulse * alpha), Offset(dx, canopyBottom - cell * 0.18f), Offset(dx, canopyBottom + dropLen), cell * 0.12f, StrokeCap.Round)
+                drawCircle(Color(0xFFD6FF7D).copy(alpha = 0.88f * pulse * alpha), cell * 0.07f, Offset(dx, canopyBottom + dropLen + cell * 0.08f))
             }
         }
         BiomeType.CRYSTAL_CAVES, BiomeType.ICE_LANDS -> {
             // Glowing ice/crystal crest prism highlight
-            drawLine(p.portholeCore.copy(alpha = 0.65f * pulse), Offset(cx - cell * 1.8f, canopyTop + cell * 1.1f), Offset(cx, canopyTop + cell * 0.15f), cell * 0.09f, StrokeCap.Round)
-            drawLine(p.portholeCore.copy(alpha = 0.50f * pulse), Offset(cx + cell * 1.9f, canopyTop + cell * 1.05f), Offset(cx, canopyTop + cell * 0.15f), cell * 0.07f, StrokeCap.Round)
+            drawLine(p.portholeCore.copy(alpha = 0.65f * pulse * alpha), Offset(cx - cell * 1.8f, canopyTop + cell * 1.1f), Offset(cx, canopyTop + cell * 0.15f), cell * 0.09f, StrokeCap.Round)
+            drawLine(p.portholeCore.copy(alpha = 0.50f * pulse * alpha), Offset(cx + cell * 1.9f, canopyTop + cell * 1.05f), Offset(cx, canopyTop + cell * 0.15f), cell * 0.07f, StrokeCap.Round)
         }
         BiomeType.HONEY_HIVE -> {
             // Golden honey drips along overhang
             for (i in -3..3) {
                 val hx = cx + i * cell * 1.08f
-                drawCircle(Color(0xFFFFDE66), cell * 0.22f, Offset(hx, canopyTop + cell * 1.25f + (abs(i) % 2) * cell * 0.24f), style = Stroke(width = cell * 0.07f))
-                drawLine(Color(0xFFFFC133), Offset(hx, canopyBottom - cell * 0.10f), Offset(hx, canopyBottom + cell * (0.18f + (abs(i) % 2) * 0.16f)), cell * 0.11f, StrokeCap.Round)
+                drawCircle(Color(0xFFFFDE66).copy(alpha = alpha), cell * 0.22f, Offset(hx, canopyTop + cell * 1.25f + (abs(i) % 2) * cell * 0.24f), style = Stroke(width = cell * 0.07f))
+                drawLine(Color(0xFFFFC133).copy(alpha = alpha), Offset(hx, canopyBottom - cell * 0.10f), Offset(hx, canopyBottom + cell * (0.18f + (abs(i) % 2) * 0.16f)), cell * 0.11f, StrokeCap.Round)
             }
         }
         BiomeType.CHERRY_BLOSSOM -> {
             // Soft pink blossom clouds resting on the dark pagoda eaves
             for (i in -3..3) {
-                drawCircle(Color(0xFFFFCFE4).copy(alpha = 0.86f), cell * (0.34f + (abs(i) % 2) * 0.08f), Offset(cx + i * cell * 1.15f, canopyTop + cell * 1.45f - (if (i == 0) cell * 0.5f else 0f)))
+                drawCircle(Color(0xFFFFCFE4).copy(alpha = 0.86f * alpha), cell * (0.34f + (abs(i) % 2) * 0.08f), Offset(cx + i * cell * 1.15f, canopyTop + cell * 1.45f - (if (i == 0) cell * 0.5f else 0f)))
             }
         }
         else -> {
             drawLine(
-                color = p.canopyHighlight.copy(alpha = 0.42f),
+                color = p.canopyHighlight.copy(alpha = 0.42f * alpha),
                 start = Offset(cx - cell * 3.1f, canopyTop + cell * 0.88f),
                 end = Offset(cx + cell * 2.8f, canopyTop + cell * 0.68f),
                 strokeWidth = cell * 0.16f,
@@ -571,7 +636,7 @@ private fun DrawScope.drawMonumentalOverhangCanopy(
     }
 
     // Bold outer silhouette stroke unifying the massive overhanging landmark
-    drawPath(silhouette, p.outline, style = Stroke(width = strokeW * 1.12f, join = StrokeJoin.Round))
+    drawPath(silhouette, p.outline.copy(alpha = alpha), style = Stroke(width = strokeW * 1.12f, join = StrokeJoin.Round))
 }
 
 private fun DrawScope.drawAnimatedDungeonDoorMechanism(

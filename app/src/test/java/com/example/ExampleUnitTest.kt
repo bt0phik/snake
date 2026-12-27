@@ -1489,11 +1489,12 @@ class ExampleUnitTest {
         manager.reset(newSeed = 777777L, newWorldGenVersion = 2)
 
         // Place a 3x2 multi-tile rock node spanning across chunk boundary (x = 15 in chunk 0 -> 16, 17 in chunk 1)
-        val rockKey = manager.keyAt(false, 15, 6)
+        // at y = 18 (clear of starter dungeons on seed 777777L)
+        val rockKey = manager.keyAt(false, 15, 18)
         val rock = ResourceNode(
             id = rockKey,
             gx = 15,
-            gy = 6,
+            gy = 18,
             isUnderground = false,
             type = ResourceNodeType.ROCK,
             subtypeItem = SurvivalItemType.STONE,
@@ -1504,7 +1505,7 @@ class ExampleUnitTest {
         manager.dynamicNodes[rockKey] = rock
 
         // Verify ALL occupied cells across the chunk boundary resolve to the rock node
-        for (ty in 6..7) {
+        for (ty in 18..19) {
             for (tx in 15..17) {
                 val found = manager.getNodeAt(tx, ty, false, null)
                 assertEquals("Expected rock node at ($tx,$ty)", rockKey, found?.id)
@@ -1512,11 +1513,11 @@ class ExampleUnitTest {
         }
 
         // Verify collision blocks the rock core across the boundary (x = 16.0, 16.5, 17.0)
-        assertTrue(manager.isContinuousPositionBlocked(16.0f, 6.5f, false, null, radius = 0.27f))
-        assertTrue(manager.isContinuousPositionBlocked(16.8f, 6.5f, false, null, radius = 0.27f))
+        assertTrue(manager.isContinuousPositionBlocked(16.0f, 18.5f, false, null, radius = 0.27f))
+        assertTrue(manager.isContinuousPositionBlocked(16.8f, 18.5f, false, null, radius = 0.27f))
 
         // Verify resolveCircleCollision pushes the player cleanly outside without leaving them blocked
-        val (rx, ry) = manager.resolveCircleCollision(16.9f, 6.5f, 0.30f, false, null)
+        val (rx, ry) = manager.resolveCircleCollision(16.9f, 18.5f, 0.30f, false, null)
         assertFalse(
             "Player pushed to ($rx, $ry) must no longer intersect multi-tile rock",
             manager.isContinuousPositionBlocked(rx, ry, false, null, radius = 0.27f)
@@ -1524,7 +1525,7 @@ class ExampleUnitTest {
         assertTrue("Expected player pushed east of rock center, got x=$rx", rx > 17.0f)
 
         // Verify rounded-box corners are forgiving (outer diagonal margin beyond visual silhouette isn't a harsh square trap)
-        assertFalse(manager.isContinuousPositionBlocked(14.55f, 5.55f, false, null, radius = 0.27f))
+        assertFalse(manager.isContinuousPositionBlocked(14.55f, 17.55f, false, null, radius = 0.27f))
 
         // Also test a real procedurally generated multi-tile node overhanging a chunk edge if found
         val areaNodes = manager.getNodesInArea(0, 100, 0, 100, false, null)
@@ -1536,6 +1537,37 @@ class ExampleUnitTest {
         assertFalse(
             "Expected resolveCircleCollision to eject outside procedural multi-tile node ${sample.type} at (${sample.gx},${sample.gy}) ${sample.effectiveW}x${sample.effectiveH}",
             manager.isContinuousPositionBlocked(sx, sy, false, null, radius = 0.27f)
+        )
+    }
+
+    @Test
+    fun monumentalDungeon_blocksRoofAndWallsButAllowsDoorwayStairs() {
+        val manager = SurvivalWorldManager()
+        manager.reset(newSeed = 777777L, newWorldGenVersion = 2)
+        val dungeon = manager.getNearbyDungeonCenters(0, 20, 0, 20).first()
+        val dx = dungeon.x.toFloat()
+        val dy = dungeon.y.toFloat()
+
+        // Solid overhanging roof, wing walls, door jambs, and flanking guardian pillars must block
+        assertTrue(manager.isContinuousPositionBlocked(dx, dy - 3.2f, false, null))
+        assertTrue(manager.isContinuousPositionBlocked(dx - 3.4f, dy - 1.2f, false, null))
+        assertTrue(manager.isContinuousPositionBlocked(dx + 3.4f, dy - 1.2f, false, null))
+        assertTrue(manager.isContinuousPositionBlocked(dx - 1.3f, dy, false, null))
+        assertTrue(manager.isContinuousPositionBlocked(dx + 1.3f, dy, false, null))
+        assertTrue(manager.isContinuousPositionBlocked(dx - 1.84f, dy + 0.84f, false, null))
+        assertTrue(manager.isContinuousPositionBlocked(dx + 1.84f, dy + 0.84f, false, null))
+        assertTrue(manager.isMovementBlocked(dungeon.x, dungeon.y - 3, false))
+
+        // Stairs and recessed doorway threshold must remain walkable so player enters cleanly
+        assertFalse(manager.isContinuousPositionBlocked(dx, dy + 1.1f, false, null))
+        assertFalse(manager.isContinuousPositionBlocked(dx, dy + 0.35f, false, null))
+        assertFalse(manager.isMovementBlocked(dungeon.x, dungeon.y, false))
+
+        // Ejecting a resumed save placed deep inside the roof pushes cleanly outside
+        val (ex, ey) = manager.resolveCircleCollision(dx, dy - 2.0f, 0.27f, false, null)
+        assertFalse(
+            "Expected ejected position ($ex, $ey) to be outside solid dungeon bounds",
+            manager.isContinuousPositionBlocked(ex, ey, false, null)
         )
     }
 

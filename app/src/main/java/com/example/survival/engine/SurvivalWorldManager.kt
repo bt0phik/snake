@@ -649,6 +649,8 @@ class SurvivalWorldManager(
                             cabin.floorColorArgb
                         }
                         pts.add(SurvivalMinimapPoint(dx, dy, c, 1))
+                    } else if (isDungeonStructureWallAt(gx, gy)) {
+                        pts.add(SurvivalMinimapPoint(dx, dy, 0xFF5A4E6E.toInt(), 1))
                     } else {
                         pts.add(SurvivalMinimapPoint(dx, dy, surfaceTileArgb(gx, gy), 0))
                     }
@@ -992,6 +994,125 @@ class SurvivalWorldManager(
             dungeonType = dType,
             entranceStyle = eStyle
         )
+    }
+
+    /**
+     * Returns verified dungeon entrance centers whose monumental solid building footprint
+     * can intersect the given world tile bounding box.
+     */
+    fun getNearbyDungeonCenters(minGx: Int, maxGx: Int, minGy: Int, maxGy: Int): List<GridPos> {
+        val result = ArrayList<GridPos>(2)
+        val qMinX = minGx - 6
+        val qMaxX = maxGx + 6
+        val qMinY = minGy - 3
+        val qMaxY = maxGy + 6
+        fun check(gx: Int, gy: Int) {
+            if (gx in qMinX..qMaxX && gy in qMinY..qMaxY && getDungeonEntranceAt(gx, gy) != null) {
+                if (result.none { it.x == gx && it.y == gy }) {
+                    result.add(GridPos(gx, gy))
+                }
+            }
+        }
+        check(starterDungeon1.pos.x, starterDungeon1.pos.y)
+        check(starterDungeon2.pos.x, starterDungeon2.pos.y)
+        val minDsx = Math.floorDiv(qMinX, DUNGEON_SECTOR_SIZE)
+        val maxDsx = Math.floorDiv(qMaxX, DUNGEON_SECTOR_SIZE)
+        val minDsy = Math.floorDiv(qMinY, DUNGEON_SECTOR_SIZE)
+        val maxDsy = Math.floorDiv(qMaxY, DUNGEON_SECTOR_SIZE)
+        for (dsy in minDsy..maxDsy) {
+            for (dsx in minDsx..maxDsx) {
+                val cand = dungeonCandidatePosInSector(dsx, dsy) ?: continue
+                check(cand.x, cand.y)
+            }
+        }
+        return result
+    }
+
+    private fun isInsideDungeonSolidTile(gx: Int, gy: Int, d: GridPos): Boolean {
+        val rx = gx - d.x
+        val ry = gy - d.y
+        // Solid overhanging roof & rear building + flaring wing walls
+        if (rx in -5..5 && ry in -5..-1) return true
+        // Doorway left/right solid facade jambs (center x == 0 stays open so player walks straight in)
+        if (ry == 0 && (rx == -2 || rx == -1 || rx == 1 || rx == 2)) return true
+        // Twin flanking guardian pillars beside the stairs
+        if (ry == 1 && (rx == -2 || rx == 2)) return true
+        return false
+    }
+
+    fun isDungeonStructureWallAt(gx: Int, gy: Int): Boolean {
+        val dungeons = getNearbyDungeonCenters(gx, gy, gx, gy)
+        for (d in dungeons) {
+            if (isInsideDungeonSolidTile(gx, gy, d)) return true
+        }
+        return false
+    }
+
+    /**
+     * Exact solid AABBs (minX, maxX, minY, maxY) matching [drawMonumentalBiomeDungeonBase] and
+     * [drawMonumentalBiomeDungeonRoof] 1:1. Leaves the staircase and doorway alcove fully walkable.
+     */
+    private fun forEachDungeonSolidBox(dx: Float, dy: Float, action: (Float, Float, Float, Float) -> Unit) {
+        // 1. Massive overhanging canopy roof + wing walls + rear central chamber (solid house body)
+        action(dx - 4.88f, dx + 4.88f, dy - 4.70f, dy - 2.25f)
+        action(dx - 4.86f, dx + 4.86f, dy - 2.55f, dy - 0.18f)
+        // 2. Left & right door jambs framing the recessed entrance (gap [-0.82..+0.82] stays wide open)
+        action(dx - 1.88f, dx - 0.82f, dy - 0.22f, dy + 0.22f)
+        action(dx + 0.82f, dx + 1.88f, dy - 0.22f, dy + 0.22f)
+        // 3. Twin flanking guardian pillars (mushrooms / lanterns / obelisks) beside stairs
+        action(dx - 2.24f, dx - 1.44f, dy + 0.44f, dy + 1.24f)
+        action(dx + 1.44f, dx + 2.24f, dy + 0.44f, dy + 1.24f)
+    }
+
+    private fun resolveDungeonBoxPush(
+        cxIn: Float,
+        cyIn: Float,
+        radius: Float,
+        d: GridPos
+    ): Pair<Float, Float> {
+        var cx = cxIn
+        var cy = cyIn
+        val dx = d.x.toFloat()
+        val dy = d.y.toFloat()
+        // Outer compound bounds used strictly if a resumed save starts deep inside the structure
+        val outerMinX = dx - 4.88f
+        val outerMaxX = dx + 4.88f
+        val outerMinY = dy - 4.70f
+        val outerMaxY = dy - 0.18f
+
+        forEachDungeonSolidBox(dx, dy) { minX, maxX, minY, maxY ->
+            val closestX = cx.coerceIn(minX, maxX)
+            val closestY = cy.coerceIn(minY, maxY)
+            val vx = cx - closestX
+            val vy = cy - closestY
+            val distSq = vx * vx + vy * vy
+            if (distSq < radius * radius) {
+                if (distSq > 1e-6f) {
+                    val dist = kotlin.math.sqrt(distSq)
+                    val push = radius - dist + 0.002f
+                    cx += (vx / dist) * push
+                    cy += (vy / dist) * push
+                } else {
+                    // Deep inside solid dungeon building: eject smoothly out toward nearest exterior side
+                    val isUpperBody = maxY <= dy - 0.15f
+                    val eMinX = if (isUpperBody) outerMinX else minX
+                    val eMaxX = if (isUpperBody) outerMaxX else maxX
+                    val eMinY = if (isUpperBody) outerMinY else minY
+                    val eMaxY = if (isUpperBody) outerMaxY else maxY
+                    val dLeft = abs(cx - eMinX)
+                    val dRight = abs(eMaxX - cx)
+                    val dTop = abs(cy - eMinY)
+                    val dBottom = abs(eMaxY - cy)
+                    when (minOf(dLeft, dRight, dTop, dBottom)) {
+                        dLeft -> cx = eMinX - radius - 0.01f
+                        dRight -> cx = eMaxX + radius + 0.01f
+                        dTop -> cy = eMinY - radius - 0.01f
+                        else -> cy = eMaxY + radius + 0.01f
+                    }
+                }
+            }
+        }
+        return cx to cy
     }
 
     // ---- Evolution Shrines (Special World Locations for Snake Evolution) ----
@@ -1496,6 +1617,7 @@ class SurvivalWorldManager(
                 return 0.48f
             }
         } else {
+            if (isDungeonStructureWallAt(gx, gy)) return 0.48f
             val cabin = getSurfaceCabinForTile(gx, gy)
             if (cabin != null) {
                 val p = GridPos(gx, gy)
@@ -1543,6 +1665,7 @@ class SurvivalWorldManager(
                 return true
             }
         } else {
+            if (isDungeonStructureWallAt(gx, gy)) return true
             val cabin = getSurfaceCabinForTile(gx, gy)
             if (cabin != null && GridPos(gx, gy) in cabin.wallPositions) return true
         }
@@ -1682,7 +1805,13 @@ class SurvivalWorldManager(
                 it.regrowthRemainingSec <= 0f
         }
 
-        repeat(3) {
+        val nearbyDungeons = if (!isUnderground) {
+            getNearbyDungeonCenters(searchMinGx, searchMaxGx, searchMinGy, searchMaxGy)
+        } else {
+            emptyList()
+        }
+
+        repeat(4) {
             val baseGx = cx.roundToInt()
             val baseGy = cy.roundToInt()
             // 1. Standard 1x1 cell obstacles (walls, cabins, structures, shrines, 1x1 nodes)
@@ -1762,6 +1891,13 @@ class SurvivalWorldManager(
                     }
                 }
             }
+
+            // 3. Solid monumental biome dungeon structures (roof, wing walls, jambs, flanking pillars)
+            for (d in nearbyDungeons) {
+                val pushed = resolveDungeonBoxPush(cx, cy, radius, d)
+                cx = pushed.first
+                cy = pushed.second
+            }
         }
         return cx to cy
     }
@@ -1809,6 +1945,24 @@ class SurvivalWorldManager(
             val minDist = cornerR + radius
             if (dx * dx + dy * dy < minDist * minDist) {
                 return true
+            }
+        }
+        if (!isUnderground) {
+            val nearbyDungeons = getNearbyDungeonCenters(baseGx - 1, baseGx + 1, baseGy - 1, baseGy + 1)
+            for (d in nearbyDungeons) {
+                var hit = false
+                forEachDungeonSolidBox(d.x.toFloat(), d.y.toFloat()) { minX, maxX, minY, maxY ->
+                    if (!hit) {
+                        val closestX = fx.coerceIn(minX, maxX)
+                        val closestY = fy.coerceIn(minY, maxY)
+                        val dx = fx - closestX
+                        val dy = fy - closestY
+                        if (dx * dx + dy * dy < radius * radius) {
+                            hit = true
+                        }
+                    }
+                }
+                if (hit) return true
             }
         }
         return false

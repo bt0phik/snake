@@ -315,7 +315,7 @@ fun SurvivalCanvas(
                 ResourceNodeType.UNDERGROUND_ENTRANCE -> {
                     val doorOpen = renderState.dungeonDoorOpenStates[node.id] ?: 0f
                     val biome = getSurfaceBiomeAt(node.gx, node.gy)
-                    drawMonumentalBiomeDungeonEntrance(node, biome, nx, ny, cellSize, renderState.elapsedTime, doorOpen)
+                    drawMonumentalBiomeDungeonBase(node, biome, nx, ny, cellSize, renderState.elapsedTime, doorOpen)
                 }
                 ResourceNodeType.EVOLUTION_SHRINE -> {
                     drawEvolutionShrineNode(
@@ -527,11 +527,18 @@ fun SurvivalCanvas(
             }
         }
 
-        // 9.5 Cutaway Roofs for Surface Cabins (solid when outside, fades cleanly upon entry)
+        // 9.5 Cutaway Roofs for Surface Cabins & Monumental Biome Dungeons (solid outside, fades upon entry)
         if (!renderState.isUnderground) {
             val headPt = renderState.snakePoints.firstOrNull()
             for (cabin in renderState.visibleCabins) {
                 drawEnclosedCabinRoof(cabin, headPt, halfW, halfH, camX, camY, cellSize)
+            }
+            for (node in renderState.visibleNodes) {
+                if (node.type != ResourceNodeType.UNDERGROUND_ENTRANCE) continue
+                val nx = halfW + (node.centerX() - camX) * cellSize
+                val ny = halfH + (node.centerY() - camY) * cellSize
+                val biome = getSurfaceBiomeAt(node.gx, node.gy)
+                drawMonumentalBiomeDungeonRoof(node, biome, headPt, nx, ny, cellSize, renderState.elapsedTime)
             }
         }
 
