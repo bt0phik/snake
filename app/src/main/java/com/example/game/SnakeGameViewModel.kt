@@ -554,6 +554,9 @@ class SnakeGameViewModel(
     fun getVisibleSecretsForRender(minGx: Int, maxGx: Int, minGy: Int, maxGy: Int): List<SecretItem> =
         worldRepo.getVisibleSecrets(minGx, maxGx, minGy, maxGy)
 
+    fun getVisibleStructuresForRender(minGx: Int, maxGx: Int, minGy: Int, maxGy: Int): List<com.example.world.ClassicStructureLayout> =
+        worldRepo.getVisibleClassicStructures(minGx, maxGx, minGy, maxGy)
+
     private fun startLoop() {
         gameLoopJob?.cancel()
         gameLoopJob = viewModelScope.launch {
@@ -719,6 +722,10 @@ class SnakeGameViewModel(
                 triggerGameOver("Столкновение с препятствием")
                 return false
             }
+        }
+        if (worldRepo.isStructureWallAt(nextHead.x, nextHead.y) && !noWallsMode && !rainbowImmune) {
+            triggerGameOver("Столкновение со стеной")
+            return false
         }
 
         prevSegments = snakeSegments.toMutableList()
@@ -1151,6 +1158,7 @@ class SnakeGameViewModel(
         if (key in snakeBodySet) return true
         if (prevSegments.any { it.x == gx && it.y == gy }) return true
         if (worldRepo.hasAppleAt(gx, gy)) return true
+        if (worldRepo.isInsideStructureClearing(gx, gy)) return true
         val head = snakeSegments.firstOrNull()
         if (head != null && isWithinFrontSafeZone(gx, gy, head, currentDir, forwardBlocks = 5)) return true
         return false

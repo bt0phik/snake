@@ -42,7 +42,7 @@ class WorldChunk(
 }
 
 class WorldGenerator(
-    private val seed: Long = FIXED_WORLD_SEED,
+    val seed: Long = FIXED_WORLD_SEED,
     private val worldGenVersion: Int = 1,
     private val smallBiomes: Boolean = false,
     private val noObstacles: Boolean = false

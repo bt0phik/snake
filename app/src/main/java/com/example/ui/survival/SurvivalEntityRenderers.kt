@@ -38,6 +38,7 @@ import com.example.survival.model.SurfaceCabinLayout
 import com.example.survival.model.SurfaceStructureType
 import com.example.survival.model.SurvivalItemType
 import com.example.survival.model.WorldDropItem
+import com.example.ui.components.drawThematicEntranceSteps
 import com.example.world.WorldNoise
 import kotlin.math.PI
 import kotlin.math.abs
@@ -1011,6 +1012,28 @@ fun DrawScope.drawEnclosedCabinInterior(
         }
     }
 
+    // 1.5. Thematic exterior entrance steps right outside the cabin doorway
+    val (stepDx, stepDy) = when (cabin.doorSide) {
+        0 -> 0 to -1
+        1 -> 1 to 0
+        2 -> 0 to 1
+        else -> -1 to 0
+    }
+    val stepLeft = halfW + (cabin.doorwayPos.x + stepDx - camX) * cell - cell * 0.5f
+    val stepTop = halfH + (cabin.doorwayPos.y + stepDy - camY) * cell - cell * 0.5f
+    drawThematicEntranceSteps(
+        tileLeft = stepLeft,
+        tileTop = stepTop,
+        cell = cell,
+        doorSide = cabin.doorSide,
+        baseColor = lerpRendererColor(wallCol, Color.White, 0.14f),
+        accentColor = Color(0xFFFFE599),
+        time = time,
+        drawGuideChevron = true,
+        isLanternSideLeft = true,
+        isLanternSideRight = true
+    )
+
     // 2. Interior furniture
     for ((pos, kind) in cabin.furniture) {
         val cx = halfW + (pos.x - camX) * cell
@@ -1093,12 +1116,16 @@ fun DrawScope.drawEnclosedCabinRoof(
     val maxX = cabin.maxX
     val minY = cabin.minY
     val maxY = cabin.maxY
-    val isInsideOrDoorway = snakeHead != null && (
-        GridPos(snakeHead.x.roundToInt(), snakeHead.y.roundToInt()) in cabin.floorPositions ||
-            hypot(snakeHead.x - cabin.doorwayPos.x, snakeHead.y - cabin.doorwayPos.y) <= 0.68f
-        )
-
-    val roofAlpha = if (isInsideOrDoorway) 0.12f else 0.90f
+    val isInside = snakeHead != null && GridPos(snakeHead.x.roundToInt(), snakeHead.y.roundToInt()) in cabin.floorPositions
+    val doorDist = if (snakeHead != null) hypot(snakeHead.x - cabin.doorwayPos.x, snakeHead.y - cabin.doorwayPos.y) else 99f
+    val roofAlpha = when {
+        isInside -> 0.10f
+        doorDist < 1.35f -> {
+            val t = ((doorDist - 0.55f) / 0.80f).coerceIn(0f, 1f)
+            0.10f + (0.90f - 0.10f) * t
+        }
+        else -> 0.90f
+    }
     val roofCol = Color(cabin.roofColorArgb)
     val roofShade = lerpRendererColor(roofCol, Color.Black, 0.24f)
     val roofHighlight = lerpRendererColor(roofCol, Color.White, 0.18f)
@@ -1617,28 +1644,65 @@ fun DrawScope.drawBiomeStylizedTree(
             drawCircle(Color(0xFFFFC107), cell * 0.05f, Offset(cx + cell * 0.14f, cy + cell * 0.06f - dropBob))
         }
         BiomeType.BAMBOO_GROVE -> {
-            // Segmented tall jade bamboo grove scaled to multi-tile footprint
-            val sway = sin(time * 1.9f + node.gx * 0.5f) * cell * 0.025f
-            val stalkDark = Color(0xFF247548)
-            val stalkLight = Color(0xFF49B573)
-            val nodeRing = Color(0xFF1A5233)
-            val stalkOffsets = if (footprintAvg >= 1.7f) floatArrayOf(-0.24f, -0.07f, 0.10f, 0.25f) else floatArrayOf(-0.15f, 0.03f, 0.18f)
+            // Lush glossy multi-culm jade bamboo grove with raised nodes & radiating pointed leaf sprays
+            val sway = sin(time * 1.9f + node.gx * 0.5f) * cell * 0.032f
+            val baseY = cy + cell * 0.28f * scale
+            drawOval(Color(0xFF285C37).copy(alpha = 0.88f), Offset(cx - cell * 0.34f * scale, cy + cell * 0.12f * scale), Size(cell * 0.68f * scale, cell * 0.22f * scale))
+            drawOval(Color(0xFF478F52).copy(alpha = 0.82f), Offset(cx - cell * 0.26f * scale, cy + cell * 0.14f * scale), Size(cell * 0.44f * scale, cell * 0.13f * scale))
+
+            val stalkOffsets = if (footprintAvg >= 1.7f) floatArrayOf(-0.26f, -0.10f, 0.04f, 0.18f, 0.30f) else floatArrayOf(-0.20f, -0.04f, 0.10f, 0.22f)
             stalkOffsets.forEachIndexed { idx, ox ->
-                val sx = cx + ox * cell * scale
-                val h = cell * (0.58f + (idx % 2) * 0.12f) * scale
-                val w = cell * (0.085f + if (idx == 1) 0.015f else 0f) * scale.coerceAtMost(1.85f)
-                val col = if (idx % 2 == 0) stalkDark else stalkLight
-                drawRoundRect(col, Offset(sx - w * 0.5f + sway * 0.4f, cy + cell * 0.22f * scale - h), Size(w, h), CornerRadius(w * 0.38f))
-                // Bamboo horizontal culm rings
+                val isBack = idx == 0 || idx == stalkOffsets.lastIndex
+                val bx = cx + ox * cell * scale
+                val h = cell * (0.56f + ((idx * 3) % 3) * 0.09f) * scale
+                val topX = bx + (ox * 0.18f) * cell * scale + sway * (if (isBack) 0.55f else 1.0f)
+                val topY = baseY - h
+                val halfW = cell * (0.045f + if (idx == 2) 0.01f else 0f) * scale.coerceAtMost(1.85f)
+                val stalkDark = if (isBack) Color(0xFF1E5E39) else Color(0xFF2C8A52)
+                val stalkMid = if (isBack) Color(0xFF318A56) else Color(0xFF52BD76)
+                val stalkSpec = if (isBack) Color(0xFF69C78A) else Color(0xFFB5F2BE)
+
+                val p = Path().apply {
+                    moveTo(bx - halfW, baseY)
+                    quadraticTo((bx + topX) * 0.5f - halfW * 1.1f, (baseY + topY) * 0.5f, topX - halfW * 0.85f, topY)
+                    lineTo(topX + halfW * 0.85f, topY)
+                    quadraticTo((bx + topX) * 0.5f + halfW * 1.1f, (baseY + topY) * 0.5f, bx + halfW, baseY)
+                    close()
+                }
+                drawPath(
+                    path = p,
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(stalkDark, stalkMid, stalkSpec, stalkDark),
+                        startX = bx - halfW,
+                        endX = bx + halfW
+                    )
+                )
                 for (seg in 1..3) {
-                    val ry = cy + cell * 0.22f * scale - h * (seg / 4f)
-                    drawLine(nodeRing, Offset(sx - w * 0.55f + sway * 0.3f, ry), Offset(sx + w * 0.55f + sway * 0.3f, ry), (cell * 0.026f).coerceAtLeast(1.2f), StrokeCap.Round)
+                    val t = seg / 4f
+                    val ry = baseY - h * t
+                    val rx = bx + (topX - bx) * t
+                    drawLine(Color(0xFF154228), Offset(rx - halfW * 1.25f, ry), Offset(rx + halfW * 1.25f, ry), (cell * 0.028f).coerceAtLeast(1.2f), StrokeCap.Round)
+                    drawLine(Color(0xFFCFF5C1), Offset(rx - halfW * 1.05f, ry - cell * 0.014f), Offset(rx + halfW * 1.05f, ry - cell * 0.014f), (cell * 0.018f).coerceAtLeast(0.9f), StrokeCap.Round)
+                }
+
+                // Pointed radiating leaf blades at top of each culm
+                val angles = if (idx % 2 == 0) floatArrayOf(-155f, -120f, -40f) else floatArrayOf(-142f, -88f, -20f)
+                for (la in angles) {
+                    val rad = la * (PI.toFloat() / 180f)
+                    val len = cell * 0.24f * scale
+                    val tipX = topX + cos(rad) * len
+                    val tipY = topY + sin(rad) * len * 0.82f
+                    val px = -sin(rad) * cell * 0.048f * scale
+                    val py = cos(rad) * cell * 0.048f * scale
+                    val blade = Path().apply {
+                        moveTo(topX, topY)
+                        quadraticTo((topX + tipX) * 0.5f + px, (topY + tipY) * 0.5f + py, tipX, tipY)
+                        quadraticTo((topX + tipX) * 0.5f - px, (topY + tipY) * 0.5f - py, topX, topY)
+                        close()
+                    }
+                    drawPath(blade, if (la < -90f) Color(0xFF2D8E52) else Color(0xFF5DD484))
                 }
             }
-            // Feathery jade top canopy
-            drawCircle(Color(0xFF2E8B57), cell * 0.27f * scale, Offset(cx - cell * 0.06f * scale + sway, cy - cell * 0.24f * scale))
-            drawCircle(Color(0xFF59C480), cell * 0.20f * scale, Offset(cx + cell * 0.12f * scale + sway, cy - cell * 0.26f * scale))
-            drawCircle(Color(0xFFA8F0B4).copy(alpha = 0.72f), cell * 0.10f * scale, Offset(cx - cell * 0.12f * scale + sway, cy - cell * 0.30f * scale))
         }
         BiomeType.SULFUR_SPRINGS -> {
             // Tiered golden travertine fumarole cone with steaming turquoise crater

@@ -1115,7 +1115,7 @@ class SurvivalWorldManager(
         }
 
         val h = abs((anchorGx * 73856093L xor anchorGy * 19349663L xor seedMix(911L)).toInt())
-        val spawnThreshold = if (worldGenVersion >= 2) 26 + posMod(seedMix(919L), 11) else 30
+        val spawnThreshold = if (worldGenVersion >= 2) 62 + posMod(seedMix(919L), 11) else 66
         if (h % 100 >= spawnThreshold) {
             synchronized(terrainLock) { cabinSectorCache[key] = null }
             return null
@@ -2214,7 +2214,7 @@ class SurvivalWorldManager(
     companion object {
         const val DUNGEON_SECTOR_SIZE = 72
         const val SHRINE_SECTOR_SIZE = 56
-        const val CABIN_SECTOR_SIZE = 40
+        const val CABIN_SECTOR_SIZE = 30
         const val CABIN_HALF_SECTOR = CABIN_SECTOR_SIZE / 2
 
         const val MAP_COLOR_DUNGEON_ENTRANCE = 0xFFB37FFF.toInt()

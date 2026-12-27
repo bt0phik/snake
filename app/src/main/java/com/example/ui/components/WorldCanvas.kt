@@ -42,6 +42,7 @@ import com.example.model.SnakeSkin
 import com.example.ui.survival.drawBambooGroundFlora
 import com.example.ui.survival.drawSulfurGroundPools
 import com.example.ui.survival.drawSwampWaterAndFlora
+import com.example.world.ClassicStructureLayout
 import com.example.world.TileData
 import kotlin.math.PI
 import kotlin.math.abs
@@ -60,7 +61,8 @@ fun WorldCanvas(
     onDirectionSwipe: (Direction) -> Unit,
     modifier: Modifier = Modifier,
     skinStyle: SnakeRenderStyle = SnakeRenderStyle.SEGMENTED,
-    onDoubleTapBarrier: () -> Unit = {}
+    onDoubleTapBarrier: () -> Unit = {},
+    getVisibleStructures: (Int, Int, Int, Int) -> List<ClassicStructureLayout> = { _, _, _, _ -> emptyList() }
 ) {
     val targetAngle = when (renderState.direction) {
         Direction.RIGHT -> 0f
@@ -88,6 +90,8 @@ fun WorldCanvas(
     val effectiveHeadAngleDeg = if (isCrashState) targetAngle else smoothHeadAngleDeg
 
     val latestOnDoubleTapBarrier by rememberUpdatedState(onDoubleTapBarrier)
+    val roofAlphaCache = remember { HashMap<String, Float>(16) }
+    val lastRoofTimeRef = remember { FloatArray(1) { renderState.elapsedTime } }
 
     Canvas(
         modifier = modifier
@@ -213,6 +217,13 @@ fun WorldCanvas(
             }
         }
 
+        // 1.5. Classic Thematic Structures: exterior entrance steps & cozy walkable interiors
+        val visibleStructures = getVisibleStructures(minGx - 2, maxGx + 2, minGy - 2, maxGy + 2)
+        for (st in visibleStructures) {
+            drawClassicStructureExteriorSteps(st, halfW, halfH, camX, camY, cellSize, renderState.elapsedTime)
+            drawClassicStructureInterior(st, halfW, halfH, camX, camY, cellSize, renderState.elapsedTime)
+        }
+
         // 2. World Secrets
         val secrets = getVisibleSecrets(minGx, maxGx, minGy, maxGy)
         for (secret in secrets) {
@@ -286,6 +297,40 @@ fun WorldCanvas(
                 camX = camX,
                 camY = camY,
                 cell = cellSize
+            )
+        }
+
+        // 7.5. Structure Roofs (smoothly fade transparent when the snake approaches steps or enters!)
+        val roofDt = (renderState.elapsedTime - lastRoofTimeRef[0]).coerceIn(0f, 0.1f)
+        lastRoofTimeRef[0] = renderState.elapsedTime
+        val headSeg = renderState.snakeSegments.firstOrNull()
+        val prevHeadSeg = renderState.prevSnakeSegments.firstOrNull() ?: headSeg
+        val interpHeadX = if (headSeg != null && prevHeadSeg != null) {
+            prevHeadSeg.x + (headSeg.x - prevHeadSeg.x) * renderState.moveProgress.coerceIn(0f, 1f)
+        } else null
+        val interpHeadY = if (headSeg != null && prevHeadSeg != null) {
+            prevHeadSeg.y + (headSeg.y - prevHeadSeg.y) * renderState.moveProgress.coerceIn(0f, 1f)
+        } else null
+        for (st in visibleStructures) {
+            val isSnakeInside = (interpHeadX != null && interpHeadY != null &&
+                (st.isNearEntrance(interpHeadX, interpHeadY, maxDist = 1.25f) ||
+                    st.containsInteriorOrEntrance(headSeg!!.x, headSeg.y))) ||
+                renderState.snakeSegments.any { seg -> st.containsInteriorOrEntrance(seg.x, seg.y) }
+            val targetAlpha = if (isSnakeInside) 0.08f else 0.94f
+            val prevAlpha = roofAlphaCache[st.id] ?: targetAlpha
+            val speed = if (isSnakeInside) 11f else 6.5f
+            val blend = (roofDt * speed).coerceIn(0f, 1f)
+            val nextAlpha = if (roofDt <= 0.0001f) targetAlpha else prevAlpha + (targetAlpha - prevAlpha) * blend
+            roofAlphaCache[st.id] = nextAlpha
+            drawClassicStructureRoof(
+                s = st,
+                halfW = halfW,
+                halfH = halfH,
+                camX = camX,
+                camY = camY,
+                cell = cellSize,
+                roofAlpha = nextAlpha,
+                time = renderState.elapsedTime
             )
         }
 
@@ -1226,40 +1271,154 @@ internal fun DrawScope.drawClassicObstacle(
             drawCircle(Color(0xFFFFDF73), cell * 0.15f, Offset(cx - cell * 0.10f, cy - cell * 0.16f))
         }
         ObstacleType.BAMBOO_CLUSTER -> {
-            val sway = sin(time * 2.0f + variant * 6f) * cell * 0.025f
-            val offsets = floatArrayOf(-0.18f, 0.0f, 0.18f)
-            offsets.forEachIndexed { idx, ox ->
-                val sx = cx + ox * cell
-                val h = cell * (if (idx == 1) 0.66f else 0.56f)
-                val w = cell * 0.10f
-                val col = if (idx % 2 == 0) Color(0xFF247548) else Color(0xFF49B573)
-                drawRoundRect(col, Offset(sx - w * 0.5f + sway * 0.4f, cy + cell * 0.26f - h), Size(w, h), CornerRadius(w * 0.35f))
-                drawRoundRect(outlineColor, Offset(sx - w * 0.5f + sway * 0.4f, cy + cell * 0.26f - h), Size(w, h), CornerRadius(w * 0.35f), style = outlineStroke)
-                for (seg in 1..2) {
-                    val ry = cy + cell * 0.26f - h * (seg / 3f)
-                    drawLine(Color(0xFF174F31), Offset(sx - w * 0.55f + sway * 0.3f, ry), Offset(sx + w * 0.55f + sway * 0.3f, ry), (cell * 0.028f).coerceAtLeast(1.2f), StrokeCap.Round)
+            val sway = sin(time * 2.0f + variant * 6.2f) * cell * 0.032f
+            val culmBaseY = cy + cell * 0.28f
+
+            // Grounded mossy earth mound with soft shade
+            drawOval(Color.Black.copy(alpha = 0.20f), Offset(cx - cell * 0.36f, cy + cell * 0.14f), Size(cell * 0.72f, cell * 0.26f))
+            drawOval(Color(0xFF285C37), Offset(cx - cell * 0.32f, cy + cell * 0.10f), Size(cell * 0.64f, cell * 0.24f))
+            drawOval(Color(0xFF478F52), Offset(cx - cell * 0.26f, cy + cell * 0.11f), Size(cell * 0.44f, cell * 0.15f))
+
+            // 5 depth-layered curved bamboo culms with raised pale nodes & glossy sheen
+            val oxArr = floatArrayOf(-0.22f, 0.22f, -0.10f, 0.11f, 0.0f)
+            val hArr = floatArrayOf(0.56f, 0.54f, 0.64f, 0.60f, 0.70f)
+            val wArr = floatArrayOf(0.088f, 0.085f, 0.098f, 0.092f, 0.108f)
+            val tiltArr = floatArrayOf(-0.06f, 0.07f, -0.02f, 0.03f, 0.0f)
+            val backArr = booleanArrayOf(true, true, false, false, false)
+            for (idx in oxArr.indices) {
+                val ox = oxArr[idx]
+                val h = hArr[idx]
+                val w = wArr[idx]
+                val tilt = tiltArr[idx]
+                val back = backArr[idx]
+                val bx = cx + ox * cell
+                val topX = bx + tilt * cell + sway * (if (back) 0.55f else 1.0f)
+                val topY = culmBaseY - h * cell
+                val halfStalkW = w * cell * 0.5f
+                val stalkDark = if (back) Color(0xFF1F633C) else Color(0xFF2D8C54)
+                val stalkMid = if (back) Color(0xFF338C58) else Color(0xFF52BD76)
+                val stalkSpec = if (back) Color(0xFF69C78A) else Color(0xFFB5F2BE)
+
+                val stalkPath = Path().apply {
+                    moveTo(bx - halfStalkW, culmBaseY)
+                    quadraticTo((bx + topX) * 0.5f - halfStalkW * 1.15f, (culmBaseY + topY) * 0.5f, topX - halfStalkW * 0.85f, topY)
+                    lineTo(topX + halfStalkW * 0.85f, topY)
+                    quadraticTo((bx + topX) * 0.5f + halfStalkW * 1.15f, (culmBaseY + topY) * 0.5f, bx + halfStalkW, culmBaseY)
+                    close()
+                }
+                drawPath(
+                    path = stalkPath,
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(stalkDark, stalkMid, stalkSpec, stalkDark),
+                        startX = bx - halfStalkW,
+                        endX = bx + halfStalkW
+                    )
+                )
+                drawPath(stalkPath, outlineColor, style = Stroke(width = (cell * 0.028f).coerceAtLeast(1.1f), join = StrokeJoin.Round))
+
+                // Raised pale bamboo culm node rings
+                val rings = if (h > 0.62f) 3 else 2
+                for (seg in 1..rings) {
+                    val t = seg.toFloat() / (rings + 0.5f)
+                    val ry = culmBaseY - h * cell * t
+                    val rx = bx + (topX - bx) * t
+                    drawLine(
+                        color = Color(0xFF17452B),
+                        start = Offset(rx - halfStalkW * 1.25f, ry + cell * 0.008f),
+                        end = Offset(rx + halfStalkW * 1.25f, ry + cell * 0.008f),
+                        strokeWidth = (cell * 0.030f).coerceAtLeast(1.3f),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = Color(0xFFCFF5C1),
+                        start = Offset(rx - halfStalkW * 1.1f, ry - cell * 0.012f),
+                        end = Offset(rx + halfStalkW * 1.1f, ry - cell * 0.012f),
+                        strokeWidth = (cell * 0.019f).coerceAtLeast(0.9f),
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Pointed radiating bamboo leaf sprays (no more solid circles!)
+                val leafAngles = if (idx % 2 == 0) floatArrayOf(-155f, -125f, -45f, -18f) else floatArrayOf(-142f, -95f, -55f, -12f)
+                for (la in leafAngles) {
+                    val rad = la * (PI.toFloat() / 180f)
+                    val len = cell * (0.20f + ((idx + abs(la.toInt())) % 3) * 0.045f)
+                    val tipX = topX + cos(rad) * len
+                    val tipY = topY + sin(rad) * len * 0.85f
+                    val perpX = -sin(rad) * cell * 0.048f
+                    val perpY = cos(rad) * cell * 0.048f
+                    val midX = (topX + tipX) * 0.5f
+                    val midY = (topY + tipY) * 0.5f
+                    val blade = Path().apply {
+                        moveTo(topX, topY)
+                        quadraticTo(midX + perpX, midY + perpY, tipX, tipY)
+                        quadraticTo(midX - perpX, midY - perpY, topX, topY)
+                        close()
+                    }
+                    val bladeCol = if (la < -90f) Color(0xFF2D8E52) else Color(0xFF5BD182)
+                    drawPath(blade, if (back) bladeCol.copy(alpha = 0.86f) else bladeCol)
+                    drawPath(blade, outlineColor.copy(alpha = 0.72f), style = Stroke(width = (cell * 0.018f).coerceAtLeast(0.8f)))
                 }
             }
-            drawCircle(Color(0xFF2E8B57), cell * 0.25f, Offset(cx - cell * 0.05f + sway, cy - cell * 0.24f))
-            drawCircle(outlineColor, cell * 0.25f, Offset(cx - cell * 0.05f + sway, cy - cell * 0.24f), style = outlineStroke)
-            drawCircle(Color(0xFF66CF8C), cell * 0.16f, Offset(cx + cell * 0.11f + sway, cy - cell * 0.26f))
+            // Tiny jade sprout at foreground base
+            drawCircle(Color(0xFF9DF0A8), cell * 0.04f, Offset(cx - cell * 0.16f, cy + cell * 0.18f))
+            drawCircle(Color(0xFF7AD990), cell * 0.032f, Offset(cx + cell * 0.19f, cy + cell * 0.20f))
         }
         ObstacleType.STONE_LANTERN -> {
-            val glow = 0.72f + 0.28f * sin(time * 2.5f + variant * 6f)
+            val glow = 0.74f + 0.26f * sin(time * 2.6f + variant * 6f)
+            // Warm paper-lantern aura radiating onto surrounding moss
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFFFD873).copy(alpha = 0.44f * glow), Color.Transparent),
-                    center = Offset(cx, cy - cell * 0.04f),
-                    radius = cell * 0.56f
+                    colors = listOf(
+                        Color(0xFFFFE07A).copy(alpha = 0.54f * glow),
+                        Color(0xFFFF9E3B).copy(alpha = 0.20f * glow),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy - cell * 0.06f),
+                    radius = cell * 0.68f
                 ),
-                radius = cell * 0.56f,
-                center = Offset(cx, cy - cell * 0.04f)
+                radius = cell * 0.68f,
+                center = Offset(cx, cy - cell * 0.06f)
             )
-            drawRoundRect(Color(0xFF6E7F73), Offset(cx - cell * 0.15f, cy - cell * 0.12f), Size(cell * 0.30f, cell * 0.42f), CornerRadius(cell * 0.06f))
-            drawRoundRect(outlineColor, Offset(cx - cell * 0.15f, cy - cell * 0.12f), Size(cell * 0.30f, cell * 0.42f), CornerRadius(cell * 0.06f), style = outlineStroke)
-            drawRoundRect(Color(0xFF536358), Offset(cx - cell * 0.30f, cy - cell * 0.30f), Size(cell * 0.60f, cell * 0.19f), CornerRadius(cell * 0.08f))
-            drawRoundRect(outlineColor, Offset(cx - cell * 0.30f, cy - cell * 0.30f), Size(cell * 0.60f, cell * 0.19f), CornerRadius(cell * 0.08f), style = outlineStroke)
-            drawCircle(Color(0xFFFFE799), cell * 0.085f, Offset(cx, cy - cell * 0.02f))
+            // Grounded shadow + stepped mossy granite base (kiso)
+            drawOval(Color.Black.copy(alpha = 0.22f), Offset(cx - cell * 0.30f, cy + cell * 0.19f), Size(cell * 0.60f, cell * 0.19f))
+            drawRoundRect(Color(0xFF5C6961), Offset(cx - cell * 0.24f, cy + cell * 0.12f), Size(cell * 0.48f, cell * 0.16f), CornerRadius(cell * 0.05f))
+            drawRoundRect(outlineColor, Offset(cx - cell * 0.24f, cy + cell * 0.12f), Size(cell * 0.48f, cell * 0.16f), CornerRadius(cell * 0.05f), style = outlineStroke)
+
+            // Carved stone pillar (sao)
+            drawRoundRect(Color(0xFF7A877E), Offset(cx - cell * 0.11f, cy - cell * 0.02f), Size(cell * 0.22f, cell * 0.16f), CornerRadius(cell * 0.04f))
+            drawRoundRect(outlineColor, Offset(cx - cell * 0.11f, cy - cell * 0.02f), Size(cell * 0.22f, cell * 0.16f), CornerRadius(cell * 0.04f), style = outlineStroke)
+
+            // Hollowed glowing firebox (hibukuro) with delicate lattice bars
+            drawRoundRect(Color(0xFFFFE585), Offset(cx - cell * 0.16f, cy - cell * 0.20f), Size(cell * 0.32f, cell * 0.20f), CornerRadius(cell * 0.05f))
+            drawCircle(Color(0xFFFFFFD6).copy(alpha = 0.90f * glow), cell * 0.09f, Offset(cx, cy - cell * 0.10f))
+            drawLine(Color(0xFF4A544E), Offset(cx - cell * 0.06f, cy - cell * 0.20f), Offset(cx - cell * 0.06f, cy), (cell * 0.026f).coerceAtLeast(1f))
+            drawLine(Color(0xFF4A544E), Offset(cx + cell * 0.06f, cy - cell * 0.20f), Offset(cx + cell * 0.06f, cy), (cell * 0.026f).coerceAtLeast(1f))
+            drawRoundRect(outlineColor, Offset(cx - cell * 0.16f, cy - cell * 0.20f), Size(cell * 0.32f, cell * 0.20f), CornerRadius(cell * 0.05f), style = outlineStroke)
+
+            // Curved upturned pagoda stone roof (kasa)
+            val roof = Path().apply {
+                moveTo(cx - cell * 0.36f, cy - cell * 0.16f)
+                quadraticTo(cx - cell * 0.20f, cy - cell * 0.26f, cx, cy - cell * 0.37f)
+                quadraticTo(cx + cell * 0.20f, cy - cell * 0.26f, cx + cell * 0.36f, cy - cell * 0.16f)
+                quadraticTo(cx, cy - cell * 0.11f, cx - cell * 0.36f, cy - cell * 0.16f)
+                close()
+            }
+            drawPath(
+                path = roof,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFF9EB0A3), Color(0xFF64756A)),
+                    startY = cy - cell * 0.37f,
+                    endY = cy - cell * 0.14f
+                )
+            )
+            // Soft moss patch on stone eaves
+            drawOval(Color(0xFF5FA663).copy(alpha = 0.72f), Offset(cx - cell * 0.24f, cy - cell * 0.24f), Size(cell * 0.16f, cell * 0.07f))
+            drawPath(roof, outlineColor, style = Stroke(width = (cell * 0.032f).coerceAtLeast(1.2f), join = StrokeJoin.Round))
+
+            // Carved lotus jewel finial (hōju)
+            drawCircle(Color(0xFF8C9E92), cell * 0.075f, Offset(cx, cy - cell * 0.39f))
+            drawCircle(outlineColor, cell * 0.075f, Offset(cx, cy - cell * 0.39f), style = outlineStroke)
         }
         ObstacleType.SULFUR_VENT -> {
             val cone = Path().apply {

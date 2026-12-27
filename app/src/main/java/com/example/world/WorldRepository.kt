@@ -37,6 +37,11 @@ class WorldRepository(
     private val spawnedRewardGroves = HashSet<Long>()
     private val destroyedObstacles = HashMap<Long, ObstacleType>()
     private val activeApples = LinkedHashMap<Long, AppleItem>()
+    private val classicStructureCache = object : LinkedHashMap<Long, ClassicStructureLayout?>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ClassicStructureLayout?>?): Boolean {
+            return size > 128
+        }
+    }
 
     fun resetForNewRun(seed: Long = FIXED_WORLD_SEED, noObstacles: Boolean = false) {
         this.noObstacles = noObstacles
@@ -53,6 +58,69 @@ class WorldRepository(
         spawnedRewardGroves.clear()
         destroyedObstacles.clear()
         activeApples.clear()
+        classicStructureCache.clear()
+    }
+
+    fun getClassicStructureInSector(sx: Int, sy: Int): ClassicStructureLayout? {
+        if (smallBiomes) return null
+        val key = packPos(sx, sy)
+        if (classicStructureCache.containsKey(key)) return classicStructureCache[key]
+        val candidate = ClassicStructureGenerator.generateInSector(
+            sx = sx,
+            sy = sy,
+            seed = generator.seed,
+            biomeProvider = { gx, gy -> generator.evaluateBiomeAndColors(gx, gy).dominantBiome }
+        )
+        // Never overlap a chunk secret landmark
+        val finalLayout = if (candidate != null && overlapsAnySecret(candidate)) null else candidate
+        classicStructureCache[key] = finalLayout
+        return finalLayout
+    }
+
+    private fun overlapsAnySecret(s: ClassicStructureLayout): Boolean {
+        val minCx = Math.floorDiv(s.minX - 3, CHUNK_SIZE)
+        val maxCx = Math.floorDiv(s.maxX + 3, CHUNK_SIZE)
+        val minCy = Math.floorDiv(s.minY - 3, CHUNK_SIZE)
+        val maxCy = Math.floorDiv(s.maxY + 3, CHUNK_SIZE)
+        for (cy in minCy..maxCy) {
+            for (cx in minCx..maxCx) {
+                val secret = chunkCache[packPos(cx, cy)]?.secret ?: continue
+                if (secret.pos.x in (s.minX - 3)..(s.maxX + 3) &&
+                    secret.pos.y in (s.minY - 3)..(s.maxY + 3)
+                ) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    fun getVisibleClassicStructures(minGx: Int, maxGx: Int, minGy: Int, maxGy: Int): List<ClassicStructureLayout> {
+        if (smallBiomes) return emptyList()
+        val range = ClassicStructureGenerator.sectorRangeForArea(minGx, maxGx, minGy, maxGy)
+        val list = ArrayList<ClassicStructureLayout>(6)
+        for (sy in range[2]..range[3]) {
+            for (sx in range[0]..range[1]) {
+                val st = getClassicStructureInSector(sx, sy) ?: continue
+                if (st.maxX + 2 >= minGx && st.minX - 2 <= maxGx && st.maxY + 2 >= minGy && st.minY - 2 <= maxGy) {
+                    list.add(st)
+                }
+            }
+        }
+        return list
+    }
+
+    fun isInsideStructureClearing(gx: Int, gy: Int): Boolean {
+        if (smallBiomes) return false
+        val list = getVisibleClassicStructures(gx - 2, gx + 2, gy - 2, gy + 2)
+        return list.any { it.isInClearing(gx, gy) }
+    }
+
+    fun isStructureWallAt(gx: Int, gy: Int): Boolean {
+        if (smallBiomes) return false
+        val p = GridPos(gx, gy)
+        val list = getVisibleClassicStructures(gx, gx, gy, gy)
+        return list.any { p in it.wallPositions }
     }
 
     fun getChunk(cx: Int, cy: Int): WorldChunk {
@@ -70,6 +138,25 @@ class WorldRepository(
                         packPos(baseX + lx, baseY + ly) in destroyedObstacles
                     ) {
                         created.tiles[idx] = created.tiles[idx].copy(obstacle = ObstacleType.NONE)
+                    }
+                }
+            }
+        }
+        if (!smallBiomes) {
+            val baseX = cx * CHUNK_SIZE
+            val baseY = cy * CHUNK_SIZE
+            val structures = getVisibleClassicStructures(baseX - 2, baseX + CHUNK_SIZE + 1, baseY - 2, baseY + CHUNK_SIZE + 1)
+            if (structures.isNotEmpty()) {
+                for (ly in 0 until CHUNK_SIZE) {
+                    for (lx in 0 until CHUNK_SIZE) {
+                        val idx = ly * CHUNK_SIZE + lx
+                        if (created.tiles[idx].obstacle != ObstacleType.NONE) {
+                            val gx = baseX + lx
+                            val gy = baseY + ly
+                            if (structures.any { it.isInClearing(gx, gy) }) {
+                                created.tiles[idx] = created.tiles[idx].copy(obstacle = ObstacleType.NONE)
+                            }
+                        }
                     }
                 }
             }
@@ -146,6 +233,7 @@ class WorldRepository(
         if (secret != null && abs(gx - secret.pos.x) <= 2 && abs(gy - secret.pos.y) <= 2) {
             return false
         }
+        if (isInsideStructureClearing(gx, gy)) return false
         val tile = chunk.tileAt(lx, ly)
         return tile.obstacle == ObstacleType.NONE && tile.decor != DecorType.ANCIENT_TILE
     }
@@ -210,7 +298,7 @@ class WorldRepository(
             val ax = center.x + off.x
             val ay = center.y + off.y
             val key = packPos(ax, ay)
-            if (key !in activeApples && !isObstacleAt(ax, ay)) {
+            if (key !in activeApples && !isObstacleAt(ax, ay) && !isStructureWallAt(ax, ay)) {
                 val rareApple = generator.pickAppleTypeForBiome(biome, 0.55f + placed * 0.25f)
                 activeApples[key] = AppleItem(
                     pos = GridPos(ax, ay),
@@ -371,7 +459,7 @@ class WorldRepository(
             }
         }
         val tile = getTile(gx, gy)
-        if (tile.obstacle != ObstacleType.NONE) return false
+        if (tile.obstacle != ObstacleType.NONE || isStructureWallAt(gx, gy)) return false
 
         val appleType = if (forceStarterVariety) {
             AppleType.RED

@@ -462,7 +462,8 @@ fun SnakeWorldApp(
                         getTile = viewModel::getTileForRender,
                         getVisibleSecrets = viewModel::getVisibleSecretsForRender,
                         onDirectionSwipe = viewModel::queueDirection,
-                        onDoubleTapBarrier = viewModel::activateBarrier
+                        onDoubleTapBarrier = viewModel::activateBarrier,
+                        getVisibleStructures = viewModel::getVisibleStructuresForRender
                     )
 
                     HudOverlay(

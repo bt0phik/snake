@@ -1612,4 +1612,45 @@ class ExampleUnitTest {
             assertTrue("Track ${option.id} must be clearly audible (rms=$rms)", rms > 0.02)
         }
     }
+
+    @Test
+    fun classicStructures_generateThematicallyAcrossAllBiomesWithClearEntrances() {
+        val repo = WorldRepository(seed = FIXED_WORLD_SEED)
+        val seenBiomes = mutableSetOf<BiomeType>()
+        var count = 0
+        for (sy in -8..8) {
+            for (sx in -8..8) {
+                val st = repo.getClassicStructureInSector(sx, sy) ?: continue
+                count++
+                seenBiomes.add(st.biome)
+                // Starter spawn must stay completely free
+                assertTrue("Structure ${st.id} too close to spawn", hypot(st.anchorGx.toFloat(), st.anchorGy.toFloat()) >= 14.5f)
+                // Wide 2-tile entrance + steps must never be blocked by walls or obstacles
+                assertEquals(2, st.entrancePositions.size)
+                assertEquals(2, st.stepPositions.size)
+                for (ep in st.entrancePositions) {
+                    assertFalse("Entrance $ep must not be a wall", ep in st.wallPositions)
+                    assertTrue("Entrance $ep must be walkable floor", ep in st.floorPositions)
+                    assertFalse("Obstacle must not block entrance $ep", repo.isObstacleAt(ep.x, ep.y))
+                }
+                for (sp in st.stepPositions) {
+                    assertFalse("Step $sp must not be a wall", sp in st.wallPositions)
+                    assertFalse("Obstacle must not block step $sp", repo.isObstacleAt(sp.x, sp.y))
+                }
+                // All interior floor tiles free of random obstacles
+                for (fp in st.floorPositions) {
+                    assertFalse("Obstacle must not sit inside structure floor $fp", repo.isObstacleAt(fp.x, fp.y))
+                }
+                assertTrue("Structure ${st.id} should contain interior props", st.props.isNotEmpty())
+            }
+        }
+        assertTrue("Expected rich distribution of Classic structures across world, got $count", count >= 60)
+        assertTrue("Expected structures across many biomes, got ${seenBiomes.size}/${BiomeType.entries.size}", seenBiomes.size >= 12)
+
+        // Survival mode should also scatter cabins generously across biomes
+        val manager = SurvivalWorldManager()
+        manager.reset(424242L)
+        val survivalCabins = manager.getVisibleCabinsInArea(-180, 180, -180, 180)
+        assertTrue("Expected generous Survival cabin distribution across biomes, got ${survivalCabins.size}", survivalCabins.size >= 40)
+    }
 }
