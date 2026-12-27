@@ -152,6 +152,77 @@ fun DrawScope.drawProceduralItemVector(
             drawPath(blade, p)
             drawLine(a, Offset(w * 0.38f, h * 0.62f), Offset(w * 0.84f, h * 0.16f), strokeWidth = m * 0.06f, cap = StrokeCap.Round)
         }
+        SurvivalItemType.PRISM_SCYTHE -> {
+            drawLine(Color(0xFF1D4E5E), Offset(w * 0.20f, h * 0.86f), Offset(w * 0.70f, h * 0.22f), strokeWidth = m * 0.10f, cap = StrokeCap.Round)
+            val scythe = Path().apply {
+                moveTo(w * 0.70f, h * 0.20f)
+                quadraticTo(w * 0.26f, h * 0.08f, w * 0.14f, h * 0.48f)
+                quadraticTo(w * 0.34f, h * 0.28f, w * 0.68f, h * 0.32f)
+                close()
+            }
+            drawPath(scythe, p)
+            drawPath(scythe, a, style = Stroke(width = m * 0.05f, join = StrokeJoin.Round))
+            drawCircle(Color.White.copy(alpha = 0.85f), m * 0.06f, Offset(w * 0.68f, h * 0.22f))
+        }
+        SurvivalItemType.PHARAOH_SCEPTER -> {
+            drawLine(p, Offset(w * 0.22f, h * 0.84f), Offset(w * 0.68f, h * 0.30f), strokeWidth = m * 0.11f, cap = StrokeCap.Round)
+            drawCircle(a.copy(alpha = 0.42f), m * 0.22f, Offset(w * 0.72f, h * 0.26f))
+            drawCircle(p, m * 0.18f, Offset(w * 0.72f, h * 0.26f), style = Stroke(width = m * 0.07f))
+            drawCircle(a, m * 0.10f, Offset(w * 0.72f, h * 0.26f))
+            drawLine(p, Offset(w * 0.56f, h * 0.44f), Offset(w * 0.84f, h * 0.44f), strokeWidth = m * 0.06f, cap = StrokeCap.Round)
+        }
+        SurvivalItemType.MYCELIUM_CROWN -> {
+            val crown = Path().apply {
+                moveTo(w * 0.14f, h * 0.72f)
+                lineTo(w * 0.18f, h * 0.28f)
+                lineTo(w * 0.36f, h * 0.50f)
+                lineTo(cx, h * 0.16f)
+                lineTo(w * 0.64f, h * 0.50f)
+                lineTo(w * 0.82f, h * 0.28f)
+                lineTo(w * 0.86f, h * 0.72f)
+                close()
+            }
+            drawPath(crown, p)
+            drawPath(crown, a, style = Stroke(width = m * 0.06f, join = StrokeJoin.Round))
+            drawCircle(a, m * 0.075f, Offset(cx, h * 0.56f))
+            drawCircle(Color.White, m * 0.05f, Offset(w * 0.28f, h * 0.58f))
+            drawCircle(Color.White, m * 0.05f, Offset(w * 0.72f, h * 0.58f))
+        }
+        SurvivalItemType.GOLEM_HEART_SHIELD -> {
+            val shield = Path().apply {
+                moveTo(cx, h * 0.12f)
+                lineTo(w * 0.84f, h * 0.28f)
+                lineTo(w * 0.76f, h * 0.68f)
+                lineTo(cx, h * 0.88f)
+                lineTo(w * 0.24f, h * 0.68f)
+                lineTo(w * 0.16f, h * 0.28f)
+                close()
+            }
+            drawPath(shield, p)
+            drawPath(shield, Color(0xFF282E38), style = Stroke(width = m * 0.07f, join = StrokeJoin.Round))
+            drawCircle(a.copy(alpha = 0.55f), m * 0.19f, Offset(cx, h * 0.50f))
+            drawCircle(a, m * 0.11f, Offset(cx, h * 0.50f))
+        }
+        SurvivalItemType.SOUL_ELIXIR -> {
+            drawRoundRect(Color(0xFFE0C28A), Offset(cx - m * 0.11f, h * 0.12f), Size(m * 0.22f, h * 0.14f), CornerRadius(m * 0.04f))
+            drawRoundRect(p, Offset(w * 0.24f, h * 0.28f), Size(w * 0.52f, h * 0.56f), CornerRadius(m * 0.26f))
+            drawCircle(a.copy(alpha = 0.65f), m * 0.14f, Offset(cx, h * 0.56f))
+            drawCircle(Color.White.copy(alpha = 0.85f), m * 0.06f, Offset(w * 0.38f, h * 0.44f))
+        }
+        SurvivalItemType.TREASURE_GOBLET -> {
+            drawRoundRect(p, Offset(w * 0.28f, h * 0.74f), Size(w * 0.44f, h * 0.12f), CornerRadius(m * 0.05f))
+            drawRect(p, Offset(cx - m * 0.06f, h * 0.54f), Size(m * 0.12f, h * 0.22f))
+            val cup = Path().apply {
+                moveTo(w * 0.20f, h * 0.18f)
+                lineTo(w * 0.80f, h * 0.18f)
+                quadraticTo(w * 0.76f, h * 0.56f, cx, h * 0.58f)
+                quadraticTo(w * 0.24f, h * 0.56f, w * 0.20f, h * 0.18f)
+                close()
+            }
+            drawPath(cup, p)
+            drawCircle(a, m * 0.085f, Offset(cx, h * 0.36f))
+            drawCircle(Color.White.copy(alpha = 0.8f), m * 0.04f, Offset(w * 0.34f, h * 0.28f))
+        }
 
         // Armor Helmets
         SurvivalItemType.WOOD_HELMET, SurvivalItemType.STONE_HELMET,
@@ -204,7 +275,8 @@ fun DrawScope.drawProceduralItemVector(
 
         // Rings
         SurvivalItemType.IRON_RING, SurvivalItemType.MAGIC_RING,
-        SurvivalItemType.REGEN_RING, SurvivalItemType.AMBER_RING -> {
+        SurvivalItemType.REGEN_RING, SurvivalItemType.AMBER_RING,
+        SurvivalItemType.TITAN_CORE_RING -> {
             drawCircle(p, m * 0.28f, Offset(cx, cy + m * 0.05f), style = Stroke(width = m * 0.11f))
             drawCircle(a, m * 0.12f, Offset(cx, cy - m * 0.23f))
             drawCircle(Color.White.copy(alpha = 0.8f), m * 0.045f, Offset(cx - m * 0.03f, cy - m * 0.25f))
@@ -224,7 +296,8 @@ fun DrawScope.drawProceduralItemVector(
         SurvivalItemType.WARRIOR_EMBLEM, SurvivalItemType.MINER_CHARM,
         SurvivalItemType.LAVA_CHARM, SurvivalItemType.SPORE_CHARM,
         SurvivalItemType.CRYSTAL_CORE, SurvivalItemType.ANKH_SHIELD,
-        SurvivalItemType.SWAMP_TALISMAN, SurvivalItemType.SHADOW_CLOAK_CHARM -> {
+        SurvivalItemType.SWAMP_TALISMAN, SurvivalItemType.SHADOW_CLOAK_CHARM,
+        SurvivalItemType.WARDEN_AMULET -> {
             drawCircle(Color(0xFFD9C788), m * 0.24f, Offset(cx, h * 0.34f), style = Stroke(width = m * 0.055f))
             val gem = Path().apply {
                 moveTo(cx, h * 0.32f)

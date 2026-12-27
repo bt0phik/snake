@@ -746,7 +746,14 @@ enum class DungeonInteriorPropKind {
     BONES,
     SPORE_PATCH,
     CRYSTAL_SHARD,
-    BANNER_RUG
+    BANNER_RUG,
+    BOSS_THRONE_SIGIL,
+    HEALING_BASIN,
+    STATUE,
+    SARCOPHAGUS,
+    CAULDRON,
+    TREASURE_PEDESTAL,
+    TORCH_PILLAR
 }
 
 data class WalkInDungeonLayout(
@@ -767,7 +774,12 @@ data class WalkInDungeonLayout(
     val minX: Int,
     val maxX: Int,
     val minY: Int,
-    val maxY: Int
+    val maxY: Int,
+    val bossSpawnPos: GridPos = GridPos(anchorGx, anchorGy - 5),
+    val bossArenaTiles: Set<GridPos> = emptySet(),
+    val guardSpawnPositions: List<GridPos> = emptyList(),
+    val healingBasinPos: GridPos? = null,
+    val vaultChestPositions: Set<GridPos> = emptySet()
 ) {
     val width: Int get() = (maxX - minX + 1)
     val height: Int get() = (maxY - minY + 1)
@@ -1095,6 +1107,8 @@ data class SurvivalRenderState(
     val mapPins: List<MapPin> = emptyList(),
     val visibleCabins: List<SurfaceCabinLayout> = emptyList(),
     val visibleDungeons: List<WalkInDungeonLayout> = emptyList(),
+    val usedWalkInFountainIds: Set<String> = emptySet(),
+    val defeatedWalkInBossIds: Set<String> = emptySet(),
     val activeChestTitle: String = "Содержимое сундука",
     val worldGenVersion: Int = 2,
     val fallingMeteorites: List<FallingMeteoriteEvent> = emptyList(),

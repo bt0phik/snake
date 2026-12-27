@@ -211,7 +211,18 @@ fun SurvivalCanvas(
             }
             for (dun in renderState.visibleDungeons) {
                 val doorOpen = renderState.dungeonDoorOpenStates[dun.id] ?: 0f
-                drawWalkInDungeonInterior(dun, doorOpen, halfW, halfH, camX, camY, cellSize, renderState.elapsedTime)
+                drawWalkInDungeonInterior(
+                    dungeon = dun,
+                    doorOpenRatio = doorOpen,
+                    halfW = halfW,
+                    halfH = halfH,
+                    camX = camX,
+                    camY = camY,
+                    cell = cellSize,
+                    time = renderState.elapsedTime,
+                    fountainUsed = dun.id in renderState.usedWalkInFountainIds,
+                    bossDefeated = dun.id in renderState.defeatedWalkInBossIds
+                )
             }
         }
 

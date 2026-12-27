@@ -38,7 +38,9 @@ fun DrawScope.drawWalkInDungeonInterior(
     camX: Float,
     camY: Float,
     cell: Float,
-    time: Float
+    time: Float,
+    fountainUsed: Boolean = false,
+    bossDefeated: Boolean = false
 ) {
     val p = paletteForBiomeDungeon(dungeon.biome)
     val open = doorOpenRatio.coerceIn(0f, 1f)
@@ -72,7 +74,32 @@ fun DrawScope.drawWalkInDungeonInterior(
         drawLine(groutCol, Offset(left + cell * 0.5f, top), Offset(left + cell * 0.5f, top + cell + 0.9f), cell * 0.03f)
     }
 
-    // 3. Interior atmospheric props (carpets, rune circles, braziers, crates, gold piles, spores, crystals)
+    // 2.5. Northern Boss Arena dramatic floor tint & glowing perimeter border
+    if (dungeon.bossArenaTiles.isNotEmpty()) {
+        val arenaGlow = if (bossDefeated) Color(0xFF7BE3B5) else dungeon.dungeonType.accentColor
+        val arenaWashAlpha = if (bossDefeated) 0.10f else (0.14f + 0.06f * pulse)
+        val borderAlpha = if (bossDefeated) 0.28f else (0.58f + 0.22f * pulse)
+        val bossTileStroke = (cell * 0.09f).coerceAtLeast(2.0f)
+        for (pos in dungeon.bossArenaTiles) {
+            val left = halfW + (pos.x - camX) * cell - cell * 0.5f
+            val top = halfH + (pos.y - camY) * cell - cell * 0.5f
+            drawRect(arenaGlow.copy(alpha = arenaWashAlpha), Offset(left, top), Size(cell + 0.9f, cell + 0.9f))
+            if (GridPos(pos.x, pos.y - 1) !in dungeon.bossArenaTiles) {
+                drawLine(arenaGlow.copy(alpha = borderAlpha), Offset(left, top + bossTileStroke * 0.5f), Offset(left + cell, top + bossTileStroke * 0.5f), bossTileStroke)
+            }
+            if (GridPos(pos.x, pos.y + 1) !in dungeon.bossArenaTiles) {
+                drawLine(arenaGlow.copy(alpha = borderAlpha), Offset(left, top + cell - bossTileStroke * 0.5f), Offset(left + cell, top + cell - bossTileStroke * 0.5f), bossTileStroke)
+            }
+            if (GridPos(pos.x - 1, pos.y) !in dungeon.bossArenaTiles) {
+                drawLine(arenaGlow.copy(alpha = borderAlpha), Offset(left + bossTileStroke * 0.5f, top), Offset(left + bossTileStroke * 0.5f, top + cell), bossTileStroke)
+            }
+            if (GridPos(pos.x + 1, pos.y) !in dungeon.bossArenaTiles) {
+                drawLine(arenaGlow.copy(alpha = borderAlpha), Offset(left + cell - bossTileStroke * 0.5f, top), Offset(left + cell - bossTileStroke * 0.5f, top + cell), bossTileStroke)
+            }
+        }
+    }
+
+    // 3. Interior atmospheric props (carpets, rune circles, braziers, shrines, pedestals, sarcophagi...)
     val carpetCol = lerp(p.facadePillar, p.wingWallShade, 0.35f)
     val trimCol = p.portholeCore.copy(alpha = 0.72f)
     for ((pos, kind) in dungeon.props) {
@@ -147,6 +174,109 @@ fun DrawScope.drawWalkInDungeonInterior(
                 }
                 drawPath(shard, p.portholeGlow)
                 drawPath(shard, p.portholeCore.copy(alpha = 0.8f), style = Stroke(width = cell * 0.03f))
+            }
+            DungeonInteriorPropKind.BOSS_THRONE_SIGIL -> {
+                val sigilCol = if (bossDefeated) Color(0xFF7BE3B5) else dungeon.dungeonType.accentColor
+                val sigilR = cell * 1.45f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(sigilCol.copy(alpha = if (bossDefeated) 0.22f else 0.42f * pulse), Color.Transparent),
+                        center = Offset(px, py),
+                        radius = sigilR * 1.2f
+                    ),
+                    radius = sigilR * 1.2f,
+                    center = Offset(px, py)
+                )
+                drawCircle(sigilCol.copy(alpha = if (bossDefeated) 0.35f else 0.80f * pulse), sigilR * 0.86f, Offset(px, py), style = Stroke(width = cell * 0.08f))
+                drawCircle(Color(0xFFFFE082).copy(alpha = if (bossDefeated) 0.28f else 0.72f * pulse), sigilR * 0.58f, Offset(px, py), style = Stroke(width = cell * 0.045f))
+                val diamond = Path().apply {
+                    moveTo(px, py - sigilR * 0.56f)
+                    lineTo(px + sigilR * 0.56f, py)
+                    lineTo(px, py + sigilR * 0.56f)
+                    lineTo(px - sigilR * 0.56f, py)
+                    close()
+                }
+                drawPath(diamond, sigilCol.copy(alpha = if (bossDefeated) 0.24f else 0.62f * pulse), style = Stroke(width = cell * 0.055f, join = StrokeJoin.Round))
+                drawCircle(Color.White.copy(alpha = if (bossDefeated) 0.35f else 0.82f * pulse), cell * 0.14f, Offset(px, py))
+            }
+            DungeonInteriorPropKind.HEALING_BASIN -> {
+                val waterColor = if (fountainUsed) Color(0xFF4A636E) else Color(0xFF4CE8D4)
+                val glowColor = if (fountainUsed) Color(0xFF6B7F88) else Color(0xFF9EFFF1)
+                if (!fountainUsed) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFF4CE8D4).copy(alpha = 0.45f * pulse), Color.Transparent),
+                            center = Offset(px, py),
+                            radius = cell * 1.15f
+                        ),
+                        radius = cell * 1.15f,
+                        center = Offset(px, py)
+                    )
+                }
+                // Carved stone rim
+                drawCircle(Color(0xFF6C6875), cell * 0.46f, Offset(px, py))
+                drawCircle(Color(0xFF393640), cell * 0.46f, Offset(px, py), style = Stroke(width = cell * 0.055f))
+                drawCircle(waterColor, cell * 0.34f, Offset(px, py))
+                if (!fountainUsed) {
+                    val rippleR = cell * (0.14f + 0.14f * ((time * 0.8f) % 1f))
+                    drawCircle(glowColor.copy(alpha = 0.72f * (1f - ((time * 0.8f) % 1f))), rippleR, Offset(px, py), style = Stroke(width = cell * 0.035f))
+                    drawCircle(Color(0xFFFFE082).copy(alpha = 0.82f * pulse), cell * 0.09f, Offset(px, py))
+                }
+            }
+            DungeonInteriorPropKind.STATUE -> {
+                drawRoundRect(Color.Black.copy(alpha = 0.25f), Offset(px - cell * 0.28f, py + cell * 0.10f), Size(cell * 0.56f, cell * 0.26f), CornerRadius(cell * 0.08f))
+                // Plinth
+                drawRoundRect(Color(0xFF5D5964), Offset(px - cell * 0.28f, py - cell * 0.04f), Size(cell * 0.56f, cell * 0.34f), CornerRadius(cell * 0.06f))
+                // Shoulders & head silhouette
+                drawRoundRect(p.facadePillar, Offset(px - cell * 0.22f, py - cell * 0.28f), Size(cell * 0.44f, cell * 0.32f), CornerRadius(cell * 0.10f))
+                drawCircle(lerp(p.facadePillar, Color.White, 0.20f), cell * 0.14f, Offset(px, py - cell * 0.36f))
+                drawCircle(p.portholeGlow.copy(alpha = 0.80f * pulse), cell * 0.04f, Offset(px - cell * 0.05f, py - cell * 0.37f))
+                drawCircle(p.portholeGlow.copy(alpha = 0.80f * pulse), cell * 0.04f, Offset(px + cell * 0.05f, py - cell * 0.37f))
+            }
+            DungeonInteriorPropKind.SARCOPHAGUS -> {
+                drawRoundRect(Color.Black.copy(alpha = 0.24f), Offset(px - cell * 0.28f, py - cell * 0.38f), Size(cell * 0.62f, cell * 0.84f), CornerRadius(cell * 0.10f))
+                drawRoundRect(Color(0xFF59525E), Offset(px - cell * 0.30f, py - cell * 0.42f), Size(cell * 0.60f, cell * 0.84f), CornerRadius(cell * 0.10f))
+                drawRoundRect(Color(0xFF8C7E6A), Offset(px - cell * 0.22f, py - cell * 0.34f), Size(cell * 0.44f, cell * 0.68f), CornerRadius(cell * 0.07f))
+                drawLine(Color(0xFFD9B25F).copy(alpha = 0.78f), Offset(px, py - cell * 0.24f), Offset(px, py + cell * 0.24f), cell * 0.05f, StrokeCap.Round)
+                drawLine(Color(0xFFD9B25F).copy(alpha = 0.78f), Offset(px - cell * 0.13f, py - cell * 0.08f), Offset(px + cell * 0.13f, py - cell * 0.08f), cell * 0.05f, StrokeCap.Round)
+            }
+            DungeonInteriorPropKind.CAULDRON -> {
+                val brewPulse = 0.78f + 0.22f * sin(time * 5.2f + pos.x)
+                drawCircle(Color(0xFF28242C), cell * 0.32f, Offset(px, py))
+                drawCircle(Color(0xFF47414E), cell * 0.32f, Offset(px, py), style = Stroke(width = cell * 0.055f))
+                drawCircle(p.portholeGlow.copy(alpha = 0.85f * brewPulse), cell * 0.21f, Offset(px, py))
+                drawCircle(p.portholeCore.copy(alpha = 0.90f * brewPulse), cell * 0.06f, Offset(px - cell * 0.07f, py - cell * 0.05f))
+                drawCircle(Color.White.copy(alpha = 0.75f * brewPulse), cell * 0.04f, Offset(px + cell * 0.08f, py + cell * 0.06f))
+            }
+            DungeonInteriorPropKind.TREASURE_PEDESTAL -> {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFFFD54F).copy(alpha = 0.42f * pulse), Color.Transparent),
+                        center = Offset(px, py),
+                        radius = cell * 0.95f
+                    ),
+                    radius = cell * 0.95f,
+                    center = Offset(px, py)
+                )
+                drawCircle(Color(0xFF5F5146), cell * 0.42f, Offset(px, py))
+                drawCircle(Color(0xFFFFD54F).copy(alpha = 0.85f), cell * 0.34f, Offset(px, py), style = Stroke(width = cell * 0.06f))
+                drawCircle(Color(0xFFFFF3B0).copy(alpha = 0.45f * pulse), cell * 0.22f, Offset(px, py))
+            }
+            DungeonInteriorPropKind.TORCH_PILLAR -> {
+                val flicker = 0.82f + 0.18f * sin(time * 7.2f + pos.x * 2.1f + pos.y)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFFFA738).copy(alpha = 0.50f * flicker), Color.Transparent),
+                        center = Offset(px, py - cell * 0.08f),
+                        radius = cell * 1.55f
+                    ),
+                    radius = cell * 1.55f,
+                    center = Offset(px, py - cell * 0.08f)
+                )
+                drawRoundRect(p.facadePillar, Offset(px - cell * 0.20f, py - cell * 0.20f), Size(cell * 0.40f, cell * 0.46f), CornerRadius(cell * 0.08f))
+                drawRoundRect(p.outline, Offset(px - cell * 0.20f, py - cell * 0.20f), Size(cell * 0.40f, cell * 0.46f), CornerRadius(cell * 0.08f), style = Stroke(width = cell * 0.045f))
+                drawCircle(Color(0xFFFF8F26), cell * 0.16f * flicker, Offset(px, py - cell * 0.10f))
+                drawCircle(Color(0xFFFFF199), cell * 0.085f * flicker, Offset(px, py - cell * 0.12f))
             }
         }
     }
@@ -384,6 +514,23 @@ fun DrawScope.drawWalkInDungeonRoof(
             drawCircle(p.portholeCore.copy(alpha = 0.85f * pulse * roofAlpha), cell * 0.28f, Offset(centerX, centerY))
         }
     }
+
+    // 4. Boss-arena monumental skylight crest above the northern sanctum
+    val bossCx = halfW + (dungeon.bossSpawnPos.x - camX) * cell
+    val bossCy = halfH + (dungeon.bossSpawnPos.y - camY) * cell
+    val skylightR = cell * 2.15f
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(dungeon.dungeonType.accentColor.copy(alpha = 0.42f * pulse * roofAlpha), Color.Transparent),
+            center = Offset(bossCx, bossCy),
+            radius = skylightR * 1.25f
+        ),
+        radius = skylightR * 1.25f,
+        center = Offset(bossCx, bossCy)
+    )
+    drawCircle(p.outline.copy(alpha = 0.65f * roofAlpha), skylightR * 0.72f, Offset(bossCx, bossCy), style = Stroke(width = cell * 0.16f))
+    drawCircle(dungeon.dungeonType.accentColor.copy(alpha = 0.52f * pulse * roofAlpha), skylightR * 0.60f, Offset(bossCx, bossCy), style = Stroke(width = cell * 0.09f))
+    drawCircle(Color(0xFFFFF0A8).copy(alpha = 0.45f * pulse * roofAlpha), skylightR * 0.24f, Offset(bossCx, bossCy))
 
     // Floating biome motes gently drifting over the monumental roof while outside
     if (roofAlpha > 0.35f) {

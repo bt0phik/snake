@@ -424,9 +424,9 @@ fun SurvivalHud(
                 }
             }
 
-            // Boss Health Bar strictly gated inside dungeon boss encounter
+            // Boss Health Bar strictly gated inside dungeon boss encounter (surface walk-in & underground)
             val boss = state.activeBoss
-            if (state.isUnderground && state.currentDungeonType != null && boss != null && boss.hp > 0f) {
+            if (boss != null && boss.hp > 0f) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Surface(
                     shape = RoundedCornerShape(16.dp),

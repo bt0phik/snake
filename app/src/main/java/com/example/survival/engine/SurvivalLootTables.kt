@@ -26,7 +26,8 @@ object SurvivalLootTables {
         cabinStyle: SurfaceStructureType?,
         luckyBonus: Float,
         seed: Long,
-        lootMult: Float = 1f
+        lootMult: Float = 1f,
+        isVaultChest: Boolean = false
     ): ChestLootResult {
         val rng = Random(seed)
         val merged = LinkedHashMap<SurvivalItemType, Int>()
@@ -43,7 +44,8 @@ object SurvivalLootTables {
             ChestTier.MAGIC -> 46 + rng.nextInt(36)
             ChestTier.ANCIENT -> 64 + rng.nextInt(48)
         }
-        val coins = (baseCoins * lootMult).roundToInt().coerceAtLeast(5)
+        val vaultBonus = if (isVaultChest) 55 else 0
+        val coins = ((baseCoins + vaultBonus) * lootMult).roundToInt().coerceAtLeast(5)
 
         // 1. Food & recovery supplies
         when (tier) {
@@ -162,53 +164,79 @@ object SurvivalLootTables {
             null -> Unit
         }
 
-        // 4. Dungeon-exclusive spoils
-        if (isUnderground && dungeonType != null) {
-            if (tier >= ChestTier.GOLDEN || rng.nextFloat() < 0.38f + luckyBonus * 0.2f) {
+        // 4. Dungeon-exclusive spoils (both walk-in surface dungeons and underground dungeons!)
+        if (dungeonType != null) {
+            if (isVaultChest || tier >= ChestTier.GOLDEN || rng.nextFloat() < 0.38f + luckyBonus * 0.2f) {
                 addItem(SurvivalItemType.ALTAR_POINTER, 1)
+            }
+            if (isVaultChest) {
+                addItem(SurvivalItemType.SOUL_ELIXIR, 1)
+                addItem(SurvivalItemType.TREASURE_GOBLET, 1)
+                if (rng.nextFloat() < 0.45f + luckyBonus * 0.25f) {
+                    addItem(SurvivalItemType.RAINBOW_APPLE, 1)
+                }
+                if (rng.nextFloat() < 0.34f + luckyBonus * 0.25f) {
+                    addItem(SurvivalItemType.WARDEN_AMULET, 1)
+                }
+            } else if (rng.nextFloat() < 0.28f + luckyBonus * 0.15f) {
+                addItem(SurvivalItemType.TREASURE_GOBLET, 1)
             }
             when (dungeonType) {
                 DungeonType.ABANDONED_MINE -> {
-                    addItem(SurvivalItemType.IRON_INGOT, 2 + rng.nextInt(3))
+                    addItem(SurvivalItemType.IRON_INGOT, 2 + rng.nextInt(4))
                     addItem(SurvivalItemType.MINERS_BRASS, 2 + rng.nextInt(3))
-                    if (rng.nextFloat() < 0.42f) addItem(SurvivalItemType.MUSHROOM_KEY, 1)
-                    if (tier == ChestTier.GOLDEN || tier == ChestTier.ANCIENT) {
-                        addItem(SurvivalItemType.MINER_CHARM, 1)
+                    if (rng.nextFloat() < 0.45f) addItem(SurvivalItemType.MUSHROOM_KEY, 1)
+                    if (isVaultChest || tier == ChestTier.GOLDEN || tier == ChestTier.ANCIENT) {
+                        addItem(if (isVaultChest && rng.nextFloat() < 0.55f) SurvivalItemType.MINER_HAMMER else SurvivalItemType.MINER_CHARM, 1)
                     } else if (rng.nextFloat() < 0.35f) {
                         addItem(SurvivalItemType.IRON_PLATES, 2)
                     }
                 }
                 DungeonType.MUSHROOM_DUNGEON -> {
                     addItem(SurvivalItemType.GLOW_SPORE, 3 + rng.nextInt(4))
-                    addItem(SurvivalItemType.ABYSS_SPORE, 2 + rng.nextInt(2))
-                    if (rng.nextFloat() < 0.42f) addItem(SurvivalItemType.CRYSTAL_KEY, 1)
-                    if (tier == ChestTier.MAGIC || tier == ChestTier.ANCIENT) {
-                        addItem(if (rng.nextBoolean()) SurvivalItemType.SPORE_CHARM else SurvivalItemType.SWAMP_TALISMAN, 1)
+                    addItem(SurvivalItemType.ABYSS_SPORE, 2 + rng.nextInt(3))
+                    if (rng.nextFloat() < 0.45f) addItem(SurvivalItemType.CRYSTAL_KEY, 1)
+                    if (isVaultChest || tier == ChestTier.MAGIC || tier == ChestTier.ANCIENT) {
+                        addItem(
+                            when {
+                                isVaultChest && rng.nextFloat() < 0.48f -> SurvivalItemType.SPORE_STAFF
+                                rng.nextBoolean() -> SurvivalItemType.SPORE_CHARM
+                                else -> SurvivalItemType.SWAMP_TALISMAN
+                            },
+                            1
+                        )
                     }
                 }
                 DungeonType.CRYSTAL_LABYRINTH -> {
                     addItem(SurvivalItemType.CRYSTAL, 3 + rng.nextInt(4))
-                    addItem(SurvivalItemType.PRISM_SHARD, 2 + rng.nextInt(2))
-                    if (rng.nextFloat() < 0.42f) addItem(SurvivalItemType.RUINS_KEY, 1)
-                    if (tier == ChestTier.ANCIENT || rng.nextFloat() < 0.40f + luckyBonus * 0.2f) {
-                        addItem(SurvivalItemType.CRYSTAL_CORE, 1)
+                    addItem(SurvivalItemType.PRISM_SHARD, 2 + rng.nextInt(3))
+                    if (rng.nextFloat() < 0.45f) addItem(SurvivalItemType.RUINS_KEY, 1)
+                    if (isVaultChest || tier == ChestTier.ANCIENT || rng.nextFloat() < 0.42f + luckyBonus * 0.2f) {
+                        addItem(if (isVaultChest && rng.nextFloat() < 0.5f) SurvivalItemType.CRYSTAL_BLADE else SurvivalItemType.CRYSTAL_CORE, 1)
                     }
                 }
                 DungeonType.ANCIENT_RUINS -> {
-                    addItem(SurvivalItemType.RUNE_TABLET, 2 + rng.nextInt(2))
-                    addItem(SurvivalItemType.ENERGY_SHARD, 2)
-                    if (rng.nextFloat() < 0.42f) addItem(SurvivalItemType.FIRE_KEY, 1)
-                    if (tier == ChestTier.ANCIENT) {
-                        addItem(if (rng.nextFloat() < 0.55f) SurvivalItemType.ANCIENT_KEY else SurvivalItemType.SHADOW_CLOAK_CHARM, 1)
+                    addItem(SurvivalItemType.RUNE_TABLET, 2 + rng.nextInt(3))
+                    addItem(SurvivalItemType.ENERGY_SHARD, 2 + rng.nextInt(2))
+                    if (rng.nextFloat() < 0.45f) addItem(SurvivalItemType.FIRE_KEY, 1)
+                    if (isVaultChest || tier == ChestTier.ANCIENT) {
+                        addItem(
+                            when {
+                                isVaultChest && rng.nextFloat() < 0.42f -> SurvivalItemType.ANKH_SHIELD
+                                rng.nextFloat() < 0.55f -> SurvivalItemType.ANCIENT_KEY
+                                else -> SurvivalItemType.SHADOW_CLOAK_CHARM
+                            },
+                            1
+                        )
                     }
                 }
                 DungeonType.FIRE_CATACOMBS -> {
                     addItem(SurvivalItemType.FIRE_CRYSTAL, 2 + rng.nextInt(3))
-                    addItem(SurvivalItemType.EMBER_CORE, 1 + rng.nextInt(2))
-                    addItem(SurvivalItemType.HEAT_MATERIAL, 2)
-                    if (rng.nextFloat() < 0.40f) addItem(SurvivalItemType.RUINS_KEY, 1)
-                    if (tier == ChestTier.ANCIENT || tier == ChestTier.MAGIC) {
-                        addItem(SurvivalItemType.LAVA_CHARM, 1)
+                    addItem(SurvivalItemType.EMBER_CORE, 1 + rng.nextInt(3))
+                    addItem(SurvivalItemType.HEAT_MATERIAL, 2 + rng.nextInt(2))
+                    if (rng.nextFloat() < 0.45f) addItem(SurvivalItemType.RUINS_KEY, 1)
+                    if (isVaultChest || tier == ChestTier.ANCIENT || tier == ChestTier.MAGIC) {
+                        addItem(if (isVaultChest && rng.nextFloat() < 0.50f) SurvivalItemType.INFERNO_BLADE else SurvivalItemType.LAVA_CHARM, 1)
                     }
                 }
             }

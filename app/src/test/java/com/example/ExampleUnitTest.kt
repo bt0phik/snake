@@ -376,7 +376,7 @@ class ExampleUnitTest {
         val manager = SurvivalWorldManager()
         manager.reset(123456L)
 
-        val starterNodes = manager.getNodesInArea(-15, 15, -15, 15, false, null)
+        val starterNodes = manager.getNodesInArea(-32, 32, -32, 32, false, null)
         val entrances = starterNodes.filter { it.type == ResourceNodeType.UNDERGROUND_ENTRANCE }
         assertTrue(entrances.size >= 2)
         assertTrue(entrances.all { it.dungeonType != null && it.entranceStyle != null })
@@ -1544,7 +1544,7 @@ class ExampleUnitTest {
     fun walkInDungeon_blocksWallsAndLockedDoor_allowsWalkInWhenUnlocked() {
         val manager = SurvivalWorldManager()
         manager.reset(newSeed = 777777L, newWorldGenVersion = 2)
-        val anchor = manager.getNearbyDungeonCenters(0, 20, 0, 20).first()
+        val anchor = manager.getNearbyDungeonCenters(-30, 30, -30, 30).first()
         val layout = manager.getWalkInDungeonByAnchor(anchor.x, anchor.y)
         assertTrue("Expected walk-in dungeon layout at $anchor", layout != null)
         layout!!
@@ -1594,16 +1594,20 @@ class ExampleUnitTest {
             manager.isContinuousPositionBlocked(ex, ey, false, null)
         )
 
-        // Real chests and rare harvestable nodes spawn inside the surface dungeon rooms
-        assertTrue("Expected at least 2 real chests in dungeon", layout.chests.size >= 2)
-        assertTrue("Expected at least 3 inner nodes in dungeon", layout.innerNodes.size >= 3)
+        // Real chests and rare harvestable nodes spawn inside the mega surface dungeon rooms
+        assertTrue("Expected at least 4 real chests in mega dungeon", layout.chests.size >= 4)
+        assertTrue("Expected at least 5 inner nodes in mega dungeon", layout.innerNodes.size >= 5)
+        assertTrue("Expected boss arena tiles", layout.bossArenaTiles.isNotEmpty())
+        assertTrue("Expected at least 3 guards", layout.guardSpawnPositions.size >= 3)
+        assertTrue("Expected healing basin", layout.healingBasinPos != null)
+        assertTrue("Expected vault chests", layout.vaultChestPositions.isNotEmpty())
         val areaNodes = manager.getNodesInArea(layout.minX, layout.maxX, layout.minY, layout.maxY, false, null)
         val spawnedChests = layout.chests.count { (pos, type) ->
             areaNodes.any { it.gx == pos.x && it.gy == pos.y && it.type == type }
         }
         assertEquals("All dungeon chests must spawn in surface world", layout.chests.size, spawnedChests)
 
-        // Verify all 6 diverse layout variants generate valid multi-room dungeons
+        // Verify all 6 diverse layout variants generate valid mega multi-wing fortresses
         for (variant in 0 until com.example.survival.engine.WalkInDungeonGenerator.VARIANT_COUNT) {
             val vLayout = com.example.survival.engine.WalkInDungeonGenerator.generate(
                 id = "test_var_$variant",
@@ -1614,12 +1618,66 @@ class ExampleUnitTest {
                 seedHash = variant
             )
             assertEquals(variant, vLayout.layoutVariant)
-            assertTrue("Variant $variant should be large (>= 12 wide)", vLayout.width >= 12)
-            assertTrue("Variant $variant should be deep (>= 9 tall)", vLayout.height >= 9)
+            assertTrue("Variant $variant should be mega wide (>= 21)", vLayout.width >= 21)
+            assertTrue("Variant $variant should be mega deep (>= 17)", vLayout.height >= 17)
             assertTrue("Variant $variant foyer must be floor", GridPos(100, 99) in vLayout.floorPositions)
-            assertTrue("Variant $variant must have >= 2 chests", vLayout.chests.size >= 2)
-            assertTrue("Variant $variant must have >= 3 inner nodes", vLayout.innerNodes.size >= 3)
+            assertTrue("Variant $variant must have >= 4 chests", vLayout.chests.size >= 4)
+            assertTrue("Variant $variant must have >= 5 inner nodes", vLayout.innerNodes.size >= 5)
             assertTrue("Variant $variant guardian pillars must be non-empty", vLayout.guardianPillars.size >= 2)
+            assertTrue("Variant $variant must have boss arena", vLayout.bossArenaTiles.isNotEmpty())
+            assertTrue("Variant $variant must have >= 3 guards", vLayout.guardSpawnPositions.size >= 3)
+            assertTrue("Variant $variant must have healing basin", vLayout.healingBasinPos != null)
+            assertTrue("Variant $variant must have vault chests", vLayout.vaultChestPositions.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun megaDungeonVaultLootAndNewUniqueItems_workOnSurface() {
+        val uniqueItems = listOf(
+            SurvivalItemType.GOLEM_HEART_SHIELD,
+            SurvivalItemType.MYCELIUM_CROWN,
+            SurvivalItemType.PRISM_SCYTHE,
+            SurvivalItemType.PHARAOH_SCEPTER,
+            SurvivalItemType.TITAN_CORE_RING,
+            SurvivalItemType.SOUL_ELIXIR,
+            SurvivalItemType.TREASURE_GOBLET,
+            SurvivalItemType.WARDEN_AMULET
+        )
+        uniqueItems.forEach { item ->
+            assertTrue("Item ${item.name} must have a Russian title", item.titleRu.isNotBlank())
+        }
+        assertEquals(com.example.survival.model.ItemRarity.LEGENDARY, SurvivalItemType.GOLEM_HEART_SHIELD.rarity)
+        assertEquals(com.example.survival.model.ItemRarity.LEGENDARY, SurvivalItemType.MYCELIUM_CROWN.rarity)
+        assertEquals(com.example.survival.model.ItemRarity.LEGENDARY, SurvivalItemType.PRISM_SCYTHE.rarity)
+        assertEquals(com.example.survival.model.ItemRarity.LEGENDARY, SurvivalItemType.PHARAOH_SCEPTER.rarity)
+        assertEquals(com.example.survival.model.ItemRarity.LEGENDARY, SurvivalItemType.TITAN_CORE_RING.rarity)
+        assertEquals(com.example.survival.model.ItemRarity.LEGENDARY, SurvivalItemType.WARDEN_AMULET.rarity)
+        assertEquals(com.example.survival.model.ItemRarity.EPIC, SurvivalItemType.SOUL_ELIXIR.rarity)
+        assertEquals(com.example.survival.model.ItemRarity.RARE, SurvivalItemType.TREASURE_GOBLET.rarity)
+
+        val expectedMatByDungeon = mapOf(
+            com.example.survival.model.DungeonType.ABANDONED_MINE to SurvivalItemType.MINERS_BRASS,
+            com.example.survival.model.DungeonType.MUSHROOM_DUNGEON to SurvivalItemType.ABYSS_SPORE,
+            com.example.survival.model.DungeonType.CRYSTAL_LABYRINTH to SurvivalItemType.PRISM_SHARD,
+            com.example.survival.model.DungeonType.ANCIENT_RUINS to SurvivalItemType.RUNE_TABLET,
+            com.example.survival.model.DungeonType.FIRE_CATACOMBS to SurvivalItemType.EMBER_CORE
+        )
+        expectedMatByDungeon.forEach { (dType, expectedMat) ->
+            val loot = com.example.survival.engine.SurvivalLootTables.generateChestLoot(
+                tier = com.example.survival.model.ChestTier.GOLDEN,
+                isUnderground = false,
+                biome = BiomeType.MUSHROOM_WASTES,
+                dungeonType = dType,
+                cabinStyle = null,
+                luckyBonus = 0f,
+                seed = 12345L,
+                isVaultChest = true
+            )
+            val types = loot.slots.mapNotNull { it.item }.toSet()
+            assertTrue("Vault chest in $dType must contain SOUL_ELIXIR", SurvivalItemType.SOUL_ELIXIR in types)
+            assertTrue("Vault chest in $dType must contain TREASURE_GOBLET", SurvivalItemType.TREASURE_GOBLET in types)
+            assertTrue("Surface vault chest in $dType must contain $expectedMat", expectedMat in types)
+            assertTrue("Vault chest coins should include bonus", loot.coins >= 55)
         }
     }
 

@@ -363,6 +363,15 @@ object SurvivalInventoryHelper {
                     hasHeat = true
                     hasSpore = true
                 }
+                SurvivalItemType.WARDEN_AMULET -> {
+                    hasLight = true
+                    hasRadar = true
+                    radiusBonus += 5
+                    rareBonus += 0.22f
+                }
+                SurvivalItemType.GOLEM_HEART_SHIELD -> {
+                    hasHeat = true
+                }
                 else -> Unit
             }
         }
@@ -390,6 +399,12 @@ object SurvivalInventoryHelper {
         }
         if (equipment[EquipmentSlot.WEAPON] == null) {
             when {
+                countItem(inventory, SurvivalItemType.PRISM_SCYTHE) > 0 -> {
+                    atkBonus += 22f; magDmgBonus += 20f
+                }
+                countItem(inventory, SurvivalItemType.PHARAOH_SCEPTER) > 0 -> {
+                    atkBonus += 18f; magDmgBonus += 22f
+                }
                 countItem(inventory, SurvivalItemType.INFERNO_BLADE) > 0 -> {
                     atkBonus += 24f; magDmgBonus += 14f
                 }
