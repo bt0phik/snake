@@ -737,6 +737,42 @@ data class SurfaceCabinLayout(
         )
 }
 
+enum class DungeonInteriorPropKind {
+    BRAZIER,
+    CARPET,
+    RUNE_CIRCLE,
+    CRATE,
+    GOLD_PILE,
+    BONES,
+    SPORE_PATCH,
+    CRYSTAL_SHARD,
+    BANNER_RUG
+}
+
+data class WalkInDungeonLayout(
+    val id: String,
+    val anchorGx: Int,
+    val anchorGy: Int,
+    val biome: BiomeType,
+    val dungeonType: DungeonType,
+    val layoutVariant: Int,
+    val wallPositions: Set<GridPos>,
+    val floorPositions: Set<GridPos>,
+    val doorwayPos: GridPos,
+    val pillarPositions: Set<GridPos>,
+    val guardianPillars: List<GridPos>,
+    val chests: List<Pair<GridPos, ResourceNodeType>>,
+    val innerNodes: List<Triple<GridPos, ResourceNodeType, SurvivalItemType?>>,
+    val props: List<Pair<GridPos, DungeonInteriorPropKind>>,
+    val minX: Int,
+    val maxX: Int,
+    val minY: Int,
+    val maxY: Int
+) {
+    val width: Int get() = (maxX - minX + 1)
+    val height: Int get() = (maxY - minY + 1)
+}
+
 data class MapPin(
     val id: String,
     val gx: Int,
@@ -1058,6 +1094,7 @@ data class SurvivalRenderState(
     val activeTrialPrompt: EvolutionTrialPrompt? = null,
     val mapPins: List<MapPin> = emptyList(),
     val visibleCabins: List<SurfaceCabinLayout> = emptyList(),
+    val visibleDungeons: List<WalkInDungeonLayout> = emptyList(),
     val activeChestTitle: String = "Содержимое сундука",
     val worldGenVersion: Int = 2,
     val fallingMeteorites: List<FallingMeteoriteEvent> = emptyList(),

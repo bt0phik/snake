@@ -204,10 +204,14 @@ fun SurvivalCanvas(
             }
         }
 
-        // 1.5. Enclosed Surface Cabins (Floors, Furniture, Solid Walls, Threshold)
+        // 1.5. Enclosed Surface Cabins & Walk-In Dungeons (Floors, Furniture, Solid Walls, Threshold)
         if (!renderState.isUnderground) {
             for (cabin in renderState.visibleCabins) {
                 drawEnclosedCabinInterior(cabin, halfW, halfH, camX, camY, cellSize, renderState.elapsedTime)
+            }
+            for (dun in renderState.visibleDungeons) {
+                val doorOpen = renderState.dungeonDoorOpenStates[dun.id] ?: 0f
+                drawWalkInDungeonInterior(dun, doorOpen, halfW, halfH, camX, camY, cellSize, renderState.elapsedTime)
             }
         }
 
@@ -312,11 +316,7 @@ fun SurvivalCanvas(
             val nx = halfW + (node.centerX() - camX) * cellSize
             val ny = halfH + (node.centerY() - camY) * cellSize
             when (node.type) {
-                ResourceNodeType.UNDERGROUND_ENTRANCE -> {
-                    val doorOpen = renderState.dungeonDoorOpenStates[node.id] ?: 0f
-                    val biome = getSurfaceBiomeAt(node.gx, node.gy)
-                    drawMonumentalBiomeDungeonBase(node, biome, nx, ny, cellSize, renderState.elapsedTime, doorOpen)
-                }
+                ResourceNodeType.UNDERGROUND_ENTRANCE -> Unit
                 ResourceNodeType.EVOLUTION_SHRINE -> {
                     drawEvolutionShrineNode(
                         node = node,
@@ -533,12 +533,8 @@ fun SurvivalCanvas(
             for (cabin in renderState.visibleCabins) {
                 drawEnclosedCabinRoof(cabin, headPt, halfW, halfH, camX, camY, cellSize)
             }
-            for (node in renderState.visibleNodes) {
-                if (node.type != ResourceNodeType.UNDERGROUND_ENTRANCE) continue
-                val nx = halfW + (node.centerX() - camX) * cellSize
-                val ny = halfH + (node.centerY() - camY) * cellSize
-                val biome = getSurfaceBiomeAt(node.gx, node.gy)
-                drawMonumentalBiomeDungeonRoof(node, biome, headPt, nx, ny, cellSize, renderState.elapsedTime)
+            for (dun in renderState.visibleDungeons) {
+                drawWalkInDungeonRoof(dun, headPt, halfW, halfH, camX, camY, cellSize, renderState.elapsedTime)
             }
         }
 

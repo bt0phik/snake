@@ -1541,34 +1541,86 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun monumentalDungeon_blocksRoofAndWallsButAllowsDoorwayStairs() {
+    fun walkInDungeon_blocksWallsAndLockedDoor_allowsWalkInWhenUnlocked() {
         val manager = SurvivalWorldManager()
         manager.reset(newSeed = 777777L, newWorldGenVersion = 2)
-        val dungeon = manager.getNearbyDungeonCenters(0, 20, 0, 20).first()
-        val dx = dungeon.x.toFloat()
-        val dy = dungeon.y.toFloat()
+        val anchor = manager.getNearbyDungeonCenters(0, 20, 0, 20).first()
+        val layout = manager.getWalkInDungeonByAnchor(anchor.x, anchor.y)
+        assertTrue("Expected walk-in dungeon layout at $anchor", layout != null)
+        layout!!
 
-        // Solid overhanging roof, wing walls, door jambs, and flanking guardian pillars must block
-        assertTrue(manager.isContinuousPositionBlocked(dx, dy - 3.2f, false, null))
-        assertTrue(manager.isContinuousPositionBlocked(dx - 3.4f, dy - 1.2f, false, null))
-        assertTrue(manager.isContinuousPositionBlocked(dx + 3.4f, dy - 1.2f, false, null))
-        assertTrue(manager.isContinuousPositionBlocked(dx - 1.3f, dy, false, null))
-        assertTrue(manager.isContinuousPositionBlocked(dx + 1.3f, dy, false, null))
-        assertTrue(manager.isContinuousPositionBlocked(dx - 1.84f, dy + 0.84f, false, null))
-        assertTrue(manager.isContinuousPositionBlocked(dx + 1.84f, dy + 0.84f, false, null))
-        assertTrue(manager.isMovementBlocked(dungeon.x, dungeon.y - 3, false))
+        // Perimeter walls and flanking guardian pillars must block
+        val sampleWall = layout.wallPositions.first { it != layout.doorwayPos }
+        val tileDun = manager.getWalkInDungeonForTile(sampleWall.x, sampleWall.y)
+        val nearby = manager.getNearbyDungeonCenters(sampleWall.x, sampleWall.x, sampleWall.y, sampleWall.y)
+        assertTrue(
+            "Wall tile $sampleWall must block movement (anchor=$anchor, var=${layout.layoutVariant}, bounds=${layout.minX}..${layout.maxX} x ${layout.minY}..${layout.maxY}, nearby=$nearby, tileDun=${tileDun?.id}, half=${manager.obstacleHalfExtentAt(sampleWall.x, sampleWall.y, false)})",
+            manager.isContinuousPositionBlocked(sampleWall.x.toFloat(), sampleWall.y.toFloat(), false, null)
+        )
+        assertTrue(manager.isMovementBlocked(sampleWall.x, sampleWall.y, false))
 
-        // Stairs and recessed doorway threshold must remain walkable so player enters cleanly
-        assertFalse(manager.isContinuousPositionBlocked(dx, dy + 1.1f, false, null))
-        assertFalse(manager.isContinuousPositionBlocked(dx, dy + 0.35f, false, null))
-        assertFalse(manager.isMovementBlocked(dungeon.x, dungeon.y, false))
+        for (pillar in layout.guardianPillars) {
+            assertTrue(
+                "Guardian pillar $pillar must block movement",
+                manager.isContinuousPositionBlocked(pillar.x.toFloat(), pillar.y.toFloat(), false, null)
+            )
+        }
 
-        // Ejecting a resumed save placed deep inside the roof pushes cleanly outside
-        val (ex, ey) = manager.resolveCircleCollision(dx, dy - 2.0f, 0.27f, false, null)
+        // Stairs outside the doorway must always be walkable
         assertFalse(
-            "Expected ejected position ($ex, $ey) to be outside solid dungeon bounds",
+            manager.isContinuousPositionBlocked(layout.doorwayPos.x.toFloat(), layout.doorwayPos.y + 1.15f, false, null)
+        )
+
+        // Locked doorway blocks entry until unlocked and opened
+        val dx = layout.doorwayPos.x.toFloat()
+        val dy = layout.doorwayPos.y.toFloat()
+        assertTrue("Locked doorway must block movement", manager.isContinuousPositionBlocked(dx, dy, false, null))
+        assertTrue("Locked doorway tile must be solid", manager.isMovementBlocked(layout.doorwayPos.x, layout.doorwayPos.y, false))
+
+        // Unlocking and sliding open the door lets the snake walk straight inside
+        manager.unlockedDungeonIds.add(layout.id)
+        manager.walkInDungeonDoorStates[layout.id] = 1f
+        assertFalse("Open doorway must allow entry", manager.isContinuousPositionBlocked(dx, dy, false, null))
+        assertFalse("Open doorway tile must be walkable", manager.isMovementBlocked(layout.doorwayPos.x, layout.doorwayPos.y, false))
+        assertFalse(
+            "Foyer directly behind doorway must be walkable",
+            manager.isContinuousPositionBlocked(dx, dy - 1.0f, false, null)
+        )
+
+        // Ejecting from inside a wall pushes cleanly outside
+        val (ex, ey) = manager.resolveCircleCollision(sampleWall.x.toFloat(), sampleWall.y.toFloat(), 0.27f, false, null)
+        assertFalse(
+            "Expected ejected position ($ex, $ey) to be outside wall $sampleWall",
             manager.isContinuousPositionBlocked(ex, ey, false, null)
         )
+
+        // Real chests and rare harvestable nodes spawn inside the surface dungeon rooms
+        assertTrue("Expected at least 2 real chests in dungeon", layout.chests.size >= 2)
+        assertTrue("Expected at least 3 inner nodes in dungeon", layout.innerNodes.size >= 3)
+        val areaNodes = manager.getNodesInArea(layout.minX, layout.maxX, layout.minY, layout.maxY, false, null)
+        val spawnedChests = layout.chests.count { (pos, type) ->
+            areaNodes.any { it.gx == pos.x && it.gy == pos.y && it.type == type }
+        }
+        assertEquals("All dungeon chests must spawn in surface world", layout.chests.size, spawnedChests)
+
+        // Verify all 6 diverse layout variants generate valid multi-room dungeons
+        for (variant in 0 until com.example.survival.engine.WalkInDungeonGenerator.VARIANT_COUNT) {
+            val vLayout = com.example.survival.engine.WalkInDungeonGenerator.generate(
+                id = "test_var_$variant",
+                anchorGx = 100,
+                anchorGy = 100,
+                biome = BiomeType.MUSHROOM_WASTES,
+                dungeonType = com.example.survival.model.DungeonType.MUSHROOM_DUNGEON,
+                seedHash = variant
+            )
+            assertEquals(variant, vLayout.layoutVariant)
+            assertTrue("Variant $variant should be large (>= 12 wide)", vLayout.width >= 12)
+            assertTrue("Variant $variant should be deep (>= 9 tall)", vLayout.height >= 9)
+            assertTrue("Variant $variant foyer must be floor", GridPos(100, 99) in vLayout.floorPositions)
+            assertTrue("Variant $variant must have >= 2 chests", vLayout.chests.size >= 2)
+            assertTrue("Variant $variant must have >= 3 inner nodes", vLayout.innerNodes.size >= 3)
+            assertTrue("Variant $variant guardian pillars must be non-empty", vLayout.guardianPillars.size >= 2)
+        }
     }
 
     @Test

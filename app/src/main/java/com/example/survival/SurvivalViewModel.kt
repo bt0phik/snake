@@ -2372,31 +2372,29 @@ class SurvivalViewModel(
             return
         }
 
-        // Surface: animate nearby dungeon doors and allow seamless walk-in through open doorways
-        val entrances = world.getNodesInArea(gx - 6, gx + 6, gy - 6, gy + 6, false, null)
-            .filter { it.type == ResourceNodeType.UNDERGROUND_ENTRANCE }
-
-        val activeIds = HashSet<String>(entrances.size)
-        for (node in entrances) {
-            activeIds.add(node.id)
-            val dType = node.dungeonType ?: com.example.survival.model.DungeonType.ABANDONED_MINE
-            val doorX = node.centerX()
-            val doorY = node.centerY() + 0.35f
+        // Surface: animate nearby dungeon doors and allow seamless walk-in right into the multi-room interior
+        val nearbyDungeons = world.getVisibleWalkInDungeonsInArea(gx - 12, gx + 12, gy - 14, gy + 12)
+        val activeIds = HashSet<String>(nearbyDungeons.size)
+        val headCell = GridPos(gx, gy)
+        for (layout in nearbyDungeons) {
+            val dId = layout.id
+            activeIds.add(dId)
+            val dType = layout.dungeonType
+            val doorX = layout.doorwayPos.x.toFloat()
+            val doorY = layout.doorwayPos.y.toFloat()
             val dist = hypot(head.x - doorX, head.y - doorY)
 
-            if (lastExitedEntranceId == node.id && dist >= 1.65f) {
+            if (lastExitedEntranceId == dId && dist >= 1.65f) {
                 lastExitedEntranceId = null
             }
 
-            var unlocked = node.id in world.unlockedDungeonIds ||
-                node.id in world.dungeons ||
-                node.id in world.savedDungeonSummaries
+            var unlocked = world.isWalkInDungeonUnlocked(dId)
 
             // Auto-unlock locked dungeon when approaching with the matching key in inventory
-            if (!unlocked && dist <= 2.35f && lastExitedEntranceId != node.id) {
+            if (!unlocked && dist <= 2.45f && lastExitedEntranceId != dId) {
                 val matchingKey = inventory.mapNotNull { it.item }.firstOrNull { dType.acceptsKey(it) }
                 if (matchingKey != null && SurvivalInventoryHelper.removeItem(inventory, matchingKey, 1)) {
-                    world.unlockedDungeonIds.add(node.id)
+                    world.unlockedDungeonIds.add(dId)
                     unlocked = true
                     soundEngine.playDiscovery()
                     spawnBurst(doorX, doorY, dType.accentColor, 14)
@@ -2405,7 +2403,7 @@ class SurvivalViewModel(
                         "Использован «${matchingKey.titleRu}» (${dType.titleRu})",
                         dType.accentColor
                     )
-                } else if (dist <= 1.45f && lockedDungeonNoticeCooldownSec <= 0f) {
+                } else if (dist <= 1.55f && lockedDungeonNoticeCooldownSec <= 0f) {
                     lockedDungeonNoticeCooldownSec = 3.5f
                     showNotice(
                         "Дверь заперта: ${dType.titleRu}",
@@ -2415,8 +2413,8 @@ class SurvivalViewModel(
                 }
             }
 
-            val shouldOpen = unlocked && dist <= 2.65f
-            val cur = dungeonDoorOpenStates[node.id] ?: 0f
+            val shouldOpen = unlocked && dist <= 2.95f
+            val cur = dungeonDoorOpenStates[dId] ?: world.walkInDungeonDoorStates[dId] ?: 0f
             val target = if (shouldOpen) 1f else 0f
             if (cur != target) {
                 // Heavy sliding stone slab in Ancient Ruins moves with deliberate weight
@@ -2442,24 +2440,35 @@ class SurvivalViewModel(
                     }
                     spawnBurst(doorX, doorY + 0.35f, dustColor, if (dType == com.example.survival.model.DungeonType.ANCIENT_RUINS) 4 else 2)
                 }
-                dungeonDoorOpenStates[node.id] = next
+                dungeonDoorOpenStates[dId] = next
+                world.walkInDungeonDoorStates[dId] = next
+            } else {
+                world.walkInDungeonDoorStates[dId] = cur
             }
 
-            // Walk seamlessly right into the open doorway just like entering a house
-            val openNow = dungeonDoorOpenStates[node.id] ?: 0f
+            // First-time discovery when the player slithers directly into the dungeon rooms (no underground teleport!)
+            val openNow = dungeonDoorOpenStates[dId] ?: 0f
             if (unlocked &&
-                openNow >= 0.65f &&
-                lastExitedEntranceId != node.id &&
-                dungeonTransitionCooldownSec <= 0f &&
-                dist <= 0.86f
+                openNow >= 0.55f &&
+                headCell in layout.floorPositions &&
+                dId !in world.enteredWalkInDungeonIds
             ) {
-                enterDungeonFromNode(node)
-                return
+                world.enteredWalkInDungeonIds.add(dId)
+                advanceQuest("visit_cave", 1)
+                soundEngine.playDiscovery()
+                showNotice(
+                    dType.titleRu,
+                    "Осмотрите залы, сундуки и редкие ресурсы!",
+                    dType.accentColor
+                )
             }
         }
         // Clean up faraway door animation entries
-        if (dungeonDoorOpenStates.size > 16) {
+        if (dungeonDoorOpenStates.size > 24) {
             dungeonDoorOpenStates.keys.retainAll(activeIds)
+        }
+        if (world.walkInDungeonDoorStates.size > 24) {
+            world.walkInDungeonDoorStates.keys.retainAll(activeIds)
         }
     }
 
@@ -6414,6 +6423,9 @@ class SurvivalViewModel(
         val visibleCabins = if (isUnderground) emptyList() else {
             world.getVisibleCabinsInArea(gHead.x - 14, gHead.x + 14, gHead.y - 16, gHead.y + 16)
         }
+        val visibleDungeons = if (isUnderground) emptyList() else {
+            world.getVisibleWalkInDungeonsInArea(gHead.x - 18, gHead.x + 18, gHead.y - 22, gHead.y + 18)
+        }
 
         val interpolatedRemotes = if (multiplayerRole != MultiplayerRole.SOLO) {
             remoteInterpolator.sampleInterpolated()
@@ -6570,6 +6582,7 @@ class SurvivalViewModel(
             activeTrialPrompt = activeTrialPrompt,
             mapPins = world.mapPins.toList(),
             visibleCabins = visibleCabins,
+            visibleDungeons = visibleDungeons,
             activeChestTitle = activeChestTitle,
             altarPointerTarget = altarPointerTarget,
             altarPointerBearing = activeAltarBearing
