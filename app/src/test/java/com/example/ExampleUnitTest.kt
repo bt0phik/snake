@@ -376,7 +376,7 @@ class ExampleUnitTest {
         val manager = SurvivalWorldManager()
         manager.reset(123456L)
 
-        val starterNodes = manager.getNodesInArea(-32, 32, -32, 32, false, null)
+        val starterNodes = manager.getNodesInArea(-48, 48, -48, 48, false, null)
         val entrances = starterNodes.filter { it.type == ResourceNodeType.UNDERGROUND_ENTRANCE }
         assertTrue(entrances.size >= 2)
         assertTrue(entrances.all { it.dungeonType != null && it.entranceStyle != null })
@@ -1544,7 +1544,7 @@ class ExampleUnitTest {
     fun walkInDungeon_blocksWallsAndLockedDoor_allowsWalkInWhenUnlocked() {
         val manager = SurvivalWorldManager()
         manager.reset(newSeed = 777777L, newWorldGenVersion = 2)
-        val anchor = manager.getNearbyDungeonCenters(-30, 30, -30, 30).first()
+        val anchor = manager.getNearbyDungeonCenters(-48, 48, -48, 48).first()
         val layout = manager.getWalkInDungeonByAnchor(anchor.x, anchor.y)
         assertTrue("Expected walk-in dungeon layout at $anchor", layout != null)
         layout!!
@@ -1594,40 +1594,71 @@ class ExampleUnitTest {
             manager.isContinuousPositionBlocked(ex, ey, false, null)
         )
 
-        // Real chests and rare harvestable nodes spawn inside the mega surface dungeon rooms
+        // Sealed inner gate blocks passage until dungeon ID is unlocked in openedWalkInGateDungeonIds
+        assertTrue("Expected sealed inner gate positions", layout.gatePositions.isNotEmpty())
+        val gatePos = layout.gatePositions.first()
+        assertTrue("Closed inner gate must block movement", manager.isContinuousPositionBlocked(gatePos.x.toFloat(), gatePos.y.toFloat(), false, null))
+        manager.openedWalkInGateDungeonIds.add(layout.id)
+        assertFalse("Opened inner gate must allow passage", manager.isContinuousPositionBlocked(gatePos.x.toFloat(), gatePos.y.toFloat(), false, null))
+
+        // Real chests and rare harvestable nodes spawn inside the gigantic surface dungeon rooms
         assertTrue("Expected at least 4 real chests in mega dungeon", layout.chests.size >= 4)
         assertTrue("Expected at least 5 inner nodes in mega dungeon", layout.innerNodes.size >= 5)
         assertTrue("Expected boss arena tiles", layout.bossArenaTiles.isNotEmpty())
         assertTrue("Expected at least 3 guards", layout.guardSpawnPositions.size >= 3)
         assertTrue("Expected healing basin", layout.healingBasinPos != null)
         assertTrue("Expected vault chests", layout.vaultChestPositions.isNotEmpty())
+        assertTrue("Expected room labels", layout.roomLabels.size >= 4)
+        assertEquals("Expected 3 room puzzle mechanisms", 3, layout.mechanisms.count { !it.isBossArena })
+        assertEquals("Expected 3 boss weakpoints", 3, layout.mechanisms.count { it.isBossArena })
         val areaNodes = manager.getNodesInArea(layout.minX, layout.maxX, layout.minY, layout.maxY, false, null)
         val spawnedChests = layout.chests.count { (pos, type) ->
             areaNodes.any { it.gx == pos.x && it.gy == pos.y && it.type == type }
         }
         assertEquals("All dungeon chests must spawn in surface world", layout.chests.size, spawnedChests)
 
-        // Verify all 6 diverse layout variants generate valid mega multi-wing fortresses
-        for (variant in 0 until com.example.survival.engine.WalkInDungeonGenerator.VARIANT_COUNT) {
+        // Verify ALL 5 DungeonTypes generate gigantic unique complexes with rooms, mechanisms & weakpoints
+        val typeBiomes = mapOf(
+            DungeonType.ABANDONED_MINE to BiomeType.GREEN_PLAINS,
+            DungeonType.MUSHROOM_DUNGEON to BiomeType.MUSHROOM_WASTES,
+            DungeonType.CRYSTAL_LABYRINTH to BiomeType.CRYSTAL_CAVES,
+            DungeonType.ANCIENT_RUINS to BiomeType.DESERT,
+            DungeonType.FIRE_CATACOMBS to BiomeType.FIRE_LANDS
+        )
+        typeBiomes.forEach { (dType, biome) ->
             val vLayout = com.example.survival.engine.WalkInDungeonGenerator.generate(
-                id = "test_var_$variant",
+                id = "test_type_${dType.id}",
                 anchorGx = 100,
                 anchorGy = 100,
-                biome = BiomeType.MUSHROOM_WASTES,
-                dungeonType = com.example.survival.model.DungeonType.MUSHROOM_DUNGEON,
-                seedHash = variant
+                biome = biome,
+                dungeonType = dType,
+                seedHash = 7
             )
-            assertEquals(variant, vLayout.layoutVariant)
-            assertTrue("Variant $variant should be mega wide (>= 21)", vLayout.width >= 21)
-            assertTrue("Variant $variant should be mega deep (>= 17)", vLayout.height >= 17)
-            assertTrue("Variant $variant foyer must be floor", GridPos(100, 99) in vLayout.floorPositions)
-            assertTrue("Variant $variant must have >= 4 chests", vLayout.chests.size >= 4)
-            assertTrue("Variant $variant must have >= 5 inner nodes", vLayout.innerNodes.size >= 5)
-            assertTrue("Variant $variant guardian pillars must be non-empty", vLayout.guardianPillars.size >= 2)
-            assertTrue("Variant $variant must have boss arena", vLayout.bossArenaTiles.isNotEmpty())
-            assertTrue("Variant $variant must have >= 3 guards", vLayout.guardSpawnPositions.size >= 3)
-            assertTrue("Variant $variant must have healing basin", vLayout.healingBasinPos != null)
-            assertTrue("Variant $variant must have vault chests", vLayout.vaultChestPositions.isNotEmpty())
+            assertTrue("${dType.id} must be gigantic wide (>= 33)", vLayout.width >= 33)
+            assertTrue("${dType.id} must be gigantic deep (>= 27)", vLayout.height >= 27)
+            assertTrue("${dType.id} foyer must be floor", GridPos(100, 99) in vLayout.floorPositions)
+            assertTrue("${dType.id} must have >= 4 chests", vLayout.chests.size >= 4)
+            assertTrue("${dType.id} must have >= 5 inner nodes", vLayout.innerNodes.size >= 5)
+            assertTrue("${dType.id} guardian pillars must be non-empty", vLayout.guardianPillars.size >= 2)
+            assertTrue("${dType.id} must have boss arena", vLayout.bossArenaTiles.isNotEmpty())
+            assertTrue("${dType.id} must have >= 3 guards", vLayout.guardSpawnPositions.size >= 3)
+            assertTrue("${dType.id} must have healing basin", vLayout.healingBasinPos != null)
+            assertTrue("${dType.id} must have vault chests", vLayout.vaultChestPositions.isNotEmpty())
+            assertTrue("${dType.id} must have sealed gates", vLayout.gatePositions.isNotEmpty())
+            assertTrue("${dType.id} must have >= 4 room labels", vLayout.roomLabels.size >= 4)
+            assertEquals("${dType.id} must have 3 room mechanisms", 3, vLayout.mechanisms.count { !it.isBossArena })
+            assertEquals("${dType.id} must have 3 boss weakpoints", 3, vLayout.mechanisms.count { it.isBossArena })
+
+            when (dType) {
+                DungeonType.CRYSTAL_LABYRINTH -> assertTrue("Crystal Labyrinth must have real maze walls (>= 140), got ${vLayout.wallPositions.size}", vLayout.wallPositions.size >= 140)
+                DungeonType.ABANDONED_MINE -> assertTrue("Abandoned Mine must have rail tracks", vLayout.railPositions.isNotEmpty())
+                DungeonType.MUSHROOM_DUNGEON -> assertTrue("Mushroom Dungeon must have spore vents", vLayout.hazardPositions.isNotEmpty())
+                DungeonType.FIRE_CATACOMBS -> assertTrue("Fire Catacombs must have lava moat hazards", vLayout.hazardPositions.isNotEmpty())
+                DungeonType.ANCIENT_RUINS -> {
+                    val plates = vLayout.mechanisms.filter { !it.isBossArena }.map { it.orderIndex }.sorted()
+                    assertEquals(listOf(1, 2, 3), plates)
+                }
+            }
         }
     }
 

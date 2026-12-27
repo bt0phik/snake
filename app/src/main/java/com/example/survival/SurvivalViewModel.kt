@@ -67,6 +67,8 @@ import com.example.survival.model.SurvivalRecipes
 import com.example.survival.model.SurvivalRenderState
 import com.example.survival.model.TeleportEffectEvent
 import com.example.survival.model.TradeOfferEntry
+import com.example.survival.model.BossLaserBeamEffect
+import com.example.survival.model.DungeonMechanismKind
 import com.example.survival.model.TradeSessionState
 import com.example.survival.model.WalkInDungeonLayout
 import com.example.survival.model.WeatherType
@@ -176,6 +178,9 @@ class SurvivalViewModel(
     private val defeatedEnemiesByDungeon = HashMap<String, MutableSet<String>>()
     private val openedDungeonSecrets = HashSet<String>()
     private val bossTelegraphs = ArrayList<BossAttackTelegraph>(8)
+    private val activeBossBeams = ArrayList<BossLaserBeamEffect>(8)
+    private var hazardDamageCooldownSec = 0f
+    private var shieldHintCooldownSec = 0f
     private var activeClueNote: DungeonClueNote? = null
 
     // World Drops, Loop Harvest, Chests & Map Snapshot
@@ -631,6 +636,9 @@ class SurvivalViewModel(
         lightningCooldownSec = 5f
         dungeonDoorOpenStates.clear()
         surfaceDungeonEnemies.clear()
+        activeBossBeams.clear()
+        hazardDamageCooldownSec = 0f
+        shieldHintCooldownSec = 0f
         dungeonTransitionCooldownSec = 0f
         lockedDungeonNoticeCooldownSec = 0f
         mustLeaveExitThreshold = false
@@ -668,6 +676,9 @@ class SurvivalViewModel(
         world.reset(save.seed, save.worldGenVersion)
         defeatedEnemiesByDungeon.clear()
         surfaceDungeonEnemies.clear()
+        activeBossBeams.clear()
+        hazardDamageCooldownSec = 0f
+        shieldHintCooldownSec = 0f
         worldDrops.clear()
         loopEffects.clear()
         bossTelegraphs.clear()
@@ -896,6 +907,15 @@ class SurvivalViewModel(
             } else {
                 bossTelegraphs[i] = tg.copy(remainingSec = rem)
             }
+        }
+
+        // Update active boss laser beams / judgement lightning effects
+        if (hazardDamageCooldownSec > 0f) hazardDamageCooldownSec = (hazardDamageCooldownSec - dt).coerceAtLeast(0f)
+        if (shieldHintCooldownSec > 0f) shieldHintCooldownSec = (shieldHintCooldownSec - dt).coerceAtLeast(0f)
+        for (i in activeBossBeams.lastIndex downTo 0) {
+            val bm = activeBossBeams[i]
+            val rem = bm.remainingSec - dt
+            if (rem <= 0f) activeBossBeams.removeAt(i) else activeBossBeams[i] = bm.copy(remainingSec = rem)
         }
 
         timeOfDaySec = (timeOfDaySec + dt) % DAY_CYCLE_DURATION_SEC
@@ -2408,7 +2428,7 @@ class SurvivalViewModel(
         }
 
         // Surface: animate nearby dungeon doors and allow seamless walk-in right into the mega fortress interior
-        val nearbyDungeons = world.getVisibleWalkInDungeonsInArea(gx - 16, gx + 16, gy - 22, gy + 16)
+        val nearbyDungeons = world.getVisibleWalkInDungeonsInArea(gx - 28, gx + 28, gy - 36, gy + 28)
         val activeIds = HashSet<String>(nearbyDungeons.size)
         val headCell = GridPos(gx, gy)
         for (layout in nearbyDungeons) {
@@ -2529,7 +2549,7 @@ class SurvivalViewModel(
 
         val bossId = "${layout.id}_boss"
         if (bossId !in defeated && layout.id !in world.defeatedWalkInBossIds) {
-            val bossMaxHp = bossKind.maxHp * 1.15f * worldDifficulty.enemyHpMult
+            val bossMaxHp = bossKind.maxHp * 1.35f * worldDifficulty.enemyHpMult
             list.add(
                 DungeonEnemy(
                     id = bossId,
@@ -2537,7 +2557,10 @@ class SurvivalViewModel(
                     x = layout.bossSpawnPos.x.toFloat(),
                     y = layout.bossSpawnPos.y.toFloat(),
                     hp = bossMaxHp,
-                    maxHp = bossMaxHp
+                    maxHp = bossMaxHp,
+                    shieldActive = true,
+                    stunRemainingSec = 0f,
+                    shieldCooldownSec = 0f
                 )
             )
         }
@@ -2567,7 +2590,7 @@ class SurvivalViewModel(
         val gx = head.x.roundToInt()
         val gy = head.y.roundToInt()
         val headCell = GridPos(gx, gy)
-        val nearby = world.getVisibleWalkInDungeonsInArea(gx - 26, gx + 26, gy - 30, gy + 26)
+        val nearby = world.getVisibleWalkInDungeonsInArea(gx - 38, gx + 38, gy - 42, gy + 38)
         val targetPlayerIsHost = multiplayerRole != MultiplayerRole.CLIENT
         val coilBonuses = currentEquipBonuses()
 
@@ -2578,29 +2601,194 @@ class SurvivalViewModel(
                 ensureSurfaceDungeonEnemies(layout)
             }
 
-            // One-time Healing Basin restoration inside side chamber
+            // One-time Healing Basin restoration inside side sanctuary
             val basin = layout.healingBasinPos
             if (basin != null &&
                 layout.id !in world.usedWalkInFountainIds &&
-                hypot(head.x - basin.x, head.y - basin.y) <= 1.2f
+                hypot(head.x - basin.x, head.y - basin.y) <= 1.25f
             ) {
                 world.usedWalkInFountainIds.add(layout.id)
-                hp = (hp + 55f).coerceAtMost(maxHpValue())
-                energy = (energy + 55f).coerceAtMost(100f)
+                hp = (hp + 60f).coerceAtMost(maxHpValue())
+                energy = (energy + 60f).coerceAtMost(100f)
                 hunger = (hunger + 35f).coerceAtMost(100f)
-                spawnBurst(basin.x.toFloat(), basin.y.toFloat(), Color(0xFF6EF5E0), 18)
+                spawnBurst(basin.x.toFloat(), basin.y.toFloat(), Color(0xFF6EF5E0), 20)
                 soundEngine.playDiscovery()
                 showNotice(
                     "Целебный источник",
-                    "Восстановлено +55 HP, +55 энергии и +35 сытости!",
+                    "Восстановлено +60 HP, +60 энергии и +35 сытости!",
                     Color(0xFF6EF5E0)
                 )
+            }
+
+            // Floor hazards (Lava moat in Fire Catacombs, Toxic Spore vents in Mushroom Dungeon)
+            if (playerInside &&
+                headCell in layout.hazardPositions &&
+                layout.id !in world.quenchedWalkInDungeonIds &&
+                hazardDamageCooldownSec <= 0f
+            ) {
+                hazardDamageCooldownSec = 1.0f
+                val isFire = layout.dungeonType == com.example.survival.model.DungeonType.FIRE_CATACOMBS
+                val hazCol = if (isFire) Color(0xFFFF6D24) else Color(0xFFB4FF4A)
+                spawnBurst(head.x, head.y, hazCol, 8)
+                damageSnake(if (isFire) 7f else 5f, isMagicAttack = !isFire, sourceLabel = if (isFire) "Река лавы" else "Споры")
+            }
+
+            // Room puzzle mechanisms (unlock sealed northern Boss Gate + quench hazards!)
+            val roomMechs = layout.mechanisms.filter { !it.isBossArena }
+            if (playerInside && roomMechs.isNotEmpty() && layout.id !in world.openedWalkInGateDungeonIds) {
+                for (m in roomMechs) {
+                    if (m.id in world.activatedWalkInMechanismIds) continue
+                    if (hypot(head.x - m.pos.x, head.y - m.pos.y) <= 1.3f) {
+                        if (m.kind == DungeonMechanismKind.RUNE_PLATE) {
+                            val activeOrderCount = roomMechs.count { it.id in world.activatedWalkInMechanismIds }
+                            if (m.orderIndex != activeOrderCount + 1) {
+                                roomMechs.forEach { world.activatedWalkInMechanismIds.remove(it.id) }
+                                spawnBurst(m.pos.x.toFloat(), m.pos.y.toFloat(), Color(0xFFFF5252), 14)
+                                soundEngine.playUiClick()
+                                showNotice(
+                                    "Неверный порядок рун!",
+                                    "Активируйте плиты по порядку: 1 → 2 → 3",
+                                    Color(0xFFFF6E6E)
+                                )
+                                break
+                            }
+                        }
+                        world.activatedWalkInMechanismIds.add(m.id)
+                        val doneCount = roomMechs.count { it.id in world.activatedWalkInMechanismIds }
+                        spawnBurst(m.pos.x.toFloat(), m.pos.y.toFloat(), layout.dungeonType.accentColor, 16)
+                        if (doneCount >= roomMechs.size) {
+                            world.openedWalkInGateDungeonIds.add(layout.id)
+                            if (layout.dungeonType == com.example.survival.model.DungeonType.FIRE_CATACOMBS ||
+                                layout.dungeonType == com.example.survival.model.DungeonType.MUSHROOM_DUNGEON
+                            ) {
+                                world.quenchedWalkInDungeonIds.add(layout.id)
+                            }
+                            soundEngine.playPuzzleSolved()
+                            screenShakeMagnitude = 0.35f
+                            val bonusText = when (layout.dungeonType) {
+                                com.example.survival.model.DungeonType.FIRE_CATACOMBS -> "Лава остыла и врата арены открыты!"
+                                com.example.survival.model.DungeonType.MUSHROOM_DUNGEON -> "Споры рассеялись и врата арены открыты!"
+                                com.example.survival.model.DungeonType.CRYSTAL_LABYRINTH -> "Кристальные врата арены открыты!"
+                                com.example.survival.model.DungeonType.ANCIENT_RUINS -> "Древняя печать снята — путь к боссу открыт!"
+                                com.example.survival.model.DungeonType.ABANDONED_MINE -> "Задвижка открыта — путь в карьер свободен!"
+                            }
+                            showNotice("Путь открыт!", bonusText, Color(0xFF56E39F))
+                        } else {
+                            soundEngine.playPuzzleStep()
+                            showNotice(
+                                "${m.kind.titleRu} ($doneCount/${roomMechs.size})",
+                                "Активируйте остальные механизмы, чтобы открыть врата!",
+                                layout.dungeonType.accentColor
+                            )
+                        }
+                        break
+                    }
+                }
             }
 
             val enemies = surfaceDungeonEnemies[layout.id] ?: continue
             if (enemies.isEmpty()) continue
             val distToBoss = hypot(head.x - layout.bossSpawnPos.x, head.y - layout.bossSpawnPos.y)
-            if (!playerInside && distToBoss > 22f) continue
+            if (!playerInside && distToBoss > 30f) continue
+
+            // Boss-Arena Interactive Weakpoints (make every boss fight unique & thrilling!)
+            val bossIdx = enemies.indexOfFirst { it.kind.isBoss && it.hp > 0f }
+            val bossMechs = layout.mechanisms.filter { it.isBossArena }
+            if (bossIdx >= 0 && bossMechs.isNotEmpty() && playerInside) {
+                for (bm in bossMechs) {
+                    if (bm.id in world.activatedWalkInMechanismIds) continue
+                    if (hypot(head.x - bm.pos.x, head.y - bm.pos.y) <= 1.35f) {
+                        val b = enemies[bossIdx]
+                        if (bm.kind == DungeonMechanismKind.BOSS_RUNE_SEAL) {
+                            val activeSealCount = bossMechs.count { it.id in world.activatedWalkInMechanismIds }
+                            if (bm.orderIndex != activeSealCount + 1) {
+                                bossMechs.forEach { world.activatedWalkInMechanismIds.remove(it.id) }
+                                spawnBurst(bm.pos.x.toFloat(), bm.pos.y.toFloat(), Color(0xFFFF5252), 14)
+                                soundEngine.playUiClick()
+                                showNotice("Печати сброшены!", "Наступите на печати суда по порядку: 1 → 2 → 3", Color(0xFFFF7070))
+                                break
+                            }
+                            world.activatedWalkInMechanismIds.add(bm.id)
+                            spawnBurst(bm.pos.x.toFloat(), bm.pos.y.toFloat(), Color(0xFFFFD54F), 16)
+                            if (activeSealCount + 1 < bossMechs.size) {
+                                soundEngine.playPuzzleStep()
+                                showNotice("Печать суда ${activeSealCount + 1}/3", "Активируйте следующую печать!", Color(0xFFFFD54F))
+                                break
+                            }
+                            // All 3 Rune Seals lit -> GOLDEN JUDGEMENT BOLT from the sky!
+                            activeBossBeams.add(
+                                BossLaserBeamEffect(
+                                    id = System.nanoTime(),
+                                    points = listOf(b.x to (b.y - 6.5f), b.x to b.y),
+                                    colorArgb = 0xFFFFE066L,
+                                    remainingSec = 0.85f,
+                                    maxSec = 0.85f,
+                                    isBolt = true
+                                )
+                            )
+                            val dmg = b.maxHp * 0.34f
+                            val remHp = b.hp - dmg
+                            soundEngine.playPuzzleSolved()
+                            screenShakeMagnitude = 0.55f
+                            spawnBurst(b.x, b.y, Color(0xFFFFE066), 30)
+                            if (remHp <= 0f) {
+                                onSurfaceEnemyDefeated(b, layout)
+                            } else {
+                                enemies[bossIdx] = b.copy(
+                                    hp = remHp,
+                                    shieldActive = false,
+                                    stunRemainingSec = 4.6f,
+                                    shieldCooldownSec = 9.0f,
+                                    hurtFlashSec = 0.55f,
+                                    lastDamageText = "СУД! -${dmg.toInt()}"
+                                )
+                                showNotice("МОЛНИЯ СУДА!", "Щит сломан! Босс оглушён на 4.6с — урон ×2.5!", Color(0xFFFFE066))
+                            }
+                            break
+                        }
+
+                        // Instant weakpoint triggers for Golem Pillar, Mushroom Spore Pod, Crystal Mirror & Inferno Frost Orb
+                        world.activatedWalkInMechanismIds.add(bm.id)
+                        val (beamCol, titleRu, dmgFrac, isBolt) = when (bm.kind) {
+                            DungeonMechanismKind.BOSS_PILLAR_CORE -> Quadruple(0xFFFFB74DL, "ОБВАЛ!", 0.22f, false)
+                            DungeonMechanismKind.BOSS_SPORE_POD -> Quadruple(0xFF9CFF57L, "ВЗРЫВ СПОР!", 0.20f, false)
+                            DungeonMechanismKind.BOSS_PRISM_MIRROR -> Quadruple(0xFF5CF2FFL, "ЛУЧ ПРИЗМЫ!", 0.22f, false)
+                            DungeonMechanismKind.BOSS_FROST_ORB -> Quadruple(0xFF6ECBFFL, "ПАРОВОЙ УДАР!", 0.20f, false)
+                            else -> Quadruple(0xFFFFE066L, "УДАР!", 0.20f, false)
+                        }
+                        activeBossBeams.add(
+                            BossLaserBeamEffect(
+                                id = System.nanoTime(),
+                                points = listOf(bm.pos.x.toFloat() to bm.pos.y.toFloat(), b.x to b.y),
+                                colorArgb = beamCol,
+                                remainingSec = 0.72f,
+                                maxSec = 0.72f,
+                                isBolt = isBolt
+                            )
+                        )
+                        val dmg = b.maxHp * dmgFrac
+                        val remHp = b.hp - dmg
+                        soundEngine.playPuzzleSolved()
+                        screenShakeMagnitude = 0.45f
+                        spawnBurst(bm.pos.x.toFloat(), bm.pos.y.toFloat(), Color(beamCol), 18)
+                        spawnBurst(b.x, b.y, Color(beamCol), 26)
+                        if (remHp <= 0f) {
+                            onSurfaceEnemyDefeated(b, layout)
+                        } else {
+                            enemies[bossIdx] = b.copy(
+                                hp = remHp,
+                                shieldActive = false,
+                                stunRemainingSec = 3.8f,
+                                shieldCooldownSec = 8.5f,
+                                hurtFlashSec = 0.48f,
+                                lastDamageText = "$titleRu -${dmg.toInt()}"
+                            )
+                            showNotice(titleRu, "Броня пробита! Оглушение 3.8с — ваш урон ×2.5!", Color(beamCol))
+                        }
+                        break
+                    }
+                }
+            }
 
             val defeatedThisTick = ArrayList<DungeonEnemy>()
             val summonedMinions = ArrayList<DungeonEnemy>()
@@ -2610,6 +2798,25 @@ class SurvivalViewModel(
                 val cooldown = (en.hitCooldownSec - dt).coerceAtLeast(0f)
                 val hurtFlash = (en.hurtFlashSec - dt).coerceAtLeast(0f)
                 val dist = hypot(en.x - head.x, en.y - head.y)
+
+                // Manage Boss stun / shield recovery cycle
+                var curStun = (en.stunRemainingSec - dt).coerceAtLeast(0f)
+                var curShield = en.shieldActive
+                var curShieldCd = en.shieldCooldownSec
+                if (en.kind.isBoss && curStun <= 0f && !curShield) {
+                    curShieldCd -= dt
+                    if (curShieldCd <= 0f) {
+                        curShield = true
+                        curShieldCd = 0f
+                        // Re-arm spent weakpoints inside the boss arena so the mechanic stays replayable!
+                        bossMechs.forEach { world.activatedWalkInMechanismIds.remove(it.id) }
+                        if (playerInside) {
+                            spawnBurst(en.x, en.y, en.kind.accentColor, 16)
+                            showNotice("Щит восстановлен!", "Активируйте объекты арены, чтобы снова пробить щит!", en.kind.accentColor)
+                        }
+                    }
+                }
+                en = en.copy(stunRemainingSec = curStun, shieldActive = curShield, shieldCooldownSec = curShieldCd)
 
                 if (targetPlayerIsHost &&
                     cooldown <= 0f &&
@@ -2624,16 +2831,27 @@ class SurvivalViewModel(
                         bonuses = coilBonuses,
                         random = random
                     )
+                    val mult = when {
+                        en.stunRemainingSec > 0f -> 2.5f
+                        en.shieldActive -> 0.35f
+                        else -> 1f
+                    }
+                    val scaledDmg = hit.finalDamage * mult
+                    val lbl = when {
+                        en.stunRemainingSec > 0f -> "КРИТ ×2.5 -${scaledDmg.toInt()}"
+                        en.shieldActive -> "ЩИТ -${scaledDmg.toInt()}"
+                        else -> hit.damageLabel
+                    }
                     en = en.copy(
-                        hp = en.hp - hit.finalDamage,
+                        hp = en.hp - scaledDmg,
                         pulseAlpha = 0.85f,
                         hitCooldownSec = 0.55f,
                         hurtFlashSec = 0.24f,
                         knockbackVx = hit.knockbackVx * 0.45f,
                         knockbackVy = hit.knockbackVy * 0.45f,
-                        lastDamageText = hit.damageLabel
+                        lastDamageText = lbl
                     )
-                    spawnBurst(en.x, en.y, en.kind.accentColor, 5)
+                    spawnBurst(en.x, en.y, if (en.stunRemainingSec > 0f) Color(0xFFFFD54F) else en.kind.accentColor, 6)
                 } else {
                     en = en.copy(
                         hitCooldownSec = cooldown,
@@ -2694,34 +2912,36 @@ class SurvivalViewModel(
                 var actTimer = en.actionTimer - dt
                 var specCd = en.specialCooldown - dt
 
-                val aggroRange = if (en.kind.isBoss) 11.5f else 8.0f
-                val phaseMult = if (phase >= 2) 1.28f else 1f
-                if (playerInside && dist < aggroRange && dist > 0.25f) {
-                    val lunge = if (en.kind.isBoss && actTimer < 0.7f) 1.48f else 1f
-                    val spd = en.kind.moveSpeed * phaseMult * lunge
-                    nvx = ((head.x - en.x) / dist) * spd
-                    nvy = ((head.y - en.y) / dist) * spd
-                    nx += nvx * dt
-                    ny += nvy * dt
-                } else if (actTimer <= 0f) {
-                    // Gently orbit/patrol near arena home when player is not actively fighting inside
-                    val dxHome = en.arenaCenterX - en.x
-                    val dyHome = en.arenaCenterY - en.y
-                    val homeDist = hypot(dxHome, dyHome)
-                    if (homeDist > 2.6f) {
-                        nvx = (dxHome / homeDist) * en.kind.moveSpeed * 0.55f
-                        nvy = (dyHome / homeDist) * en.kind.moveSpeed * 0.55f
+                // Stunned bosses freeze in place and don't attack during vulnerability window!
+                if (en.stunRemainingSec <= 0f) {
+                    val aggroRange = if (en.kind.isBoss) 12.5f else 8.5f
+                    val phaseMult = if (phase >= 2) 1.28f else 1f
+                    if (playerInside && dist < aggroRange && dist > 0.25f) {
+                        val lunge = if (en.kind.isBoss && actTimer < 0.7f) 1.48f else 1f
+                        val spd = en.kind.moveSpeed * phaseMult * lunge
+                        nvx = ((head.x - en.x) / dist) * spd
+                        nvy = ((head.y - en.y) / dist) * spd
+                        nx += nvx * dt
+                        ny += nvy * dt
+                    } else if (actTimer <= 0f) {
+                        val dxHome = en.arenaCenterX - en.x
+                        val dyHome = en.arenaCenterY - en.y
+                        val homeDist = hypot(dxHome, dyHome)
+                        if (homeDist > 2.6f) {
+                            nvx = (dxHome / homeDist) * en.kind.moveSpeed * 0.55f
+                            nvy = (dyHome / homeDist) * en.kind.moveSpeed * 0.55f
+                        } else {
+                            nvx = (random.nextFloat() - 0.5f) * en.kind.moveSpeed * 0.75f
+                            nvy = (random.nextFloat() - 0.5f) * en.kind.moveSpeed * 0.75f
+                        }
+                        actTimer = 2.0f + random.nextFloat() * 1.4f
                     } else {
-                        nvx = (random.nextFloat() - 0.5f) * en.kind.moveSpeed * 0.75f
-                        nvy = (random.nextFloat() - 0.5f) * en.kind.moveSpeed * 0.75f
+                        nx += nvx * dt * 0.45f
+                        ny += nvy * dt * 0.45f
                     }
-                    actTimer = 2.0f + random.nextFloat() * 1.4f
-                } else {
-                    nx += nvx * dt * 0.45f
-                    ny += nvy * dt * 0.45f
                 }
 
-                val enemyRadius = if (en.kind.isBoss) 0.52f else 0.34f
+                val enemyRadius = if (en.kind.isBoss) 0.56f else 0.34f
                 val (rx, ry) = world.resolveCircleCollision(nx, ny, enemyRadius, false, null)
                 if (abs(rx - nx) > 0.02f) nvx = -nvx
                 if (abs(ry - ny) > 0.02f) nvy = -nvy
@@ -2730,7 +2950,7 @@ class SurvivalViewModel(
 
                 var pulse = (en.pulseAlpha - dt * 1.6f).coerceAtLeast(0f)
 
-                if (playerInside && en.kind.isBoss && targetPlayerIsHost && dist <= aggroRange && specCd <= 0f && bossTelegraphs.size < 4) {
+                if (en.stunRemainingSec <= 0f && playerInside && en.kind.isBoss && targetPlayerIsHost && dist <= 12.5f && specCd <= 0f && bossTelegraphs.size < 4) {
                     specCd = if (phase >= 2) 2.9f else 4.4f
                     pulse = 1f
                     bossTelegraphs.add(
@@ -2748,7 +2968,7 @@ class SurvivalViewModel(
                     )
                 }
 
-                if (playerInside && actTimer <= 0f) {
+                if (en.stunRemainingSec <= 0f && playerInside && actTimer <= 0f) {
                     actTimer = if (en.kind.isBoss) 3.1f else 2.7f
                     val isMagicRanged = en.kind == EnemyKind.GLOW_SHROOM_FIEND ||
                         en.kind == EnemyKind.CRYSTAL_GUARD ||
@@ -2764,7 +2984,7 @@ class SurvivalViewModel(
                     }
                 }
 
-                if (targetPlayerIsHost && hypot(nx - head.x, ny - head.y) <= (if (en.kind.isBoss) 0.92f else 0.68f)) {
+                if (en.stunRemainingSec <= 0f && targetPlayerIsHost && hypot(nx - head.x, ny - head.y) <= (if (en.kind.isBoss) 0.96f else 0.68f)) {
                     damageSnake(en.kind.damage * worldDifficulty.enemyDamageMult, isMagicAttack = false, sourceLabel = en.kind.titleRu)
                 }
 
@@ -2791,13 +3011,15 @@ class SurvivalViewModel(
         }
     }
 
+    private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
     private fun findTappedSurfaceDungeonEnemy(wx: Float, wy: Float): Pair<WalkInDungeonLayout, Int>? {
         val tx = wx.roundToInt()
         val ty = wy.roundToInt()
-        val nearby = world.getVisibleWalkInDungeonsInArea(tx - 24, tx + 24, ty - 28, ty + 24)
+        val nearby = world.getVisibleWalkInDungeonsInArea(tx - 38, tx + 38, ty - 42, ty + 38)
         for (layout in nearby) {
             val list = surfaceDungeonEnemies[layout.id] ?: continue
-            val idx = list.indexOfFirst { hypot(it.x - wx, it.y - wy) <= (if (it.kind.isBoss) 1.25f else 1.0f) }
+            val idx = list.indexOfFirst { hypot(it.x - wx, it.y - wy) <= (if (it.kind.isBoss) 1.55f else 1.0f) }
             if (idx >= 0) return layout to idx
         }
         return null
@@ -2806,7 +3028,7 @@ class SurvivalViewModel(
     private fun findNearestSurfaceDungeonEnemy(head: SnakePoint, maxRange: Float): Pair<WalkInDungeonLayout, Int>? {
         val gx = head.x.roundToInt()
         val gy = head.y.roundToInt()
-        val nearby = world.getVisibleWalkInDungeonsInArea(gx - 26, gx + 26, gy - 30, gy + 26)
+        val nearby = world.getVisibleWalkInDungeonsInArea(gx - 38, gx + 38, gy - 42, gy + 38)
         var bestPair: Pair<WalkInDungeonLayout, Int>? = null
         var bestDist = maxRange
         for (layout in nearby) {
@@ -2841,8 +3063,23 @@ class SurvivalViewModel(
             random = random
         )
         playerAttackCooldownSec = 0.42f
-        val remHp = en.hp - hit.finalDamage
-        spawnBurst(en.x, en.y, if (hit.isCrit) Color(0xFFFFD54F) else en.kind.accentColor, if (hit.isCrit) 14 else 9)
+        val mult = when {
+            en.stunRemainingSec > 0f -> 2.5f
+            en.shieldActive -> 0.35f
+            else -> 1f
+        }
+        val scaledDmg = hit.finalDamage * mult
+        val label = when {
+            en.stunRemainingSec > 0f -> "КРИТ ×2.5 -${scaledDmg.toInt()}"
+            en.shieldActive -> "ЩИТ -${scaledDmg.toInt()}"
+            else -> hit.damageLabel
+        }
+        if (en.shieldActive && shieldHintCooldownSec <= 0f) {
+            shieldHintCooldownSec = 4.0f
+            showNotice("У босса щит!", "Наползите на светящиеся объекты арены, чтобы разбить щит!", Color(0xFF7CE8FF))
+        }
+        val remHp = en.hp - scaledDmg
+        spawnBurst(en.x, en.y, if (en.stunRemainingSec > 0f || hit.isCrit) Color(0xFFFFD54F) else en.kind.accentColor, if (en.stunRemainingSec > 0f) 16 else 9)
         soundEngine.playUiClick()
         if (remHp <= 0f) {
             onSurfaceEnemyDefeated(en, layout)
@@ -2854,7 +3091,7 @@ class SurvivalViewModel(
                 hurtFlashSec = 0.28f,
                 knockbackVx = hit.knockbackVx,
                 knockbackVy = hit.knockbackVy,
-                lastDamageText = hit.damageLabel
+                lastDamageText = label
             )
         }
         publishRenderState()
@@ -6867,7 +7104,7 @@ class SurvivalViewModel(
 
         val dun = activeDungeon
         val visibleDungeons = if (isUnderground) emptyList() else {
-            world.getVisibleWalkInDungeonsInArea(gHead.x - 26, gHead.x + 26, gHead.y - 30, gHead.y + 26)
+            world.getVisibleWalkInDungeonsInArea(gHead.x - 38, gHead.x + 38, gHead.y - 42, gHead.y + 38)
         }
         val enemies = if (isUnderground && dun != null) {
             dun.enemies.toList()
@@ -7076,6 +7313,10 @@ class SurvivalViewModel(
             visibleDungeons = visibleDungeons,
             usedWalkInFountainIds = world.usedWalkInFountainIds.toSet(),
             defeatedWalkInBossIds = world.defeatedWalkInBossIds.toSet(),
+            activatedWalkInMechanismIds = world.activatedWalkInMechanismIds.toSet(),
+            openedWalkInGateDungeonIds = world.openedWalkInGateDungeonIds.toSet(),
+            quenchedWalkInDungeonIds = world.quenchedWalkInDungeonIds.toSet(),
+            activeBossBeams = activeBossBeams.toList(),
             activeChestTitle = activeChestTitle,
             altarPointerTarget = altarPointerTarget,
             altarPointerBearing = activeAltarBearing

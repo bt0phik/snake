@@ -498,45 +498,225 @@ fun DrawScope.drawDetailedDungeonEnemy(
     val isBoss = enemy.kind.isBoss
     val isMini = enemy.isMiniBoss
     val scale = when {
-        isBoss -> 0.56f
-        isMini -> 0.40f
+        isBoss -> 0.96f
+        isMini -> 0.44f
         else -> 0.30f
     }
     val r = cell * scale
-    val bob = sin(time * 4.5f + enemy.x) * cell * 0.04f
+    val bob = sin(time * (if (enemy.stunRemainingSec > 0f) 1.5f else 4.2f) + enemy.x) * cell * (if (isBoss) 0.055f else 0.04f)
     val hurtTint = enemy.hurtFlashSec > 0.02f
     val phase2 = enemy.phase >= 2
+    val stunned = enemy.stunRemainingSec > 0f
 
-    if (phase2) {
-        val ragePulse = 0.65f + 0.35f * sin(time * 7f)
+    if (phase2 && isBoss) {
+        val ragePulse = 0.65f + 0.35f * sin(time * 8f)
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(Color(0xFFFF4D6D).copy(alpha = 0.46f * ragePulse), Color.Transparent),
+                listOf(Color(0xFFFF3355).copy(alpha = 0.50f * ragePulse), Color(0xFFFF8C26).copy(alpha = 0.18f * ragePulse), Color.Transparent),
                 center = Offset(cx, cy),
                 radius = r * 1.95f
             ),
             radius = r * 1.95f,
             center = Offset(cx, cy)
         )
+    } else if (phase2) {
+        val ragePulse = 0.65f + 0.35f * sin(time * 7f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(Color(0xFFFF4D6D).copy(alpha = 0.46f * ragePulse), Color.Transparent),
+                center = Offset(cx, cy),
+                radius = r * 1.85f
+            ),
+            radius = r * 1.85f,
+            center = Offset(cx, cy)
+        )
     }
 
     if (enemy.pulseAlpha > 0.02f) {
         drawCircle(
-            color = enemy.kind.accentColor.copy(alpha = enemy.pulseAlpha * 0.5f),
-            radius = r * (2.1f - enemy.pulseAlpha * 0.4f),
+            color = enemy.kind.accentColor.copy(alpha = enemy.pulseAlpha * 0.55f),
+            radius = r * (1.85f - enemy.pulseAlpha * 0.35f),
             center = Offset(cx, cy),
-            style = Stroke(width = cell * 0.08f)
+            style = Stroke(width = cell * 0.09f)
         )
     }
 
-    drawCircle(Color.Black.copy(alpha = 0.25f), r * 0.92f, Offset(cx, cy + r * 0.38f))
+    // Grounded contact shadow scaled for massive bosses
+    drawOval(
+        color = Color.Black.copy(alpha = if (isBoss) 0.36f else 0.25f),
+        topLeft = Offset(cx - r * 0.92f, cy + r * 0.46f),
+        size = Size(r * 1.84f, r * 0.54f)
+    )
 
-    val primaryCol = if (hurtTint) Color(0xFFFF9AA8) else enemy.kind.primaryColor
+    val primaryCol = if (hurtTint) Color(0xFFFFA8B8) else enemy.kind.primaryColor
     val accentCol = enemy.kind.accentColor
 
     when (enemy.kind) {
-        EnemyKind.STONE_BEETLE, EnemyKind.MINIBOSS_OVERSEER, EnemyKind.BOSS_STONE_GOLEM -> {
-            // Segmented legs & horns
+        EnemyKind.BOSS_STONE_GOLEM -> {
+            val fistSwing = sin(time * (if (stunned) 0.8f else 3.8f)) * r * 0.18f
+            val corePulse = 0.72f + 0.28f * sin(time * 5.4f)
+            // Massive floating stone boulder fists
+            for (side in floatArrayOf(-1f, 1f)) {
+                val fx = cx + side * r * 0.96f
+                val fy = cy + r * 0.12f + side * fistSwing + bob
+                drawRoundRect(Color(0xFF3E4552), Offset(fx - r * 0.30f, fy - r * 0.30f), Size(r * 0.60f, r * 0.60f), CornerRadius(r * 0.16f))
+                drawRoundRect(Color(0xFFFF9B42).copy(alpha = 0.70f * corePulse), Offset(fx - r * 0.18f, fy - r * 0.08f), Size(r * 0.36f, r * 0.14f), CornerRadius(r * 0.06f))
+                drawRoundRect(Color(0xFF20242D), Offset(fx - r * 0.30f, fy - r * 0.30f), Size(r * 0.60f, r * 0.60f), CornerRadius(r * 0.16f), style = Stroke(width = cell * 0.05f))
+            }
+            // Armored broad granite torso
+            val torso = Path().apply {
+                moveTo(cx - r * 0.68f, cy - r * 0.62f + bob)
+                lineTo(cx + r * 0.68f, cy - r * 0.62f + bob)
+                lineTo(cx + r * 0.56f, cy + r * 0.58f + bob)
+                lineTo(cx - r * 0.56f, cy + r * 0.58f + bob)
+                close()
+            }
+            drawPath(torso, primaryCol)
+            drawPath(torso, Color(0xFF252A34), style = Stroke(width = cell * 0.06f, join = StrokeJoin.Round))
+            // Heavy spiked pauldrons
+            drawRoundRect(Color(0xFF707888), Offset(cx - r * 0.88f, cy - r * 0.66f + bob), Size(r * 0.42f, r * 0.38f), CornerRadius(r * 0.12f))
+            drawRoundRect(Color(0xFF707888), Offset(cx + r * 0.46f, cy - r * 0.66f + bob), Size(r * 0.42f, r * 0.38f), CornerRadius(r * 0.12f))
+            // Glowing molten forge chest core
+            drawCircle(accentCol.copy(alpha = 0.55f * corePulse), r * 0.34f, Offset(cx, cy + r * 0.06f + bob))
+            drawCircle(Color(0xFFFFD15C), r * 0.19f * corePulse, Offset(cx, cy + r * 0.06f + bob))
+            // Chiseled brow & fierce eyes
+            drawRoundRect(Color(0xFF454C59), Offset(cx - r * 0.38f, cy - r * 0.90f + bob), Size(r * 0.76f, r * 0.44f), CornerRadius(r * 0.14f))
+            drawRoundRect(Color(0xFF20242D), Offset(cx - r * 0.38f, cy - r * 0.90f + bob), Size(r * 0.76f, r * 0.44f), CornerRadius(r * 0.14f), style = Stroke(width = cell * 0.045f))
+            drawOval(if (stunned) Color(0xFF9EA8B8) else Color(0xFFFFE066), Offset(cx - r * 0.25f, cy - r * 0.72f + bob), Size(r * 0.16f, r * 0.10f))
+            drawOval(if (stunned) Color(0xFF9EA8B8) else Color(0xFFFFE066), Offset(cx + r * 0.09f, cy - r * 0.72f + bob), Size(r * 0.16f, r * 0.10f))
+        }
+        EnemyKind.BOSS_MUSHROOM_WARDEN -> {
+            val sporePulse = 0.72f + 0.28f * sin(time * 4.6f)
+            // Orbiting glowing spore orbs
+            for (k in 0..3) {
+                val a = time * 1.9f + k * (PI.toFloat() * 0.5f)
+                val ox = cx + kotlin.math.cos(a) * r * 1.02f
+                val oy = cy - r * 0.12f + sin(a) * r * 0.44f + bob
+                drawCircle(Color(0xFF9CFF57).copy(alpha = 0.45f * sporePulse), r * 0.18f, Offset(ox, oy))
+                drawCircle(Color(0xFFFFE0F4), r * 0.08f, Offset(ox, oy))
+            }
+            // Thick root tendrils & fibrous stalk
+            for (t in -2..2) {
+                val tx = cx + t * r * 0.20f
+                drawLine(Color(0xFFE7D3C0), Offset(tx, cy + r * 0.18f + bob), Offset(tx + t * r * 0.12f, cy + r * 0.62f + bob), cell * 0.075f, StrokeCap.Round)
+            }
+            drawRoundRect(Color(0xFFF3E2D2), Offset(cx - r * 0.42f, cy - r * 0.16f + bob), Size(r * 0.84f, r * 0.78f), CornerRadius(r * 0.24f))
+            drawRoundRect(Color(0xFF6B3E5E), Offset(cx - r * 0.42f, cy - r * 0.16f + bob), Size(r * 0.84f, r * 0.78f), CornerRadius(r * 0.24f), style = Stroke(width = cell * 0.045f))
+            // Colossal scalloped royal mushroom cap
+            val cap = Path().apply {
+                moveTo(cx - r * 1.06f, cy - r * 0.06f + bob)
+                quadraticTo(cx - r * 0.96f, cy - r * 1.06f + bob, cx, cy - r * 1.06f + bob)
+                quadraticTo(cx + r * 0.96f, cy - r * 1.06f + bob, cx + r * 1.06f, cy - r * 0.06f + bob)
+                quadraticTo(cx, cy + r * 0.18f + bob, cx - r * 1.06f, cy - r * 0.06f + bob)
+                close()
+            }
+            drawPath(cap, primaryCol)
+            drawPath(cap, Color(0xFF4F163E), style = Stroke(width = cell * 0.06f, join = StrokeJoin.Round))
+            // Luminous cap spots
+            drawCircle(accentCol.copy(alpha = 0.92f), r * 0.22f, Offset(cx - r * 0.42f, cy - r * 0.46f + bob))
+            drawCircle(accentCol.copy(alpha = 0.92f), r * 0.19f, Offset(cx + r * 0.44f, cy - r * 0.44f + bob))
+            drawCircle(Color(0xFF9CFF57).copy(alpha = 0.85f * sporePulse), r * 0.15f, Offset(cx, cy - r * 0.76f + bob))
+            // Fierce glowing eyes under the brim
+            drawCircle(if (stunned) Color(0xFFB5A8B2) else Color(0xFF9CFF57), r * 0.13f, Offset(cx - r * 0.20f, cy + r * 0.14f + bob))
+            drawCircle(if (stunned) Color(0xFFB5A8B2) else Color(0xFF9CFF57), r * 0.13f, Offset(cx + r * 0.20f, cy + r * 0.14f + bob))
+        }
+        EnemyKind.BOSS_CRYSTAL_DRAGON -> {
+            val wingFlap = sin(time * (if (stunned) 1.0f else 5.2f)) * r * 0.22f
+            // Faceted sweeping prismatic crystal wings
+            for (side in floatArrayOf(-1f, 1f)) {
+                val wing = Path().apply {
+                    moveTo(cx + side * r * 0.22f, cy - r * 0.12f + bob)
+                    lineTo(cx + side * r * 1.18f, cy - r * 0.78f + wingFlap + bob)
+                    lineTo(cx + side * r * 1.02f, cy + r * 0.16f + wingFlap * 0.5f + bob)
+                    lineTo(cx + side * r * 0.42f, cy + r * 0.36f + bob)
+                    close()
+                }
+                drawPath(wing, Color(0xFF39E2F5).copy(alpha = 0.82f))
+                drawPath(wing, Color.White.copy(alpha = 0.88f), style = Stroke(width = cell * 0.045f, join = StrokeJoin.Round))
+            }
+            // Sweeping crystalline dragon tail
+            drawLine(primaryCol, Offset(cx, cy + r * 0.48f + bob), Offset(cx + sin(time * 4f) * r * 0.35f, cy + r * 0.88f + bob), cell * 0.14f, StrokeCap.Round)
+            // Multi-faceted diamond body core
+            val body = Path().apply {
+                moveTo(cx, cy - r * 0.96f + bob)
+                lineTo(cx + r * 0.58f, cy - r * 0.10f + bob)
+                lineTo(cx, cy + r * 0.68f + bob)
+                lineTo(cx - r * 0.58f, cy - r * 0.10f + bob)
+                close()
+            }
+            drawPath(body, primaryCol)
+            drawPath(body, Color(0xFFBFFBFF), style = Stroke(width = cell * 0.06f, join = StrokeJoin.Round))
+            // Dragon crown horns
+            for (side in floatArrayOf(-1f, 1f)) {
+                val horn = Path().apply {
+                    moveTo(cx + side * r * 0.16f, cy - r * 0.64f + bob)
+                    lineTo(cx + side * r * 0.52f, cy - r * 1.12f + bob)
+                    lineTo(cx + side * r * 0.34f, cy - r * 0.52f + bob)
+                    close()
+                }
+                drawPath(horn, Color(0xFFE0FFFF))
+            }
+            // Radiant prism heart & eyes
+            drawCircle(Color.White.copy(alpha = 0.92f), r * 0.22f, Offset(cx, cy - r * 0.06f + bob))
+            drawCircle(Color(0xFFFF52D8), r * 0.11f, Offset(cx - r * 0.18f, cy - r * 0.36f + bob))
+            drawCircle(Color(0xFFFF52D8), r * 0.11f, Offset(cx + r * 0.18f, cy - r * 0.36f + bob))
+        }
+        EnemyKind.BOSS_ANCIENT_KEEPER -> {
+            val haloRot = time * 1.4f
+            // Rotating golden sacred halo behind head
+            drawCircle(Color(0xFFFFD54F).copy(alpha = 0.30f), r * 0.96f, Offset(cx, cy - r * 0.24f + bob))
+            drawCircle(Color(0xFFFFD54F), r * 0.80f, Offset(cx, cy - r * 0.24f + bob), style = Stroke(width = cell * 0.065f))
+            for (k in 0..5) {
+                val a = haloRot + k * (PI.toFloat() / 3f)
+                drawCircle(Color(0xFFFFF5B0), r * 0.09f, Offset(cx + kotlin.math.cos(a) * r * 0.80f, cy - r * 0.24f + sin(a) * r * 0.80f + bob))
+            }
+            // Royal Pharaoh obsidian & gold mantle
+            val robe = Path().apply {
+                moveTo(cx - r * 0.72f, cy - r * 0.32f + bob)
+                lineTo(cx + r * 0.72f, cy - r * 0.32f + bob)
+                lineTo(cx + r * 0.54f, cy + r * 0.68f + bob)
+                lineTo(cx - r * 0.54f, cy + r * 0.68f + bob)
+                close()
+            }
+            drawPath(robe, primaryCol)
+            drawPath(robe, Color(0xFFFFD54F), style = Stroke(width = cell * 0.06f, join = StrokeJoin.Round))
+            // Golden Pharaoh Nemes crest & scepter
+            drawRoundRect(Color(0xFFFFC94A), Offset(cx - r * 0.42f, cy - r * 0.84f + bob), Size(r * 0.84f, r * 0.54f), CornerRadius(r * 0.14f))
+            drawLine(Color(0xFF1F2733), Offset(cx - r * 0.42f, cy - r * 0.66f + bob), Offset(cx + r * 0.42f, cy - r * 0.66f + bob), cell * 0.05f)
+            drawLine(Color(0xFF47CBE8), Offset(cx + r * 0.78f, cy + r * 0.66f + bob), Offset(cx + r * 0.92f, cy - r * 0.84f + bob), cell * 0.08f, StrokeCap.Round)
+            drawCircle(Color(0xFF7CE8FF), r * 0.18f, Offset(cx + r * 0.92f, cy - r * 0.90f + bob))
+            // Piercing gold eyes
+            drawCircle(if (stunned) Color(0xFF9EA6B3) else Color(0xFF6EF5E0), r * 0.12f, Offset(cx - r * 0.18f, cy - r * 0.52f + bob))
+            drawCircle(if (stunned) Color(0xFF9EA6B3) else Color(0xFF6EF5E0), r * 0.12f, Offset(cx + r * 0.18f, cy - r * 0.52f + bob))
+        }
+        EnemyKind.BOSS_INFERNO_TITAN -> {
+            val magmaPulse = 0.72f + 0.28f * sin(time * 6.5f)
+            // Blazing outer ember ring
+            drawCircle(Color(0xFFFF5E26).copy(alpha = 0.36f * magmaPulse), r * 1.18f, Offset(cx, cy + bob))
+            // Obsidian horned volcanic shoulders
+            for (side in floatArrayOf(-1f, 1f)) {
+                val horn = Path().apply {
+                    moveTo(cx + side * r * 0.34f, cy - r * 0.58f + bob)
+                    lineTo(cx + side * r * 0.88f, cy - r * 1.12f + bob)
+                    lineTo(cx + side * r * 0.66f, cy - r * 0.36f + bob)
+                    close()
+                }
+                drawPath(horn, Color(0xFF281F26))
+                drawPath(horn, Color(0xFFFF8C26), style = Stroke(width = cell * 0.045f, join = StrokeJoin.Round))
+            }
+            // Hulking molten-cracked torso
+            drawRoundRect(Color(0xFF311F24), Offset(cx - r * 0.74f, cy - r * 0.68f + bob), Size(r * 1.48f, r * 1.32f), CornerRadius(r * 0.38f))
+            drawRoundRect(primaryCol, Offset(cx - r * 0.62f, cy - r * 0.56f + bob), Size(r * 1.24f, r * 1.08f), CornerRadius(r * 0.32f))
+            // Magma veins & blazing furnace core
+            drawLine(Color(0xFFFFE066), Offset(cx - r * 0.56f, cy - r * 0.18f + bob), Offset(cx, cy + r * 0.12f + bob), cell * 0.07f, StrokeCap.Round)
+            drawLine(Color(0xFFFFE066), Offset(cx + r * 0.56f, cy - r * 0.18f + bob), Offset(cx, cy + r * 0.12f + bob), cell * 0.07f, StrokeCap.Round)
+            drawCircle(Color(0xFFFFE066).copy(alpha = 0.90f * magmaPulse), r * 0.28f, Offset(cx, cy + r * 0.08f + bob))
+            drawCircle(Color.White, r * 0.12f, Offset(cx, cy + r * 0.08f + bob))
+            // Incandescent eyes
+            drawOval(if (stunned) Color(0xFF9CA6B8) else Color.White, Offset(cx - r * 0.34f, cy - r * 0.44f + bob), Size(r * 0.22f, r * 0.12f))
+            drawOval(if (stunned) Color(0xFF9CA6B8) else Color.White, Offset(cx + r * 0.12f, cy - r * 0.44f + bob), Size(r * 0.22f, r * 0.12f))
+        }
+        EnemyKind.STONE_BEETLE, EnemyKind.MINIBOSS_OVERSEER -> {
             for (s in -1..1) {
                 drawLine(Color(0xFF2B3038), Offset(cx - r * 1.15f, cy + s * r * 0.4f + bob), Offset(cx + r * 1.15f, cy + s * r * 0.4f + bob), cell * 0.06f, StrokeCap.Round)
             }
@@ -545,7 +725,7 @@ fun DrawScope.drawDetailedDungeonEnemy(
             drawCircle(Color(0xFFFFE066), r * 0.16f, Offset(cx - r * 0.34f, cy - r * 0.12f + bob))
             drawCircle(Color(0xFFFFE066), r * 0.16f, Offset(cx + r * 0.34f, cy - r * 0.12f + bob))
         }
-        EnemyKind.GLOW_SHROOM_FIEND, EnemyKind.MINIBOSS_SPORE_MATRIARCH, EnemyKind.BOSS_MUSHROOM_WARDEN -> {
+        EnemyKind.GLOW_SHROOM_FIEND, EnemyKind.MINIBOSS_SPORE_MATRIARCH -> {
             drawRoundRect(Color(0xFFF6E7D7), Offset(cx - r * 0.42f, cy - r * 0.05f + bob), Size(r * 0.84f, r * 0.90f), CornerRadius(r * 0.22f))
             drawRoundRect(primaryCol, Offset(cx - r * 1.05f, cy - r * 0.92f + bob), Size(r * 2.10f, r * 1.05f), CornerRadius(r * 0.56f))
             drawCircle(accentCol, r * 0.20f, Offset(cx - r * 0.44f, cy - r * 0.48f + bob))
@@ -553,7 +733,7 @@ fun DrawScope.drawDetailedDungeonEnemy(
             drawCircle(Color(0xFFFF3D7F), r * 0.13f, Offset(cx - r * 0.18f, cy + r * 0.24f + bob))
             drawCircle(Color(0xFFFF3D7F), r * 0.13f, Offset(cx + r * 0.18f, cy + r * 0.24f + bob))
         }
-        EnemyKind.CRYSTAL_GUARD, EnemyKind.MINIBOSS_PRISM_GOLEM, EnemyKind.BOSS_CRYSTAL_DRAGON -> {
+        EnemyKind.CRYSTAL_GUARD, EnemyKind.MINIBOSS_PRISM_GOLEM -> {
             drawCircle(accentCol.copy(alpha = 0.28f), r * 1.35f, Offset(cx, cy + bob))
             val diamond = Path().apply {
                 moveTo(cx, cy - r * 1.18f + bob)
@@ -566,13 +746,13 @@ fun DrawScope.drawDetailedDungeonEnemy(
             drawPath(diamond, accentCol, style = Stroke(width = cell * 0.05f))
             drawCircle(Color.White, r * 0.22f, Offset(cx, cy - r * 0.16f + bob))
         }
-        EnemyKind.ANCIENT_GUARDIAN, EnemyKind.MINIBOSS_RUIN_KNIGHT, EnemyKind.BOSS_ANCIENT_KEEPER -> {
+        EnemyKind.ANCIENT_GUARDIAN, EnemyKind.MINIBOSS_RUIN_KNIGHT -> {
             drawRoundRect(primaryCol, Offset(cx - r * 0.88f, cy - r * 0.92f + bob), Size(r * 1.76f, r * 1.84f), CornerRadius(r * 0.30f))
             drawCircle(accentCol, r * 0.58f, Offset(cx, cy + bob), style = Stroke(width = cell * 0.07f))
             drawCircle(Color(0xFFFFE57F), r * 0.18f, Offset(cx - r * 0.28f, cy - r * 0.18f + bob))
             drawCircle(Color(0xFFFFE57F), r * 0.18f, Offset(cx + r * 0.28f, cy - r * 0.18f + bob))
         }
-        EnemyKind.MAGMA_ELEMENTAL, EnemyKind.MINIBOSS_MAGMA_DRAKE, EnemyKind.BOSS_INFERNO_TITAN -> {
+        EnemyKind.MAGMA_ELEMENTAL, EnemyKind.MINIBOSS_MAGMA_DRAKE -> {
             drawCircle(Color(0xFFFF6D3B).copy(alpha = 0.34f), r * 1.35f, Offset(cx, cy + bob))
             drawCircle(primaryCol, r, Offset(cx, cy + bob))
             drawCircle(accentCol, r * 0.54f, Offset(cx, cy - r * 0.10f + bob))
@@ -585,28 +765,65 @@ fun DrawScope.drawDetailedDungeonEnemy(
         }
     }
 
+    // Active Boss Protective Shield Bubble Aura
+    if (enemy.shieldActive) {
+        val shPulse = 0.65f + 0.35f * sin(time * 4.5f)
+        drawCircle(
+            color = Color(0xFF6ECBFF).copy(alpha = 0.14f * shPulse),
+            radius = r * 1.34f,
+            center = Offset(cx, cy + bob)
+        )
+        drawCircle(
+            color = Color(0xFF8CEBFF).copy(alpha = 0.78f * shPulse),
+            radius = r * 1.34f,
+            center = Offset(cx, cy + bob),
+            style = Stroke(width = cell * 0.085f)
+        )
+    }
+
+    // Orbiting golden dizzy stars while boss is STUNNED (vulnerable ×2.5!)
+    if (stunned) {
+        for (si in 0..2) {
+            val sa = time * 4.8f + si * (2f * PI.toFloat() / 3f)
+            val sx = cx + kotlin.math.cos(sa) * r * 0.72f
+            val sy = cy - r * 1.05f + sin(sa) * r * 0.20f + bob
+            drawCircle(Color(0xFFFFE066), cell * 0.14f, Offset(sx, sy))
+            drawCircle(Color.White, cell * 0.06f, Offset(sx, sy))
+        }
+    }
+
     // Mini-boss & Boss crown badge
     if (isBoss || isMini) {
-        val crownCol = if (isBoss) Color(0xFFFFD54F) else Color(0xFF70F5FF)
-        drawCircle(crownCol, cell * 0.12f, Offset(cx, cy - r - cell * 0.08f + bob))
+        val crownCol = if (stunned) Color(0xFFFFE066) else if (enemy.shieldActive) Color(0xFF7CE8FF) else Color(0xFFFFD54F)
+        drawCircle(crownCol, cell * (if (isBoss) 0.14f else 0.10f), Offset(cx, cy - r * 1.18f + bob))
     }
 
     // Overhead HP Bar
     if (enemy.hp < enemy.maxHp || isBoss || isMini) {
-        val barW = cell * (if (isBoss) 1.30f else if (isMini) 1.05f else 0.78f)
-        val barH = cell * 0.11f
-        val barTop = cy - r - cell * 0.25f
-        drawRoundRect(Color(0xFF141820).copy(alpha = 0.85f), Offset(cx - barW * 0.5f, barTop), Size(barW, barH), CornerRadius(barH * 0.5f))
+        val barW = cell * (if (isBoss) 1.95f else if (isMini) 1.10f else 0.78f)
+        val barH = cell * (if (isBoss) 0.15f else 0.11f)
+        val barTop = cy - r * 1.34f - cell * 0.18f
+        drawRoundRect(Color(0xFF141820).copy(alpha = 0.88f), Offset(cx - barW * 0.5f, barTop), Size(barW, barH), CornerRadius(barH * 0.5f))
         val ratio = (enemy.hp / enemy.maxHp.coerceAtLeast(1f)).coerceIn(0f, 1f)
-        drawRoundRect(if (phase2) Color(0xFFFF3864) else Color(0xFFFF5E6C), Offset(cx - barW * 0.5f, barTop), Size(barW * ratio, barH), CornerRadius(barH * 0.5f))
+        val barColor = when {
+            stunned -> Color(0xFFFFE066)
+            enemy.shieldActive -> Color(0xFF6ECBFF)
+            phase2 -> Color(0xFFFF3864)
+            else -> Color(0xFFFF5E6C)
+        }
+        drawRoundRect(barColor, Offset(cx - barW * 0.5f, barTop), Size(barW * ratio, barH), CornerRadius(barH * 0.5f))
     }
 
     val dmgTxt = enemy.lastDamageText
     if (dmgTxt != null && enemy.hurtFlashSec > 0.01f) {
         drawIntoCanvas { canvas ->
-            labelPaint.textSize = cell * 0.26f
-            labelPaint.color = if (dmgTxt.startsWith("КРИТ")) android.graphics.Color.rgb(255, 224, 92) else android.graphics.Color.WHITE
-            canvas.nativeCanvas.drawText(dmgTxt, cx, cy - r - cell * 0.36f, labelPaint)
+            labelPaint.textSize = cell * (if (isBoss) 0.34f else 0.26f)
+            labelPaint.color = when {
+                dmgTxt.contains("КРИТ") || dmgTxt.contains("СУД") || dmgTxt.contains("ЛУЧ") -> android.graphics.Color.rgb(255, 224, 92)
+                dmgTxt.contains("ЩИТ") -> android.graphics.Color.rgb(138, 232, 255)
+                else -> android.graphics.Color.WHITE
+            }
+            canvas.nativeCanvas.drawText(dmgTxt, cx, cy - r * 1.38f - cell * 0.28f, labelPaint)
         }
     }
 }

@@ -177,6 +177,9 @@ class SurvivalWorldManager(
     val defeatedWalkInEnemies = HashMap<String, MutableSet<String>>(16)
     val defeatedWalkInBossIds = HashSet<String>(16)
     val usedWalkInFountainIds = HashSet<String>(16)
+    val activatedWalkInMechanismIds = HashSet<String>(32)
+    val openedWalkInGateDungeonIds = HashSet<String>(16)
+    val quenchedWalkInDungeonIds = HashSet<String>(16)
 
     var lastInteractiveMapStride: Int = 1
         private set
@@ -221,6 +224,9 @@ class SurvivalWorldManager(
             defeatedWalkInEnemies.clear()
             defeatedWalkInBossIds.clear()
             usedWalkInFountainIds.clear()
+            activatedWalkInMechanismIds.clear()
+            openedWalkInGateDungeonIds.clear()
+            quenchedWalkInDungeonIds.clear()
         }
     }
 
@@ -262,10 +268,10 @@ class SurvivalWorldManager(
         }
 
         fun keepSpawnClear(p: GridPos): GridPos =
-            if (abs(p.x) <= 14 && p.y in -2..20) GridPos(if (p.x >= 0) 16 else -16, p.y) else p
+            if (abs(p.x) <= 21 && p.y in -2..32) GridPos(if (p.x >= 0) 24 else -24, p.y) else p
 
         val baseAngle = posMod(seedMix(101L), 360) * (PI / 180.0)
-        val dist1 = 15.0 + posMod(seedMix(103L), 6)
+        val dist1 = 22.0 + posMod(seedMix(103L), 6)
         val d1Pos = keepSpawnClear(
             GridPos(
                 (cos(baseAngle) * dist1).roundToInt(),
@@ -277,7 +283,7 @@ class SurvivalWorldManager(
         starterDungeon1 = StarterDungeonSpec(d1Pos, d1Type, styleForDungeon(d1Type, posMod(seedMix(109L), 997)))
 
         val angle2 = baseAngle + (135.0 + posMod(seedMix(113L), 90)) * (PI / 180.0)
-        val dist2 = 20.0 + posMod(seedMix(127L), 6)
+        val dist2 = 28.0 + posMod(seedMix(127L), 6)
         val d2Pos = keepSpawnClear(
             GridPos(
                 (cos(angle2) * dist2).roundToInt(),
@@ -981,10 +987,10 @@ class SurvivalWorldManager(
         val h = abs((sx * 83492791L xor sy * 2971215073L xor sectorMix).toInt())
         val cx = sx * DUNGEON_SECTOR_SIZE + 14 + (h % 44)
         val cy = sy * DUNGEON_SECTOR_SIZE + 14 + ((h / 47) % 44)
-        if (hypot(cx.toFloat(), cy.toFloat()) < 44f) return null
+        if (hypot(cx.toFloat(), cy.toFloat()) < 54f) return null
         // Check against starter dungeons
-        if (hypot((cx - starterDungeon1.pos.x).toFloat(), (cy - starterDungeon1.pos.y).toFloat()) < 48f) return null
-        if (hypot((cx - starterDungeon2.pos.x).toFloat(), (cy - starterDungeon2.pos.y).toFloat()) < 48f) return null
+        if (hypot((cx - starterDungeon1.pos.x).toFloat(), (cy - starterDungeon1.pos.y).toFloat()) < 56f) return null
+        if (hypot((cx - starterDungeon2.pos.x).toFloat(), (cy - starterDungeon2.pos.y).toFloat()) < 56f) return null
 
         val biome = surfaceGen.evaluateBiomeAndColors(cx, cy).tileBiome
         val chancePercent = when (biome) {
@@ -1020,13 +1026,13 @@ class SurvivalWorldManager(
         val cand = dungeonCandidatePosInSector(sx, sy) ?: return null
         if (cand.x != gx || cand.y != gy) return null
 
-        // Enforce strict minimum spacing of 48 tiles between neighboring sector dungeons
+        // Enforce strict minimum spacing of 56 tiles between neighboring giant sector dungeons
         val myPriority = WorldNoise.hashFloat01(sx, sy, seed + 5511L)
         for (ny in (sy - 1)..(sy + 1)) {
             for (nx in (sx - 1)..(sx + 1)) {
                 if (nx == sx && ny == sy) continue
                 val other = dungeonCandidatePosInSector(nx, ny) ?: continue
-                if (hypot((other.x - cand.x).toFloat(), (other.y - cand.y).toFloat()) < 48f) {
+                if (hypot((other.x - cand.x).toFloat(), (other.y - cand.y).toFloat()) < 56f) {
                     val otherPriority = WorldNoise.hashFloat01(nx, ny, seed + 5511L)
                     if (otherPriority < myPriority) return null
                 }
@@ -1051,10 +1057,10 @@ class SurvivalWorldManager(
      */
     fun getNearbyDungeonCenters(minGx: Int, maxGx: Int, minGy: Int, maxGy: Int): List<GridPos> {
         val result = ArrayList<GridPos>(2)
-        val qMinX = minGx - 13
-        val qMaxX = maxGx + 13
-        val qMinY = minGy - 3
-        val qMaxY = maxGy + 21
+        val qMinX = minGx - 20
+        val qMaxX = maxGx + 20
+        val qMinY = minGy - 4
+        val qMaxY = maxGy + 32
         fun check(gx: Int, gy: Int) {
             if (gx in qMinX..qMaxX && gy in qMinY..qMaxY && getDungeonEntranceAt(gx, gy) != null) {
                 if (result.none { it.x == gx && it.y == gy }) {
@@ -1123,7 +1129,7 @@ class SurvivalWorldManager(
         val centers = getNearbyDungeonCenters(gx, gx, gy, gy)
         for (c in centers) {
             val layout = getWalkInDungeonByAnchor(c.x, c.y) ?: continue
-            if (p in layout.wallPositions || p in layout.floorPositions || p in layout.guardianPillars) {
+            if (p in layout.wallPositions || p in layout.floorPositions || p in layout.guardianPillars || p in layout.gatePositions) {
                 return layout
             }
         }
@@ -1146,6 +1152,7 @@ class SurvivalWorldManager(
         val layout = getWalkInDungeonForTile(gx, gy) ?: return false
         if (p in layout.wallPositions) return true
         if (p in layout.guardianPillars) return true
+        if (p in layout.gatePositions && layout.id !in openedWalkInGateDungeonIds) return true
         if (p == layout.doorwayPos && isDungeonDoorSolid(layout)) return true
         return false
     }
@@ -1237,9 +1244,13 @@ class SurvivalWorldManager(
             return null
         }
 
-        // Never overlap starter dungeons or evolution shrines (massive multi-wing walk-in dungeon clearance)
-        if (hypot((anchorGx - starterDungeon1.pos.x).toFloat(), (anchorGy - starterDungeon1.pos.y).toFloat()) < 26.0f ||
-            hypot((anchorGx - starterDungeon2.pos.x).toFloat(), (anchorGy - starterDungeon2.pos.y).toFloat()) < 26.0f ||
+        // Never overlap starter dungeons or evolution shrines (rectangular clearance matching real north-extending dungeon footprint)
+        fun overlapsDungeonFootprint(dunPos: GridPos, pad: Int): Boolean =
+            anchorGx in (dunPos.x - 18 - pad)..(dunPos.x + 18 + pad) &&
+                anchorGy in (dunPos.y - 29 - pad)..(dunPos.y + 3 + pad)
+
+        if (overlapsDungeonFootprint(starterDungeon1.pos, 6) ||
+            overlapsDungeonFootprint(starterDungeon2.pos, 6) ||
             hypot((anchorGx - starterShrine1.pos.x).toFloat(), (anchorGy - starterShrine1.pos.y).toFloat()) < 10.5f ||
             hypot((anchorGx - starterShrine2.pos.x).toFloat(), (anchorGy - starterShrine2.pos.y).toFloat()) < 10.5f
         ) {
@@ -1252,7 +1263,7 @@ class SurvivalWorldManager(
         for (ny in (dsy - 1)..(dsy + 1)) {
             for (nx in (dsx - 1)..(dsx + 1)) {
                 val dun = dungeonCandidatePosInSector(nx, ny) ?: continue
-                if (hypot((dun.x - anchorGx).toFloat(), (dun.y - anchorGy).toFloat()) < 26.5f) {
+                if (overlapsDungeonFootprint(dun, 6)) {
                     synchronized(terrainLock) { cabinSectorCache[key] = null }
                     return null
                 }
@@ -1657,6 +1668,7 @@ class SurvivalWorldManager(
                 val p = GridPos(gx, gy)
                 if (p in wDun.wallPositions) return 0.45f
                 if (p in wDun.guardianPillars) return 0.38f
+                if (p in wDun.gatePositions && wDun.id !in openedWalkInGateDungeonIds) return 0.45f
                 if (p == wDun.doorwayPos && isDungeonDoorSolid(wDun)) return 0.45f
             }
             val cabin = getSurfaceCabinForTile(gx, gy)
@@ -1770,6 +1782,7 @@ class SurvivalWorldManager(
                 val p = GridPos(gx, gy)
                 if (p in wDun.wallPositions) return 0.45f
                 if (p in wDun.guardianPillars) return 0.38f
+                if (p in wDun.gatePositions && wDun.id !in openedWalkInGateDungeonIds) return 0.45f
                 if (p == wDun.doorwayPos && isDungeonDoorSolid(wDun)) return 0.45f
             }
             val cabin = getSurfaceCabinForTile(gx, gy)
@@ -2055,16 +2068,16 @@ class SurvivalWorldManager(
             if (gx in baseX..maxX && gy in baseY..maxY) {
                 chunkDungeons[packPos(gx, gy)] = node
             }
-            if (gx in (baseX - 13)..(maxX + 13) && gy in (baseY - 3)..(maxY + 21)) {
+            if (gx in (baseX - 20)..(maxX + 20) && gy in (baseY - 4)..(maxY + 32)) {
                 getWalkInDungeonByAnchor(gx, gy)?.let { nearbyCourtyardDungeons.add(it) }
             }
         }
         considerDungeon(starterDungeon1.pos.x, starterDungeon1.pos.y)
         considerDungeon(starterDungeon2.pos.x, starterDungeon2.pos.y)
-        val minDsx = Math.floorDiv(baseX - 13, DUNGEON_SECTOR_SIZE)
-        val maxDsx = Math.floorDiv(maxX + 13, DUNGEON_SECTOR_SIZE)
-        val minDsy = Math.floorDiv(baseY - 3, DUNGEON_SECTOR_SIZE)
-        val maxDsy = Math.floorDiv(maxY + 21, DUNGEON_SECTOR_SIZE)
+        val minDsx = Math.floorDiv(baseX - 20, DUNGEON_SECTOR_SIZE)
+        val maxDsx = Math.floorDiv(maxX + 20, DUNGEON_SECTOR_SIZE)
+        val minDsy = Math.floorDiv(baseY - 4, DUNGEON_SECTOR_SIZE)
+        val maxDsy = Math.floorDiv(maxY + 32, DUNGEON_SECTOR_SIZE)
         for (dsy in minDsy..maxDsy) {
             for (dsx in minDsx..maxDsx) {
                 val cand = dungeonCandidatePosInSector(dsx, dsy) ?: continue

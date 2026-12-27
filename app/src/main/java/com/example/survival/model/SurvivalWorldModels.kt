@@ -359,7 +359,10 @@ data class DungeonEnemy(
     val specialCooldown: Float = 3.5f,
     val arenaCenterX: Float = x,
     val arenaCenterY: Float = y,
-    val isMiniBoss: Boolean = kind.name.startsWith("MINIBOSS_")
+    val isMiniBoss: Boolean = kind.name.startsWith("MINIBOSS_"),
+    val shieldActive: Boolean = false,
+    val stunRemainingSec: Float = 0f,
+    val shieldCooldownSec: Float = 0f
 )
 
 enum class DungeonTileKind {
@@ -753,8 +756,60 @@ enum class DungeonInteriorPropKind {
     SARCOPHAGUS,
     CAULDRON,
     TREASURE_PEDESTAL,
-    TORCH_PILLAR
+    TORCH_PILLAR,
+    RAIL_TRACK_H,
+    RAIL_TRACK_V,
+    MINECART,
+    ORE_HEAP,
+    GLOW_SHROOM_CLUSTER,
+    MYCELIUM_RING,
+    SPORE_VENT,
+    CRYSTAL_OBELISK,
+    PRISM_PAD,
+    RUNE_SLAB,
+    SUN_DIAL,
+    OBELISK,
+    LAVA_CHANNEL,
+    STONE_BRIDGE,
+    MAGMA_GRATE,
+    FORGE_ANVIL
 }
+
+enum class DungeonMechanismKind(val titleRu: String) {
+    MINE_LEVER("Рычаг шахты"),
+    SPORE_NODE("Споровый узел"),
+    PRISM_BEACON("Призма-маяк"),
+    RUNE_PLATE("Рунная плита"),
+    COOLING_VALVE("Охлаждающий вентиль"),
+    BOSS_PILLAR_CORE("Опорная колонна"),
+    BOSS_SPORE_POD("Взрывная спора"),
+    BOSS_PRISM_MIRROR("Зеркало призмы"),
+    BOSS_RUNE_SEAL("Печать суда"),
+    BOSS_FROST_ORB("Сфера холода")
+}
+
+data class WalkInMechanism(
+    val id: String,
+    val pos: GridPos,
+    val kind: DungeonMechanismKind,
+    val orderIndex: Int = 0,
+    val isBossArena: Boolean = false
+)
+
+data class WalkInRoomLabel(
+    val titleRu: String,
+    val centerPos: GridPos,
+    val accentArgb: Long
+)
+
+data class BossLaserBeamEffect(
+    val id: Long,
+    val points: List<Pair<Float, Float>>,
+    val colorArgb: Long,
+    val remainingSec: Float,
+    val maxSec: Float,
+    val isBolt: Boolean = false
+)
 
 data class WalkInDungeonLayout(
     val id: String,
@@ -779,7 +834,13 @@ data class WalkInDungeonLayout(
     val bossArenaTiles: Set<GridPos> = emptySet(),
     val guardSpawnPositions: List<GridPos> = emptyList(),
     val healingBasinPos: GridPos? = null,
-    val vaultChestPositions: Set<GridPos> = emptySet()
+    val vaultChestPositions: Set<GridPos> = emptySet(),
+    val gatePositions: Set<GridPos> = emptySet(),
+    val hazardPositions: Set<GridPos> = emptySet(),
+    val railPositions: Set<GridPos> = emptySet(),
+    val mechanisms: List<WalkInMechanism> = emptyList(),
+    val roomLabels: List<WalkInRoomLabel> = emptyList(),
+    val themeFeatureNameRu: String = ""
 ) {
     val width: Int get() = (maxX - minX + 1)
     val height: Int get() = (maxY - minY + 1)
@@ -1109,6 +1170,10 @@ data class SurvivalRenderState(
     val visibleDungeons: List<WalkInDungeonLayout> = emptyList(),
     val usedWalkInFountainIds: Set<String> = emptySet(),
     val defeatedWalkInBossIds: Set<String> = emptySet(),
+    val activatedWalkInMechanismIds: Set<String> = emptySet(),
+    val openedWalkInGateDungeonIds: Set<String> = emptySet(),
+    val quenchedWalkInDungeonIds: Set<String> = emptySet(),
+    val activeBossBeams: List<BossLaserBeamEffect> = emptyList(),
     val activeChestTitle: String = "Содержимое сундука",
     val worldGenVersion: Int = 2,
     val fallingMeteorites: List<FallingMeteoriteEvent> = emptyList(),

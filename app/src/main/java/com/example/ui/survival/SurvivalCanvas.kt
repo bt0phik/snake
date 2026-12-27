@@ -221,7 +221,11 @@ fun SurvivalCanvas(
                     cell = cellSize,
                     time = renderState.elapsedTime,
                     fountainUsed = dun.id in renderState.usedWalkInFountainIds,
-                    bossDefeated = dun.id in renderState.defeatedWalkInBossIds
+                    bossDefeated = dun.id in renderState.defeatedWalkInBossIds,
+                    activatedMechanismIds = renderState.activatedWalkInMechanismIds,
+                    gateOpen = dun.id in renderState.openedWalkInGateDungeonIds,
+                    quenched = dun.id in renderState.quenchedWalkInDungeonIds,
+                    labelPaint = labelPaint
                 )
             }
         }
@@ -400,6 +404,57 @@ fun SurvivalCanvas(
         }
         for (tele in renderState.bossTelegraphs) {
             drawBossAttackTelegraph(tele, halfW, halfH, camX, camY, cellSize)
+        }
+        for (beam in renderState.activeBossBeams) {
+            if (beam.points.size < 2) continue
+            val fade = (beam.remainingSec / beam.maxSec.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+            val beamColor = Color(beam.colorArgb)
+            val beamPath = Path().apply {
+                for (pi in beam.points.indices) {
+                    val sx = halfW + (beam.points[pi].first - camX) * cellSize
+                    val sy = halfH + (beam.points[pi].second - camY) * cellSize
+                    if (pi == 0) {
+                        moveTo(sx, sy)
+                    } else if (beam.isBolt) {
+                        val prevX = halfW + (beam.points[pi - 1].first - camX) * cellSize
+                        val prevY = halfH + (beam.points[pi - 1].second - camY) * cellSize
+                        val mx = (prevX + sx) * 0.5f
+                        val my = (prevY + sy) * 0.5f
+                        val jitter = cellSize * 0.42f * (if ((pi and 1) == 0) 1f else -1f)
+                        lineTo(mx + jitter * 0.6f, my - jitter * 0.3f)
+                        lineTo(sx, sy)
+                    } else {
+                        lineTo(sx, sy)
+                    }
+                }
+            }
+            drawPath(
+                path = beamPath,
+                color = beamColor.copy(alpha = 0.45f * fade),
+                style = Stroke(width = cellSize * (if (beam.isBolt) 0.52f else 0.38f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                path = beamPath,
+                color = beamColor.copy(alpha = 0.92f * fade),
+                style = Stroke(width = cellSize * (if (beam.isBolt) 0.24f else 0.18f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                path = beamPath,
+                color = Color.White.copy(alpha = 0.95f * fade),
+                style = Stroke(width = cellSize * (if (beam.isBolt) 0.09f else 0.07f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            val endPt = beam.points.last()
+            val ex = halfW + (endPt.first - camX) * cellSize
+            val ey = halfH + (endPt.second - camY) * cellSize
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.92f * fade), beamColor.copy(alpha = 0.50f * fade), Color.Transparent),
+                    center = Offset(ex, ey),
+                    radius = cellSize * 1.45f
+                ),
+                radius = cellSize * 1.45f,
+                center = Offset(ex, ey)
+            )
         }
 
         // 5. Building Ghost Preview

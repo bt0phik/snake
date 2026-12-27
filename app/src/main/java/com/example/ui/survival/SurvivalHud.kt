@@ -463,13 +463,38 @@ fun SurvivalHud(
                         }
                         LinearProgressIndicator(
                             progress = { (boss.hp / boss.maxHp.coerceAtLeast(1f)).coerceIn(0f, 1f) },
-                            color = if (boss.phase >= 2) Color(0xFFFF3864) else boss.kind.accentColor,
+                            color = when {
+                                boss.stunRemainingSec > 0f -> Color(0xFFFFE066)
+                                boss.shieldActive -> Color(0xFF6ECBFF)
+                                boss.phase >= 2 -> Color(0xFFFF3864)
+                                else -> boss.kind.accentColor
+                            },
                             trackColor = Color.White.copy(alpha = 0.16f),
                             strokeCap = StrokeCap.Round,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(6.dp)
+                                .height(7.dp)
                         )
+                        if (boss.stunRemainingSec > 0f) {
+                            Text(
+                                text = "ОГЛУШЁН ${String.format("%.1f", boss.stunRemainingSec)}с • Урон ×2.5!",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFFFFE066)
+                            )
+                        } else if (boss.shieldActive) {
+                            val hint = when (boss.kind) {
+                                com.example.survival.model.EnemyKind.BOSS_STONE_GOLEM -> "ЩИТ • Разбейте светящиеся колонны!"
+                                com.example.survival.model.EnemyKind.BOSS_MUSHROOM_WARDEN -> "ЩИТ • Активируйте взрывные споры!"
+                                com.example.survival.model.EnemyKind.BOSS_CRYSTAL_DRAGON -> "ЩИТ • Активируйте зеркала призмы!"
+                                com.example.survival.model.EnemyKind.BOSS_ANCIENT_KEEPER -> "ЩИТ • Печати суда по порядку 1→2→3!"
+                                else -> "ЩИТ • Соберите сферы холода!"
+                            }
+                            Text(
+                                text = hint,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color(0xFF9BE8FF)
+                            )
+                        }
                     }
                 }
             }
