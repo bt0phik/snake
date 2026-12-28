@@ -807,17 +807,6 @@ class SnakeGameViewModel(
                     barrierReduceNoticeId++
                     barrierReduceNoticeText = notice
                     barrierReduceNoticeTimer = 2.4f
-                    showBanner(
-                        title = "Золотое яблоко!",
-                        subtitle = "+${apple.type.points} очков • Барьер $notice",
-                        accent = apple.type.primaryColor
-                    )
-                } else {
-                    showBanner(
-                        title = "Золотое яблоко!",
-                        subtitle = "+${apple.type.points} очков",
-                        accent = apple.type.primaryColor
-                    )
                 }
             }
             AppleType.PURPLE, AppleType.FIRE -> {

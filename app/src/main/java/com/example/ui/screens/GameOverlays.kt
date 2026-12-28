@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.example.model.AudioSettings
 import com.example.model.BiomeType
 import com.example.model.RunSummary
+import com.example.ui.components.AnimatedPopDialogCard
 
 @Composable
 fun PauseOverlay(
@@ -67,15 +68,18 @@ fun PauseOverlay(
         val isLandscape = maxWidth > maxHeight && maxWidth >= 560.dp
         val maxDialogHeight = (maxHeight * 0.94f).coerceAtLeast(240.dp)
 
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
+        AnimatedPopDialogCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = if (isLandscape) 660.dp else 420.dp)
                 .heightIn(max = maxDialogHeight)
         ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
             if (isLandscape) {
                 Row(
                     modifier = Modifier
@@ -247,6 +251,7 @@ fun PauseOverlay(
                 }
             }
         }
+        }
     }
 }
 
@@ -268,15 +273,18 @@ fun GameOverOverlay(
         val isLandscape = maxWidth > maxHeight && maxWidth >= 560.dp
         val maxDialogHeight = (maxHeight * 0.94f).coerceAtLeast(240.dp)
 
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
+        AnimatedPopDialogCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = if (isLandscape) 660.dp else 420.dp)
                 .heightIn(max = maxDialogHeight)
         ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
             if (isLandscape) {
                 Row(
                     modifier = Modifier
@@ -482,6 +490,7 @@ fun GameOverOverlay(
                     }
                 }
             }
+        }
         }
     }
 }

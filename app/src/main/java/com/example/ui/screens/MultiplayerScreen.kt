@@ -64,6 +64,7 @@ import com.example.survival.model.MultiplayerRole
 import com.example.survival.multiplayer.LanProtocol
 import com.example.survival.multiplayer.MultiplayerLobbyState
 import com.example.survival.multiplayer.MultiplayerMode
+import com.example.ui.components.animatedEntrance
 import com.google.firebase.auth.FirebaseUser
 
 @Composable
@@ -143,7 +144,9 @@ fun MultiplayerScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animatedEntrance(index = 0, slideOffsetDp = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -173,7 +176,10 @@ fun MultiplayerScreen(
                 val selectedTabIndex = if (lobbyState.mode == MultiplayerMode.ONLINE_CLOUD) 0 else 1
                 TabRow(
                     selectedTabIndex = selectedTabIndex,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animatedEntrance(index = 1, slideOffsetDp = 10.dp)
+                        .clip(RoundedCornerShape(16.dp))
                 ) {
                     Tab(
                         selected = selectedTabIndex == 0,

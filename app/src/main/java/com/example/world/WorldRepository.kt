@@ -120,7 +120,7 @@ class WorldRepository(
         if (smallBiomes) return false
         val p = GridPos(gx, gy)
         val list = getVisibleClassicStructures(gx, gx, gy, gy)
-        return list.any { p in it.wallPositions }
+        return list.any { p in it.wallPositions || p in it.solidPropPositions }
     }
 
     fun getChunk(cx: Int, cy: Int): WorldChunk {

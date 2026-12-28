@@ -73,11 +73,14 @@ import com.example.model.PlayerProgress
 import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
 import com.example.model.packPos
+import com.example.ui.components.AnimatedPopDialogCard
+import com.example.ui.components.animatedEntrance
 import com.example.ui.components.drawClassicApple
 import com.example.ui.components.drawClassicObstacle
 import com.example.ui.components.drawClassicSegmentedSnake
 import com.example.ui.components.drawClassicTileDecor
 import com.example.ui.components.drawSmoothGridSnake
+import com.example.ui.components.subtleBreath
 import com.example.world.WorldRepository
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -499,15 +502,19 @@ fun MainMenuScreen(
             onDismissRequest = { showModeModal = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 8.dp,
+            AnimatedPopDialogCard(
                 modifier = Modifier
                     .fillMaxWidth(0.90f)
                     .widthIn(max = 460.dp)
-                    .testTag("mode_selection_modal")
             ) {
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 8.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("mode_selection_modal")
+                ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -640,6 +647,7 @@ fun MainMenuScreen(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -652,7 +660,9 @@ private fun MenuFloatingHeaderCard(
         shape = RoundedCornerShape(24.dp),
         color = Color(0xDC121A17),
         border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .animatedEntrance(index = 0, slideOffsetDp = 12.dp)
     ) {
         Row(
             modifier = Modifier
@@ -701,7 +711,9 @@ private fun MenuStatsGlassBar(progress: PlayerProgress) {
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .animatedEntrance(index = 1, slideOffsetDp = 12.dp)
     ) {
         Row(
             modifier = Modifier
@@ -743,6 +755,8 @@ private fun MenuActionButtonsColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(60.dp)
+                .animatedEntrance(index = 2, slideOffsetDp = 16.dp)
+                .subtleBreath(minScale = 0.992f, maxScale = 1.014f, durationMs = 2400)
                 .testTag("main_play_modal_button")
         ) {
             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(30.dp))
@@ -760,6 +774,7 @@ private fun MenuActionButtonsColumn(
             border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
             modifier = Modifier
                 .fillMaxWidth()
+                .animatedEntrance(index = 3, slideOffsetDp = 16.dp)
                 .testTag("survival_mode_button")
         ) {
             Row(
@@ -799,7 +814,9 @@ private fun MenuActionButtonsColumn(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .animatedEntrance(index = 4, slideOffsetDp = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             MenuActionCard(

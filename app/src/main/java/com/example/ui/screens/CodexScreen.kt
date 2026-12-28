@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +59,7 @@ import com.example.model.BiomeType
 import com.example.model.GameQuests
 import com.example.model.PlayerProgress
 import com.example.model.SecretType
+import com.example.ui.components.animatedEntrance
 
 @Composable
 fun CodexScreen(
@@ -75,6 +82,7 @@ fun CodexScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .animatedEntrance(index = 0, slideOffsetDp = 10.dp)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -117,6 +125,14 @@ fun CodexScreen(
             }
         }
 
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = {
+                (fadeIn(tween(220)) + slideInVertically { it / 16 }) togetherWith fadeOut(tween(150))
+            },
+            label = "codex_tab_transition",
+            modifier = Modifier.fillMaxSize()
+        ) { tabIndex ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val cols = if (maxWidth >= 600.dp) 2 else 1
             LazyVerticalGrid(
@@ -126,7 +142,7 @@ fun CodexScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                when (selectedTab) {
+                when (tabIndex) {
                 0 -> items(BiomeType.entries) { biome ->
                     val unlocked = biome.id in progress.unlockedBiomes
                     CodexEntryCard(
@@ -208,6 +224,7 @@ fun CodexScreen(
             }
         }
         }
+        }
     }
 }
 
@@ -224,7 +241,9 @@ private fun CodexEntryCard(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .animatedEntrance(index = 0, slideOffsetDp = 10.dp, durationMs = 260)
     ) {
         Row(
             modifier = Modifier

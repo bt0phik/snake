@@ -83,13 +83,14 @@ fun HudOverlay(
                 // Score & Length capsule
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    modifier = Modifier.animatedEntrance(index = 0, slideOffsetDp = 10.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        StatPillItem(label = "СЧЁТ", value = renderState.score.toString())
+                        StatPillItem(label = "СЧЁТ", value = renderState.score.toString(), numericKey = renderState.score)
                         Spacer(modifier = Modifier.width(14.dp))
                         Box(
                             modifier = Modifier
@@ -97,17 +98,20 @@ fun HudOverlay(
                                 .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                         )
                         Spacer(modifier = Modifier.width(14.dp))
-                        StatPillItem(label = "ДЛИНА", value = renderState.length.toString())
+                        StatPillItem(label = "ДЛИНА", value = renderState.length.toString(), numericKey = renderState.length)
                     }
                 }
 
                 // Current Biome Pill
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    modifier = Modifier.animatedEntrance(index = 1, slideOffsetDp = 10.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .animateContentSize()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
@@ -128,7 +132,8 @@ fun HudOverlay(
                 // Pause Button
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    modifier = Modifier.animatedEntrance(index = 2, slideOffsetDp = 10.dp)
                 ) {
                     IconButton(
                         onClick = onPauseClick,
@@ -257,18 +262,20 @@ fun HudOverlay(
 }
 
 @Composable
-private fun StatPillItem(label: String, value: String) {
+private fun StatPillItem(label: String, value: String, numericKey: Int = 0) {
     Column(horizontalAlignment = Alignment.Start) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        AnimatedCounterText(valueKey = numericKey) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }
 

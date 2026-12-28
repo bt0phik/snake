@@ -68,6 +68,7 @@ import com.example.model.BiomeType
 import com.example.model.PlayerProgress
 import com.example.model.SnakeSkin
 import com.example.survival.multiplayer.launchInteractiveGoogleSignIn
+import com.example.ui.components.animatedEntrance
 import com.google.firebase.auth.FirebaseUser
 
 @Composable
@@ -119,6 +120,7 @@ fun LeaderboardScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .animatedEntrance(index = 0, slideOffsetDp = 10.dp)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -177,7 +179,8 @@ fun LeaderboardScreen(
                     Column(
                         modifier = Modifier
                             .weight(0.9f)
-                            .fillMaxHeight(),
+                            .fillMaxHeight()
+                            .animatedEntrance(index = 1, slideOffsetDp = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         LeaderboardPlayerSummaryCard(
@@ -195,6 +198,7 @@ fun LeaderboardScreen(
                         modifier = Modifier
                             .weight(1.35f)
                             .fillMaxHeight()
+                            .animatedEntrance(index = 2, slideOffsetDp = 16.dp)
                     ) {
                         LeaderboardContentArea(
                             accountState = accountState,
@@ -212,7 +216,8 @@ fun LeaderboardScreen(
                         .fillMaxSize()
                         .padding(horizontal = 18.dp, vertical = 6.dp)
                         .widthIn(max = 580.dp)
-                        .align(Alignment.TopCenter),
+                        .align(Alignment.TopCenter)
+                        .animatedEntrance(index = 1, slideOffsetDp = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     LeaderboardPlayerSummaryCard(

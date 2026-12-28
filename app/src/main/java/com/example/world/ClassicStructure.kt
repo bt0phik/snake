@@ -2,6 +2,7 @@ package com.example.world
 
 import com.example.model.BiomeType
 import com.example.model.GridPos
+import java.util.ArrayDeque
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -35,20 +36,31 @@ enum class ClassicEntranceStyle {
     MINERAL_BATH_STEPS
 }
 
-enum class ClassicInteriorPropKind {
-    RUG,
-    TABLE,
-    LANTERN,
-    BED,
-    BOOKSHELF,
-    BRAZIER,
-    TATAMI,
-    FOUNTAIN,
-    POT_PLANT,
-    ANVIL,
-    ALTAR,
-    HONEY_JAR,
-    CUSHION
+enum class ClassicStructureShape {
+    RECTANGLE,
+    LONG_HALL,
+    L_SHAPE,
+    T_SHAPE,
+    CROSS_VILLA,
+    TWIN_WING,
+    STEPPED_PAVILION,
+    WIDE_MANOR
+}
+
+enum class ClassicInteriorPropKind(val isSolid: Boolean) {
+    RUG(isSolid = false),
+    TABLE(isSolid = true),
+    LANTERN(isSolid = true),
+    BED(isSolid = true),
+    BOOKSHELF(isSolid = true),
+    BRAZIER(isSolid = true),
+    TATAMI(isSolid = false),
+    FOUNTAIN(isSolid = true),
+    POT_PLANT(isSolid = true),
+    ANVIL(isSolid = true),
+    ALTAR(isSolid = true),
+    HONEY_JAR(isSolid = true),
+    CUSHION(isSolid = true)
 }
 
 data class ClassicStructureLayout(
@@ -77,7 +89,13 @@ data class ClassicStructureLayout(
     val accentColorArgb: Int,
     val rugColorArgb: Int,
     val roofStyle: ClassicRoofStyle,
-    val entranceStyle: ClassicEntranceStyle
+    val entranceStyle: ClassicEntranceStyle,
+    val shape: ClassicStructureShape = ClassicStructureShape.RECTANGLE,
+    val footprintPositions: Set<GridPos> = wallPositions + floorPositions,
+    val solidPropPositions: Set<GridPos> = props.asSequence()
+        .filter { it.second.isSolid }
+        .map { it.first }
+        .toSet()
 ) {
     fun containsInteriorOrEntrance(gx: Int, gy: Int): Boolean {
         val p = GridPos(gx, gy)
@@ -118,13 +136,13 @@ private data class BiomeStructureTheme(
 )
 
 object ClassicStructureGenerator {
-    const val SECTOR_SIZE = 28
+    const val SECTOR_SIZE = 30
     private const val HALF_SECTOR = SECTOR_SIZE / 2
 
     fun sectorAnchor(sx: Int, sy: Int, seed: Long): GridPos {
         val h = WorldNoise.hash2D(sx, sy, seed + 5107L) and Long.MAX_VALUE
-        val ox = ((h % 9L).toInt() - 4)
-        val oy = (((h / 11L) % 9L).toInt() - 4)
+        val ox = ((h % 7L).toInt() - 3)
+        val oy = (((h / 11L) % 7L).toInt() - 3)
         return GridPos(sx * SECTOR_SIZE + ox, sy * SECTOR_SIZE + oy)
     }
 
@@ -136,32 +154,14 @@ object ClassicStructureGenerator {
     ): ClassicStructureLayout? {
         val anchor = sectorAnchor(sx, sy, seed)
         // Keep starter spawn area wide open
-        if (hypot(anchor.x.toFloat(), anchor.y.toFloat()) < 14.5f) return null
+        if (hypot(anchor.x.toFloat(), anchor.y.toFloat()) < 16.5f) return null
 
         val spawnRoll = WorldNoise.hashFloat01(sx, sy, seed + 6211L)
         if (spawnRoll > 0.72f) return null
 
-        val h = (WorldNoise.hash2D(sx, sy, seed + 7331L) and Long.MAX_VALUE).toInt()
+        val h = (WorldNoise.hash2D(sx, sy, seed + 7331L) and 0x7FFF_FFFFL).toInt()
         val biome = biomeProvider(anchor.x, anchor.y)
         val theme = themeForBiome(biome, h)
-
-        // Ensure varied spacious footprints that are always safe and navigable for grid snakes
-        val layoutVariant = h % 3
-        val width = when (layoutVariant) {
-            0 -> 7
-            1 -> 8
-            else -> 7
-        }
-        val height = when (layoutVariant) {
-            0 -> 6
-            1 -> 6
-            else -> 7
-        }
-
-        val minX = anchor.x - width / 2
-        val maxX = minX + width - 1
-        val minY = anchor.y - height / 2
-        val maxY = minY + height - 1
 
         // Pick entrance wall (0=N, 1=E, 2=S, 3=W); bias slightly toward South for iconic top-down view
         val doorSide = when (h % 7) {
@@ -171,116 +171,250 @@ object ClassicStructureGenerator {
             else -> 3    // West
         }
 
+        val shape = ClassicStructureShape.entries[(h / 7) % ClassicStructureShape.entries.size]
+        val sizeBoost = (h / 59) % 2 // 0 or 1 for even richer size variety
+        val horizontalDoor = doorSide == 0 || doorSide == 2
+
+        // Build odd-sized bounding dimensions so the central 1-tile door axis is always symmetric!
+        val (baseW, baseH) = when (shape) {
+            ClassicStructureShape.RECTANGLE -> (7 + sizeBoost * 2) to (7 + sizeBoost * 2)
+            ClassicStructureShape.LONG_HALL -> if (horizontalDoor) (9 + sizeBoost * 2) to 7 else 7 to (9 + sizeBoost * 2)
+            ClassicStructureShape.L_SHAPE -> (9 + sizeBoost * 2) to 9
+            ClassicStructureShape.T_SHAPE -> if (horizontalDoor) 11 to 9 else 9 to 11
+            ClassicStructureShape.CROSS_VILLA -> 11 to (9 + sizeBoost * 2)
+            ClassicStructureShape.TWIN_WING -> if (horizontalDoor) 13 to 9 else 9 to 13
+            ClassicStructureShape.STEPPED_PAVILION -> 11 to 9
+            ClassicStructureShape.WIDE_MANOR -> if (horizontalDoor) (11 + sizeBoost * 2) to 9 else 9 to (11 + sizeBoost * 2)
+        }
+
+        val width = baseW
+        val height = baseH
+        val minX = anchor.x - width / 2
+        val maxX = minX + width - 1
+        val minY = anchor.y - height / 2
+        val maxY = minY + height - 1
+        val midX = anchor.x
+        val midY = anchor.y
+
+        val flipCorner = ((h / 131) and 1) == 1
+        val footprint = buildFootprint(
+            shape = shape,
+            minX = minX,
+            maxX = maxX,
+            minY = minY,
+            maxY = maxY,
+            midX = midX,
+            midY = midY,
+            doorSide = doorSide,
+            flipCorner = flipCorner
+        )
+
+        // Compute outer perimeter walls via 8-neighbor adjacency so concave corners stay cleanly sealed
         val walls = LinkedHashSet<GridPos>()
         val floor = LinkedHashSet<GridPos>()
-
-        for (y in minY..maxY) {
-            for (x in minX..maxX) {
-                val p = GridPos(x, y)
-                if (x == minX || x == maxX || y == minY || y == maxY) {
-                    walls.add(p)
-                } else {
-                    floor.add(p)
+        for (p in footprint) {
+            var isBoundary = false
+            for (dy in -1..1) {
+                for (dx in -1..1) {
+                    if (dx == 0 && dy == 0) continue
+                    if (GridPos(p.x + dx, p.y + dy) !in footprint) {
+                        isBoundary = true
+                        break
+                    }
                 }
+                if (isBoundary) break
+            }
+            if (isBoundary) {
+                walls.add(p)
+            } else {
+                floor.add(p)
             }
         }
 
-        // Carve a wide 2-tile main entrance + exterior staircase directly outside
-        val entrance = LinkedHashSet<GridPos>()
-        val steps = ArrayList<GridPos>(2)
-        val midX = (minX + maxX) / 2
-        val midY = (minY + maxY) / 2
-
+        // Guarantee strictly 1-tile main entrance + 1-tile opposite exit on opposite sides
+        val mainDoor: GridPos
+        val mainStep: GridPos
+        val backDoor: GridPos
+        val backStep: GridPos
         when (doorSide) {
-            0 -> { // North
-                entrance.add(GridPos(midX, minY))
-                entrance.add(GridPos(midX + 1, minY))
-                steps.add(GridPos(midX, minY - 1))
-                steps.add(GridPos(midX + 1, minY - 1))
+            0 -> { // North -> exit South
+                mainDoor = GridPos(midX, minY)
+                mainStep = GridPos(midX, minY - 1)
+                backDoor = GridPos(midX, maxY)
+                backStep = GridPos(midX, maxY + 1)
             }
-            1 -> { // East
-                entrance.add(GridPos(maxX, midY))
-                entrance.add(GridPos(maxX, midY + 1))
-                steps.add(GridPos(maxX + 1, midY))
-                steps.add(GridPos(maxX + 1, midY + 1))
+            1 -> { // East -> exit West
+                mainDoor = GridPos(maxX, midY)
+                mainStep = GridPos(maxX + 1, midY)
+                backDoor = GridPos(minX, midY)
+                backStep = GridPos(minX - 1, midY)
             }
-            2 -> { // South
-                entrance.add(GridPos(midX, maxY))
-                entrance.add(GridPos(midX + 1, maxY))
-                steps.add(GridPos(midX, maxY + 1))
-                steps.add(GridPos(midX + 1, maxY + 1))
+            2 -> { // South -> exit North
+                mainDoor = GridPos(midX, maxY)
+                mainStep = GridPos(midX, maxY + 1)
+                backDoor = GridPos(midX, minY)
+                backStep = GridPos(midX, minY - 1)
             }
-            else -> { // West
-                entrance.add(GridPos(minX, midY))
-                entrance.add(GridPos(minX, midY + 1))
-                steps.add(GridPos(minX - 1, midY))
-                steps.add(GridPos(minX - 1, midY + 1))
+            else -> { // West -> exit East
+                mainDoor = GridPos(minX, midY)
+                mainStep = GridPos(minX - 1, midY)
+                backDoor = GridPos(maxX, midY)
+                backStep = GridPos(maxX + 1, midY)
             }
         }
 
-        for (ep in entrance) {
-            walls.remove(ep)
-            floor.add(ep)
-        }
+        val entrance = linkedSetOf(mainDoor)
+        val steps = listOf(mainStep)
 
-        // Add a subtle opposite/side pass-through arch so even very long snakes can always glide through cleanly
-        val backDoor: GridPos?
-        val backStep: GridPos?
-        if (width >= 7 && height >= 6) {
-            when (doorSide) {
-                0 -> {
-                    backDoor = GridPos(midX, maxY)
-                    backStep = GridPos(midX, maxY + 1)
-                }
-                1 -> {
-                    backDoor = GridPos(minX, midY)
-                    backStep = GridPos(minX - 1, midY)
-                }
-                2 -> {
-                    backDoor = GridPos(midX, minY)
-                    backStep = GridPos(midX, minY - 1)
-                }
-                else -> {
-                    backDoor = GridPos(maxX, midY)
-                    backStep = GridPos(maxX + 1, midY)
-                }
+        walls.remove(mainDoor)
+        floor.add(mainDoor)
+        walls.remove(backDoor)
+        floor.add(backDoor)
+
+        // Carve a guaranteed straight protected central walkway from mainDoor to backDoor
+        val walkway = LinkedHashSet<GridPos>()
+        if (horizontalDoor) {
+            for (y in minY..maxY) {
+                walkway.add(GridPos(midX, y))
             }
-            walls.remove(backDoor)
-            floor.add(backDoor)
+            // Extra 1-tile turn buffer right inside both doors so the snake can immediately steer left/right
+            for (dx in -1..1) {
+                walkway.add(GridPos(midX + dx, minY + 1))
+                walkway.add(GridPos(midX + dx, maxY - 1))
+            }
         } else {
-            backDoor = null
-            backStep = null
+            for (x in minX..maxX) {
+                walkway.add(GridPos(x, midY))
+            }
+            for (dy in -1..1) {
+                walkway.add(GridPos(minX + 1, midY + dy))
+                walkway.add(GridPos(maxX - 1, midY + dy))
+            }
         }
 
-        // Decorate cozy walkable interior props (never block movement in Classic mode!)
-        val props = ArrayList<Pair<GridPos, ClassicInteriorPropKind>>(8)
-        val innerMinX = minX + 1
-        val innerMaxX = maxX - 1
-        val innerMinY = minY + 1
-        val innerMaxY = maxY - 1
+        // Decorate with walkable carpets on the walkway + SOLID props strictly along side walls/corners
+        val props = ArrayList<Pair<GridPos, ClassicInteriorPropKind>>(16)
+        val occupiedSolidProps = HashSet<GridPos>()
 
-        // Central rug or tatami carpet
-        val centerTile = GridPos((innerMinX + innerMaxX) / 2, (innerMinY + innerMaxY) / 2)
-        props.add(centerTile to if (biome == BiomeType.BAMBOO_GROVE || biome == BiomeType.CHERRY_BLOSSOM) ClassicInteriorPropKind.TATAMI else ClassicInteriorPropKind.RUG)
-        props.add(GridPos(centerTile.x + 1, centerTile.y) to if (biome == BiomeType.BAMBOO_GROVE || biome == BiomeType.CHERRY_BLOSSOM) ClassicInteriorPropKind.TATAMI else ClassicInteriorPropKind.RUG)
+        val carpetKind = if (biome == BiomeType.BAMBOO_GROVE || biome == BiomeType.CHERRY_BLOSSOM) {
+            ClassicInteriorPropKind.TATAMI
+        } else {
+            ClassicInteriorPropKind.RUG
+        }
 
-        // Corner lanterns / braziers for inviting interior warmth
-        val cornerGlowKind = when (biome) {
+        // Walkable runner/carpet along the center (never blocks movement)
+        if (horizontalDoor) {
+            for (y in (minY + 2)..(maxY - 2)) {
+                val p = GridPos(midX, y)
+                if (p in floor) props.add(p to carpetKind)
+            }
+        } else {
+            for (x in (minX + 2)..(maxX - 2)) {
+                val p = GridPos(x, midY)
+                if (p in floor) props.add(p to carpetKind)
+            }
+        }
+
+        val glowKind = when (biome) {
             BiomeType.FIRE_LANDS, BiomeType.SULFUR_SPRINGS, BiomeType.DARK_WASTES -> ClassicInteriorPropKind.BRAZIER
             else -> ClassicInteriorPropKind.LANTERN
         }
-        props.add(GridPos(innerMinX, innerMinY) to cornerGlowKind)
-        props.add(GridPos(innerMaxX, innerMinY) to cornerGlowKind)
 
-        // Thematic focal props along opposite interior wall / corners
-        val p1 = theme.mainProps.getOrElse(0) { ClassicInteriorPropKind.TABLE }
-        val p2 = theme.mainProps.getOrElse(1) { ClassicInteriorPropKind.BOOKSHELF }
-        val p3 = theme.mainProps.getOrElse(2) { ClassicInteriorPropKind.POT_PLANT }
-        props.add(GridPos(innerMinX, innerMaxY) to p1)
-        props.add(GridPos(innerMaxX, innerMaxY) to p2)
-        if (innerMaxX - innerMinX >= 4 && innerMaxY - innerMinY >= 3) {
-            props.add(GridPos(innerMinX + 2, innerMinY) to p3)
-            props.add(GridPos(innerMaxX - 1, innerMinY + 1) to theme.mainProps.getOrElse(3) { ClassicInteriorPropKind.CUSHION })
+        fun isWallAdjacent(p: GridPos): Boolean {
+            return GridPos(p.x + 1, p.y) in walls ||
+                GridPos(p.x - 1, p.y) in walls ||
+                GridPos(p.x, p.y + 1) in walls ||
+                GridPos(p.x, p.y - 1) in walls
+        }
+
+        fun wallNeighborCount(p: GridPos): Int {
+            var c = 0
+            if (GridPos(p.x + 1, p.y) in walls) c++
+            if (GridPos(p.x - 1, p.y) in walls) c++
+            if (GridPos(p.x, p.y + 1) in walls) c++
+            if (GridPos(p.x, p.y - 1) in walls) c++
+            return c
+        }
+
+        fun isSafeSideSlot(p: GridPos): Boolean {
+            if (p !in floor) return false
+            if (p in walkway) return false
+            if (p in occupiedSolidProps) return false
+            if (p == mainDoor || p == backDoor) return false
+            // Never place solid prop directly adjacent to entrance or exit tile
+            if (abs(p.x - mainDoor.x) + abs(p.y - mainDoor.y) <= 2) return false
+            if (abs(p.x - backDoor.x) + abs(p.y - backDoor.y) <= 2) return false
+            // Must hug an interior perimeter wall (side walls / corners / wing bays)
+            if (!isWallAdjacent(p)) return false
+            // Also keep the immediate 1-tile parallel flank beside the center axis clear in narrow halls
+            val lateralDist = if (horizontalDoor) abs(p.x - midX) else abs(p.y - midY)
+            if (lateralDist < 2) return false
+            return true
+        }
+
+        fun keepFloorConnected(candidate: GridPos): Boolean {
+            val blocked = occupiedSolidProps + candidate
+            val visited = HashSet<GridPos>(floor.size)
+            val queue = ArrayDeque<GridPos>()
+            queue.add(mainDoor)
+            visited.add(mainDoor)
+            while (queue.isNotEmpty()) {
+                val cur = queue.removeFirst()
+                val neighbors = arrayOf(
+                    GridPos(cur.x + 1, cur.y),
+                    GridPos(cur.x - 1, cur.y),
+                    GridPos(cur.x, cur.y + 1),
+                    GridPos(cur.x, cur.y - 1)
+                )
+                for (n in neighbors) {
+                    if (n in floor && n !in blocked && visited.add(n)) {
+                        queue.add(n)
+                    }
+                }
+            }
+            if (backDoor !in visited) return false
+            // Ensure no unreachable pockets are created inside the house
+            val expectedOpen = floor.size - blocked.size
+            return visited.size == expectedOpen
+        }
+
+        // Gather corner slots first (warm lanterns/braziers), then side wall slots (thematic furniture)
+        val candidateCorners = floor.filter { isSafeSideSlot(it) && wallNeighborCount(it) >= 2 }
+            .sortedByDescending { abs(it.x - midX) + abs(it.y - midY) }
+        val maxGlows = if (floor.size >= 48) 4 else 2
+        var placedGlows = 0
+        for (c in candidateCorners) {
+            if (placedGlows >= maxGlows) break
+            if (occupiedSolidProps.none { abs(it.x - c.x) + abs(it.y - c.y) <= 1 } && keepFloorConnected(c)) {
+                props.add(c to glowKind)
+                occupiedSolidProps.add(c)
+                placedGlows++
+            }
+        }
+
+        // Place remaining thematic props strictly along side walls, spaced nicely apart
+        val candidateSides = floor.filter { isSafeSideSlot(it) }
+            .sortedWith(
+                compareByDescending<GridPos> { wallNeighborCount(it) }
+                    .thenByDescending { if (horizontalDoor) abs(it.x - midX) else abs(it.y - midY) }
+                    .thenBy { ((it.x * 31 + it.y * 17 + h) and 0x7FFF) }
+            )
+        val propTarget = when {
+            floor.size >= 60 -> 8
+            floor.size >= 42 -> 6
+            floor.size >= 28 -> 5
+            else -> 4
+        }
+        var propIdx = 0
+        for (slot in candidateSides) {
+            if (occupiedSolidProps.size >= placedGlows + propTarget) break
+            // Space solid furniture out by at least 2 Manhattan tiles so players can weave around corners easily
+            if (occupiedSolidProps.any { abs(it.x - slot.x) + abs(it.y - slot.y) < 2 }) continue
+            if (!keepFloorConnected(slot)) continue
+            val kind = theme.mainProps[propIdx % theme.mainProps.size]
+            propIdx++
+            props.add(slot to kind)
+            occupiedSolidProps.add(slot)
         }
 
         return ClassicStructureLayout(
@@ -309,15 +443,135 @@ object ClassicStructureGenerator {
             accentColorArgb = theme.accentArgb,
             rugColorArgb = theme.rugArgb,
             roofStyle = theme.roofStyle,
-            entranceStyle = theme.entranceStyle
+            entranceStyle = theme.entranceStyle,
+            shape = shape,
+            footprintPositions = footprint,
+            solidPropPositions = occupiedSolidProps
         )
     }
 
+    private fun buildFootprint(
+        shape: ClassicStructureShape,
+        minX: Int,
+        maxX: Int,
+        minY: Int,
+        maxY: Int,
+        midX: Int,
+        midY: Int,
+        doorSide: Int,
+        flipCorner: Boolean
+    ): LinkedHashSet<GridPos> {
+        val cells = LinkedHashSet<GridPos>()
+        for (y in minY..maxY) {
+            for (x in minX..maxX) {
+                cells.add(GridPos(x, y))
+            }
+        }
+        val horizontalDoor = doorSide == 0 || doorSide == 2
+
+        when (shape) {
+            ClassicStructureShape.RECTANGLE,
+            ClassicStructureShape.LONG_HALL,
+            ClassicStructureShape.WIDE_MANOR -> Unit
+
+            ClassicStructureShape.STEPPED_PAVILION -> {
+                // Trim 1x1 outer corners for a refined octagonal pavilion look
+                cells.remove(GridPos(minX, minY))
+                cells.remove(GridPos(maxX, minY))
+                cells.remove(GridPos(minX, maxY))
+                cells.remove(GridPos(maxX, maxY))
+            }
+
+            ClassicStructureShape.L_SHAPE -> {
+                // Carve out one 2x2 corner opposite the doorway wing (never touches the central 3-wide axis!)
+                val cutRight = flipCorner
+                val cutTop = doorSide == 2 || doorSide == 1
+                val cutW = 2
+                val cutH = 2
+                for (dy in 0 until cutH) {
+                    for (dx in 0 until cutW) {
+                        val cx = if (cutRight) maxX - dx else minX + dx
+                        val cy = if (cutTop) minY + dy else maxY - dy
+                        // Double-guard: never carve within 2 tiles of door center axis
+                        if (horizontalDoor && abs(cx - midX) <= 1) continue
+                        if (!horizontalDoor && abs(cy - midY) <= 1) continue
+                        cells.remove(GridPos(cx, cy))
+                    }
+                }
+            }
+
+            ClassicStructureShape.T_SHAPE -> {
+                // Narrow the back half on both left & right sides, keeping a wide proud front wing
+                if (horizontalDoor) {
+                    val cutTop = doorSide == 2
+                    for (dy in 0..2) {
+                        val cy = if (cutTop) minY + dy else maxY - dy
+                        for (dx in 0..1) {
+                            cells.remove(GridPos(minX + dx, cy))
+                            cells.remove(GridPos(maxX - dx, cy))
+                        }
+                    }
+                } else {
+                    val cutLeft = doorSide == 1
+                    for (dx in 0..2) {
+                        val cx = if (cutLeft) minX + dx else maxX - dx
+                        for (dy in 0..1) {
+                            cells.remove(GridPos(cx, minY + dy))
+                            cells.remove(GridPos(cx, maxY - dy))
+                        }
+                    }
+                }
+            }
+
+            ClassicStructureShape.CROSS_VILLA -> {
+                // Trim all 4 corners (2x2 each) creating a spacious symmetrical cross/villa
+                for (dy in 0..1) {
+                    for (dx in 0..1) {
+                        val tl = GridPos(minX + dx, minY + dy)
+                        val tr = GridPos(maxX - dx, minY + dy)
+                        val bl = GridPos(minX + dx, maxY - dy)
+                        val br = GridPos(maxX - dx, maxY - dy)
+                        for (p in listOf(tl, tr, bl, br)) {
+                            if (abs(p.x - midX) <= 1 && horizontalDoor) continue
+                            if (abs(p.y - midY) <= 1 && !horizontalDoor) continue
+                            cells.remove(p)
+                        }
+                    }
+                }
+            }
+
+            ClassicStructureShape.TWIN_WING -> {
+                // Slightly recess the central north & south (or east & west) facades around the doors,
+                // keeping protruding left & right (or top & bottom) wings
+                if (horizontalDoor) {
+                    for (x in (midX - 2)..(midX + 2)) {
+                        // Keep outer wall line straight at minY & maxY on center 3 tiles so doors sit cleanly!
+                        if (abs(x - midX) <= 1) continue
+                        cells.remove(GridPos(x, minY))
+                        cells.remove(GridPos(x, maxY))
+                    }
+                    // Also notch the inner side walls by 1 at the far outer sides for a true manor silhouette
+                    cells.remove(GridPos(minX, midY))
+                    cells.remove(GridPos(maxX, midY))
+                } else {
+                    for (y in (midY - 2)..(midY + 2)) {
+                        if (abs(y - midY) <= 1) continue
+                        cells.remove(GridPos(minX, y))
+                        cells.remove(GridPos(maxX, y))
+                    }
+                    cells.remove(GridPos(midX, minY))
+                    cells.remove(GridPos(midX, maxY))
+                }
+            }
+        }
+        return cells
+    }
+
     fun sectorRangeForArea(minGx: Int, maxGx: Int, minGy: Int, maxGy: Int): IntArray {
-        val minSx = Math.floorDiv(minGx + HALF_SECTOR - 8, SECTOR_SIZE)
-        val maxSx = Math.floorDiv(maxGx + HALF_SECTOR + 8, SECTOR_SIZE)
-        val minSy = Math.floorDiv(minGy + HALF_SECTOR - 8, SECTOR_SIZE)
-        val maxSy = Math.floorDiv(maxGy + HALF_SECTOR + 8, SECTOR_SIZE)
+        val minSx = Math.floorDiv(minGx + HALF_SECTOR - 12, SECTOR_SIZE)
+        val maxSx = Math.floorDiv(maxGx + HALF_SECTOR + 12, SECTOR_SIZE)
+        val minSy = Math.floorDiv(minGy + HALF_SECTOR - 12, SECTOR_SIZE)
+        val maxSy = Math.floorDiv(maxGy + HALF_SECTOR + 12, SECTOR_SIZE)
         return intArrayOf(minSx, maxSx, minSy, maxSy)
     }
 
@@ -465,7 +719,7 @@ object ClassicStructureGenerator {
                 rugArgb = 0xFFED91B5.toInt(),
                 roofStyle = ClassicRoofStyle.PAGODA_TIERED,
                 entranceStyle = ClassicEntranceStyle.TORII_STEPS,
-                mainProps = listOf(ClassicInteriorPropKind.TATAMI, ClassicInteriorPropKind.TABLE, ClassicInteriorPropKind.CUSHION, ClassicInteriorPropKind.POT_PLANT)
+                mainProps = listOf(ClassicInteriorPropKind.TABLE, ClassicInteriorPropKind.CUSHION, ClassicInteriorPropKind.POT_PLANT, ClassicInteriorPropKind.BOOKSHELF)
             )
             BiomeType.CORAL_REEF -> BiomeStructureTheme(
                 titleRu = if (alt) "Коралловый грот" else "Дом ныряльщика",
@@ -498,7 +752,7 @@ object ClassicStructureGenerator {
                 rugArgb = 0xFF5FA870.toInt(),
                 roofStyle = ClassicRoofStyle.PAGODA_TIERED,
                 entranceStyle = ClassicEntranceStyle.BAMBOO_STEPPING_STONES,
-                mainProps = listOf(ClassicInteriorPropKind.TATAMI, ClassicInteriorPropKind.TABLE, ClassicInteriorPropKind.CUSHION, ClassicInteriorPropKind.POT_PLANT)
+                mainProps = listOf(ClassicInteriorPropKind.TABLE, ClassicInteriorPropKind.CUSHION, ClassicInteriorPropKind.POT_PLANT, ClassicInteriorPropKind.BOOKSHELF)
             )
             BiomeType.SULFUR_SPRINGS -> BiomeStructureTheme(
                 titleRu = if (alt) "Термальная купальня" else "Павильон источников",

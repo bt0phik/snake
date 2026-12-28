@@ -66,6 +66,7 @@ import com.example.game.CloudAccountUiState
 import com.example.model.AudioSettings
 import com.example.survival.multiplayer.launchInteractiveGoogleSignIn
 import com.example.survival.multiplayer.signOutGoogleAccount
+import com.example.ui.components.animatedEntrance
 import com.google.firebase.auth.FirebaseUser
 import kotlin.math.roundToInt
 
@@ -91,6 +92,7 @@ fun SettingsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .animatedEntrance(index = 0, slideOffsetDp = 10.dp)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -126,7 +128,8 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(rememberScrollState())
+                            .animatedEntrance(index = 1, slideOffsetDp = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         MusicSettingsCard(settings, onUpdateSettings)
@@ -137,7 +140,8 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(rememberScrollState())
+                            .animatedEntrance(index = 2, slideOffsetDp = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         CloudSaveAccountCard(
@@ -157,7 +161,8 @@ fun SettingsScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 8.dp)
                         .widthIn(max = 560.dp)
-                        .align(Alignment.TopCenter),
+                        .align(Alignment.TopCenter)
+                        .animatedEntrance(index = 1, slideOffsetDp = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     CloudSaveAccountCard(

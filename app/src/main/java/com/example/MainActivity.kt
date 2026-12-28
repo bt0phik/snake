@@ -5,10 +5,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,8 +86,10 @@ import com.example.survival.multiplayer.FirestoreMultiplayerTransport
 import com.example.survival.multiplayer.attemptSilentGoogleSignIn
 import com.example.survival.multiplayer.authStateFlow
 import com.example.survival.multiplayer.isFirebaseConfigured
+import com.example.ui.components.AnimatedPopDialogCard
 import com.example.ui.components.HudOverlay
 import com.example.ui.components.WorldCanvas
+import com.example.ui.components.snakeScreenTransition
 import com.example.ui.screens.CodexScreen
 import com.example.ui.screens.GameOverOverlay
 import com.example.ui.screens.LeaderboardScreen
@@ -241,9 +244,13 @@ fun SnakeWorldApp(
         }
     }
 
-    Crossfade(
+    AnimatedContent(
         targetState = currentScreen,
-        label = "screen_crossfade",
+        transitionSpec = {
+            val forward = targetState != ScreenRoute.MAIN_MENU
+            snakeScreenTransition(forward = forward)
+        },
+        label = "screen_transition",
         modifier = Modifier.fillMaxSize()
     ) { screen ->
         when (screen) {
@@ -279,15 +286,19 @@ fun SnakeWorldApp(
                         onDismissRequest = { showSurvivalChooserDialog = false },
                         properties = DialogProperties(usePlatformDefaultWidth = false)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(26.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 8.dp,
+                        AnimatedPopDialogCard(
                             modifier = Modifier
                                 .fillMaxWidth(0.90f)
                                 .widthIn(max = 460.dp)
-                                .testTag("survival_mode_chooser_dialog")
                         ) {
+                            Surface(
+                                shape = RoundedCornerShape(26.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 8.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("survival_mode_chooser_dialog")
+                            ) {
                             Column(
                                 modifier = Modifier.padding(20.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -371,6 +382,7 @@ fun SnakeWorldApp(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -471,7 +483,11 @@ fun SnakeWorldApp(
                         onPauseClick = { viewModel.pauseGame() }
                     )
 
-                    if (renderState.status == GameStatus.PAUSED) {
+                    AnimatedVisibility(
+                        visible = renderState.status == GameStatus.PAUSED,
+                        enter = fadeIn(animationSpec = tween(180)),
+                        exit = fadeOut(animationSpec = tween(150))
+                    ) {
                         PauseOverlay(
                             score = renderState.score,
                             currentBiome = renderState.currentBiome,
@@ -490,7 +506,8 @@ fun SnakeWorldApp(
 
                     AnimatedVisibility(
                         visible = renderState.status == GameStatus.GAME_OVER,
-                        enter = fadeIn(animationSpec = tween(240))
+                        enter = fadeIn(animationSpec = tween(220)),
+                        exit = fadeOut(animationSpec = tween(160))
                     ) {
                         GameOverOverlay(
                             summary = renderState.runSummary,

@@ -1790,25 +1790,74 @@ class ExampleUnitTest {
     fun classicStructures_generateThematicallyAcrossAllBiomesWithClearEntrances() {
         val repo = WorldRepository(seed = FIXED_WORLD_SEED)
         val seenBiomes = mutableSetOf<BiomeType>()
+        val seenShapes = mutableSetOf<com.example.world.ClassicStructureShape>()
+        var maxWidth = 0
+        var maxHeight = 0
         var count = 0
         for (sy in -8..8) {
             for (sx in -8..8) {
                 val st = repo.getClassicStructureInSector(sx, sy) ?: continue
                 count++
                 seenBiomes.add(st.biome)
+                seenShapes.add(st.shape)
+                if (st.width > maxWidth) maxWidth = st.width
+                if (st.height > maxHeight) maxHeight = st.height
                 // Starter spawn must stay completely free
-                assertTrue("Structure ${st.id} too close to spawn", hypot(st.anchorGx.toFloat(), st.anchorGy.toFloat()) >= 14.5f)
-                // Wide 2-tile entrance + steps must never be blocked by walls or obstacles
-                assertEquals(2, st.entrancePositions.size)
-                assertEquals(2, st.stepPositions.size)
+                assertTrue("Structure ${st.id} too close to spawn", hypot(st.anchorGx.toFloat(), st.anchorGy.toFloat()) >= 16.5f)
+                // Strictly 1-tile main entrance + 1-tile opposite exit + flanking walls
+                assertEquals("Main entrance must be 1 tile wide (${st.id})", 1, st.entrancePositions.size)
+                assertEquals("Main step must be 1 tile wide (${st.id})", 1, st.stepPositions.size)
+                val mainDoor = st.entrancePositions.first()
+                val backDoor = requireNotNull(st.backDoorPos) { "Structure ${st.id} must have opposite exit" }
+                val backStep = requireNotNull(st.backStepPos) { "Structure ${st.id} must have opposite step" }
+                val horiz = st.doorSide == 0 || st.doorSide == 2
+                if (horiz) {
+                    assertTrue("Main door left flank wall missing (${st.id})", GridPos(mainDoor.x - 1, mainDoor.y) in st.wallPositions)
+                    assertTrue("Main door right flank wall missing (${st.id})", GridPos(mainDoor.x + 1, mainDoor.y) in st.wallPositions)
+                    assertTrue("Back door left flank wall missing (${st.id})", GridPos(backDoor.x - 1, backDoor.y) in st.wallPositions)
+                    assertTrue("Back door right flank wall missing (${st.id})", GridPos(backDoor.x + 1, backDoor.y) in st.wallPositions)
+                    assertEquals("Opposite doors must share X axis (${st.id})", mainDoor.x, backDoor.x)
+                    assertTrue("Opposite doors must be on opposite Y sides (${st.id})", kotlin.math.abs(mainDoor.y - backDoor.y) >= 4)
+                } else {
+                    assertTrue("Main door top flank wall missing (${st.id})", GridPos(mainDoor.x, mainDoor.y - 1) in st.wallPositions)
+                    assertTrue("Main door bottom flank wall missing (${st.id})", GridPos(mainDoor.x, mainDoor.y + 1) in st.wallPositions)
+                    assertTrue("Back door top flank wall missing (${st.id})", GridPos(backDoor.x, backDoor.y - 1) in st.wallPositions)
+                    assertTrue("Back door bottom flank wall missing (${st.id})", GridPos(backDoor.x, backDoor.y + 1) in st.wallPositions)
+                    assertEquals("Opposite doors must share Y axis (${st.id})", mainDoor.y, backDoor.y)
+                    assertTrue("Opposite doors must be on opposite X sides (${st.id})", kotlin.math.abs(mainDoor.x - backDoor.x) >= 4)
+                }
                 for (ep in st.entrancePositions) {
                     assertFalse("Entrance $ep must not be a wall", ep in st.wallPositions)
                     assertTrue("Entrance $ep must be walkable floor", ep in st.floorPositions)
+                    assertFalse("Entrance $ep must not be blocked by solid prop", repo.isStructureWallAt(ep.x, ep.y))
                     assertFalse("Obstacle must not block entrance $ep", repo.isObstacleAt(ep.x, ep.y))
                 }
+                assertFalse("Back door $backDoor must not be a wall", backDoor in st.wallPositions)
+                assertTrue("Back door $backDoor must be walkable floor", backDoor in st.floorPositions)
+                assertFalse("Back door $backDoor must not be blocked by solid prop", repo.isStructureWallAt(backDoor.x, backDoor.y))
+                assertFalse("Obstacle must not block back step $backStep", repo.isObstacleAt(backStep.x, backStep.y))
                 for (sp in st.stepPositions) {
                     assertFalse("Step $sp must not be a wall", sp in st.wallPositions)
                     assertFalse("Obstacle must not block step $sp", repo.isObstacleAt(sp.x, sp.y))
+                }
+                // Straight central walkway between entrance and exit must be 100% clear of solid props
+                val minWx = minOf(mainDoor.x, backDoor.x)
+                val maxWx = maxOf(mainDoor.x, backDoor.x)
+                val minWy = minOf(mainDoor.y, backDoor.y)
+                val maxWy = maxOf(mainDoor.y, backDoor.y)
+                for (wy in minWy..maxWy) {
+                    for (wx in minWx..maxWx) {
+                        assertFalse("Walkway ($wx,$wy) in ${st.id} must be free of solid props", GridPos(wx, wy) in st.solidPropPositions)
+                    }
+                }
+                // All solid interior props MUST collide via WorldRepository.isStructureWallAt
+                for ((pos, kind) in st.props) {
+                    if (kind.isSolid) {
+                        assertTrue("Solid prop $kind at $pos must be in solidPropPositions", pos in st.solidPropPositions)
+                        assertTrue("Solid prop $kind at $pos must collide", repo.isStructureWallAt(pos.x, pos.y))
+                    } else {
+                        assertFalse("Walkable prop $kind at $pos must NOT collide", repo.isStructureWallAt(pos.x, pos.y))
+                    }
                 }
                 // All interior floor tiles free of random obstacles
                 for (fp in st.floorPositions) {
@@ -1819,6 +1868,8 @@ class ExampleUnitTest {
         }
         assertTrue("Expected rich distribution of Classic structures across world, got $count", count >= 60)
         assertTrue("Expected structures across many biomes, got ${seenBiomes.size}/${BiomeType.entries.size}", seenBiomes.size >= 12)
+        assertTrue("Expected varied structure shapes, got ${seenShapes.size}", seenShapes.size >= 6)
+        assertTrue("Expected larger houses (maxWidth=$maxWidth, maxHeight=$maxHeight)", maxWidth >= 11 && maxHeight >= 11)
 
         // Survival mode should also scatter cabins generously across biomes
         val manager = SurvivalWorldManager()

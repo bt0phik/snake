@@ -70,6 +70,7 @@ import com.example.model.PlayerProgress
 import com.example.model.SnakeRenderStyle
 import com.example.model.SnakeSkin
 import com.example.model.SwallowedFoodPulse
+import com.example.ui.components.animatedEntrance
 import com.example.ui.components.drawSegmentedCrashShockwave
 import com.example.ui.components.drawSmoothPreviewSnake
 import kotlinx.coroutines.delay
@@ -174,6 +175,7 @@ fun SkinsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .animatedEntrance(index = 0, slideOffsetDp = 10.dp)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -226,7 +228,9 @@ fun SkinsScreen(
         LazyColumn(
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .animatedEntrance(index = 1, slideOffsetDp = 14.dp)
         ) {
             if (isLandscape) {
                 item(key = "hero_and_style_landscape") {
