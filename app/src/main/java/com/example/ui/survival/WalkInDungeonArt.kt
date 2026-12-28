@@ -597,6 +597,7 @@ fun DrawScope.drawWalkInDungeonInterior(
 
     // 5. Seamless auto-tiled solid walls & internal colonnade pillars (exact same auto-tiler as cabins!)
     val wallSet = dungeon.wallPositions
+    val floorSet = dungeon.floorPositions
     val wallBevel = lerp(p.facadeBase, Color.White, 0.22f)
     for (pos in wallSet) {
         val cx = halfW + (pos.x - camX) * cell
@@ -606,6 +607,11 @@ fun DrawScope.drawWalkInDungeonInterior(
         if (GridPos(pos.x + 1, pos.y) in wallSet) mask = mask or 2
         if (GridPos(pos.x, pos.y + 1) in wallSet) mask = mask or 4
         if (GridPos(pos.x - 1, pos.y) in wallSet) mask = mask or 8
+        var fMask = 0
+        if (GridPos(pos.x, pos.y - 1) in floorSet) fMask = fMask or 1
+        if (GridPos(pos.x + 1, pos.y) in floorSet) fMask = fMask or 2
+        if (GridPos(pos.x, pos.y + 1) in floorSet) fMask = fMask or 4
+        if (GridPos(pos.x - 1, pos.y) in floorSet) fMask = fMask or 8
         val isPillar = pos in dungeon.pillarPositions
         drawSeamlessWallTile(
             cx = cx,
@@ -614,7 +620,8 @@ fun DrawScope.drawWalkInDungeonInterior(
             connectMask = if (isPillar) 0 else mask,
             baseColor = if (isPillar) p.facadePillar else p.facadeBase,
             bevelColor = wallBevel.copy(alpha = 0.52f),
-            shadowColor = p.outline
+            shadowColor = p.outline,
+            floorMask = if (isPillar) 0 else fMask
         )
         if (isPillar) {
             drawCircle(p.portholeGlow.copy(alpha = 0.52f * pulse), cell * 0.18f, Offset(cx, cy))

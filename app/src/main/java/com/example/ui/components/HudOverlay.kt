@@ -4,13 +4,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -164,29 +165,24 @@ fun HudOverlay(
                 lastRainbowText = "Сияние ${ceil(effects.rainbowRemainingSec).toInt()}с"
             }
 
-            val slideSpring = spring<androidx.compose.ui.unit.IntOffset>(
-                stiffness = Spring.StiffnessMediumLow,
-                dampingRatio = Spring.DampingRatioNoBouncy
-            )
             val sizeSpring = spring<androidx.compose.ui.unit.IntSize>(
                 stiffness = Spring.StiffnessMediumLow,
                 dampingRatio = Spring.DampingRatioNoBouncy
             )
 
             Row(
-                modifier = Modifier
-                    .padding(top = 8.dp)
-                    .animateContentSize(animationSpec = sizeSpring),
-                verticalAlignment = Alignment.Top
+                modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.Center
             ) {
                 AnimatedVisibility(
                     visible = effects.speedEffect != SpeedEffectType.NONE,
-                    enter = expandHorizontally(expandFrom = Alignment.End, animationSpec = sizeSpring) +
-                        slideInHorizontally(initialOffsetX = { -it / 2 }, animationSpec = slideSpring) +
-                        fadeIn(),
-                    exit = shrinkHorizontally(shrinkTowards = Alignment.End, animationSpec = sizeSpring) +
-                        slideOutHorizontally(targetOffsetX = { -it / 2 }, animationSpec = slideSpring) +
-                        fadeOut()
+                    enter = expandHorizontally(expandFrom = Alignment.CenterHorizontally, clip = false, animationSpec = sizeSpring) +
+                        scaleIn(initialScale = 0.78f, animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) +
+                        fadeIn(animationSpec = tween(180)),
+                    exit = shrinkHorizontally(shrinkTowards = Alignment.CenterHorizontally, clip = false, animationSpec = sizeSpring) +
+                        scaleOut(targetScale = 0.78f, animationSpec = tween(160)) +
+                        fadeOut(animationSpec = tween(150))
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val isBoost = lastSpeedKind == SpeedEffectType.SPEED_BOOST
@@ -201,12 +197,12 @@ fun HudOverlay(
 
                 AnimatedVisibility(
                     visible = effects.rainbowRemainingSec > 0f,
-                    enter = expandHorizontally(expandFrom = Alignment.End, animationSpec = sizeSpring) +
-                        slideInHorizontally(initialOffsetX = { -it / 2 }, animationSpec = slideSpring) +
-                        fadeIn(),
-                    exit = shrinkHorizontally(shrinkTowards = Alignment.End, animationSpec = sizeSpring) +
-                        slideOutHorizontally(targetOffsetX = { -it / 2 }, animationSpec = slideSpring) +
-                        fadeOut()
+                    enter = expandHorizontally(expandFrom = Alignment.CenterHorizontally, clip = false, animationSpec = sizeSpring) +
+                        scaleIn(initialScale = 0.78f, animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) +
+                        fadeIn(animationSpec = tween(180)),
+                    exit = shrinkHorizontally(shrinkTowards = Alignment.CenterHorizontally, clip = false, animationSpec = sizeSpring) +
+                        scaleOut(targetScale = 0.78f, animationSpec = tween(160)) +
+                        fadeOut(animationSpec = tween(150))
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         EffectChip(

@@ -647,18 +647,25 @@ class ExampleUnitTest {
         }
 
         val cabinShapes = mutableSetOf<Int>()
+        val classicShapes = mutableSetOf<com.example.world.ClassicStructureShape>()
         val cabinSizes = mutableSetOf<Pair<Int, Int>>()
         for (cabin in cabins) {
             assertTrue(cabin.doorwayPos in cabin.floorPositions)
             assertFalse(cabin.doorwayPos in cabin.wallPositions)
             assertTrue(cabin.chestPos in cabin.floorPositions)
-            assertTrue("Unexpected cabin width: ${cabin.width}", cabin.width in 6..10)
-            assertTrue("Unexpected cabin height: ${cabin.height}", cabin.height in 5..9)
+            assertFalse(cabin.chestPos in cabin.wallPositions)
+            assertTrue("Unexpected cabin width: ${cabin.width}", cabin.width in 7..13)
+            assertTrue("Unexpected cabin height: ${cabin.height}", cabin.height in 7..13)
             assertTrue("Unexpected cabin roofShapeKind: ${cabin.roofShapeKind}", cabin.roofShapeKind in 0..5)
+            val backDoor = requireNotNull(cabin.backDoorPos) { "Cabin ${cabin.id} must have opposite exit" }
+            assertTrue(backDoor in cabin.floorPositions)
+            assertFalse(backDoor in cabin.wallPositions)
             cabinShapes.add(cabin.roofShapeKind)
+            classicShapes.add(cabin.shape)
             cabinSizes.add(cabin.width to cabin.height)
         }
-        assertTrue("Expected multiple cabin sizes/shapes", cabinShapes.size >= 2 && cabinSizes.size >= 2)
+        assertTrue("Expected rich cabin shape variety, got ${classicShapes.size}", classicShapes.size >= 6)
+        assertTrue("Expected multiple cabin sizes/shapes", cabinShapes.size >= 4 && cabinSizes.size >= 3)
     }
 
     @Test
@@ -1868,13 +1875,73 @@ class ExampleUnitTest {
         }
         assertTrue("Expected rich distribution of Classic structures across world, got $count", count >= 60)
         assertTrue("Expected structures across many biomes, got ${seenBiomes.size}/${BiomeType.entries.size}", seenBiomes.size >= 12)
-        assertTrue("Expected varied structure shapes, got ${seenShapes.size}", seenShapes.size >= 6)
+        assertTrue("Expected varied structure shapes, got ${seenShapes.size}", seenShapes.size >= 10)
         assertTrue("Expected larger houses (maxWidth=$maxWidth, maxHeight=$maxHeight)", maxWidth >= 11 && maxHeight >= 11)
 
-        // Survival mode should also scatter cabins generously across biomes
+        // Survival mode should also scatter varied Classic-style cabins generously across biomes
         val manager = SurvivalWorldManager()
         manager.reset(424242L)
-        val survivalCabins = manager.getVisibleCabinsInArea(-180, 180, -180, 180)
+        val survivalCabins = manager.getVisibleCabinsInArea(-220, 220, -220, 220)
         assertTrue("Expected generous Survival cabin distribution across biomes, got ${survivalCabins.size}", survivalCabins.size >= 40)
+        val survivalShapes = survivalCabins.map { it.shape }.toSet()
+        assertTrue("Expected varied Survival cabin shapes, got ${survivalShapes.size}", survivalShapes.size >= 6)
+        val survivalRoofStyles = survivalCabins.map { it.roofStyle }.toSet()
+        assertTrue("Expected varied Survival cabin roof styles, got ${survivalRoofStyles.size}", survivalRoofStyles.size >= 4)
+        for (cab in survivalCabins) {
+            val horiz = cab.doorSide == 0 || cab.doorSide == 2
+            val door = cab.doorwayPos
+            val back = requireNotNull(cab.backDoorPos)
+            if (horiz) {
+                assertTrue("Cabin ${cab.id} main door must be flanked by walls", GridPos(door.x - 1, door.y) in cab.wallPositions && GridPos(door.x + 1, door.y) in cab.wallPositions)
+                assertTrue("Cabin ${cab.id} back door must be flanked by walls", GridPos(back.x - 1, back.y) in cab.wallPositions && GridPos(back.x + 1, back.y) in cab.wallPositions)
+            } else {
+                assertTrue("Cabin ${cab.id} main door must be flanked by walls", GridPos(door.x, door.y - 1) in cab.wallPositions && GridPos(door.x, door.y + 1) in cab.wallPositions)
+                assertTrue("Cabin ${cab.id} back door must be flanked by walls", GridPos(back.x, back.y - 1) in cab.wallPositions && GridPos(back.x, back.y + 1) in cab.wallPositions)
+            }
+            assertTrue("Cabin ${cab.id} chest must be walkable", cab.chestPos in cab.floorPositions && cab.chestPos !in cab.wallPositions)
+            assertTrue("Cabin ${cab.id} should keep chest free of furniture", cab.furniture.none { it.first == cab.chestPos })
+            assertTrue("Cabin ${cab.id} should keep a lantern stand for night lighting", cab.furniture.any { it.second == com.example.survival.model.CabinFurnitureKind.LANTERN_STAND })
+        }
+    }
+
+    @Test
+    fun survivalLineOfSight_blocksDiagonalCornersAndCabinWalls() {
+        val manager = SurvivalWorldManager()
+        manager.reset(123456L)
+
+        // Two player walls touching diagonally must block sight/attacks diagonally across the corner
+        val w1 = PlacedStructure("diag_1", 10, 11, false, SurvivalItemType.WOOD_WALL)
+        val w2 = PlacedStructure("diag_2", 11, 10, false, SurvivalItemType.WOOD_WALL)
+        manager.structures[manager.keyAt(false, 10, 11)] = w1
+        manager.structures[manager.keyAt(false, 11, 10)] = w2
+        assertFalse("Sight must not slip through diagonally touching walls", manager.hasLineOfSight(10f, 10f, 11f, 11f, false, null))
+        assertFalse("Sight must not slip across longer diagonal corner", manager.hasLineOfSight(9.6f, 9.6f, 11.4f, 11.4f, false, null))
+
+        // Cabin outer wall must block sight from outside to inside chest/player
+        val cabin = manager.getVisibleCabinsInArea(-180, 180, -180, 180).first()
+        val solidWall = cabin.wallPositions.first { wp ->
+            val outsideNeighbor = listOf(
+                GridPos(wp.x + 1, wp.y), GridPos(wp.x - 1, wp.y),
+                GridPos(wp.x, wp.y + 1), GridPos(wp.x, wp.y - 1)
+            ).firstOrNull { it !in cabin.wallPositions && it !in cabin.floorPositions }
+            val insideNeighbor = listOf(
+                GridPos(wp.x + 1, wp.y), GridPos(wp.x - 1, wp.y),
+                GridPos(wp.x, wp.y + 1), GridPos(wp.x, wp.y - 1)
+            ).firstOrNull { it in cabin.floorPositions }
+            outsideNeighbor != null && insideNeighbor != null &&
+                (outsideNeighbor.x == insideNeighbor.x || outsideNeighbor.y == insideNeighbor.y)
+        }
+        val outside = listOf(
+            GridPos(solidWall.x + 1, solidWall.y), GridPos(solidWall.x - 1, solidWall.y),
+            GridPos(solidWall.x, solidWall.y + 1), GridPos(solidWall.x, solidWall.y - 1)
+        ).first { it !in cabin.wallPositions && it !in cabin.floorPositions }
+        val inside = listOf(
+            GridPos(solidWall.x + 1, solidWall.y), GridPos(solidWall.x - 1, solidWall.y),
+            GridPos(solidWall.x, solidWall.y + 1), GridPos(solidWall.x, solidWall.y - 1)
+        ).first { it in cabin.floorPositions && (it.x == outside.x || it.y == outside.y) }
+        assertFalse(
+            "Cabin wall at $solidWall must block sight between $outside and $inside",
+            manager.hasLineOfSight(outside.x.toFloat(), outside.y.toFloat(), inside.x.toFloat(), inside.y.toFloat(), false, null)
+        )
     }
 }

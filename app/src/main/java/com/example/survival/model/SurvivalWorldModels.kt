@@ -5,6 +5,9 @@ import com.example.model.BiomeType
 import com.example.model.Direction
 import com.example.model.GridPos
 import com.example.model.SwallowedFoodPulse
+import com.example.world.ClassicEntranceStyle
+import com.example.world.ClassicRoofStyle
+import com.example.world.ClassicStructureShape
 
 data class SnakePoint(
     val x: Float,
@@ -716,7 +719,15 @@ data class SurfaceCabinLayout(
     val floorColorArgb: Int,
     val roofShapeKind: Int = 0,
     val doorSide: Int = 2, // 0=North, 1=East, 2=South, 3=West
-    val styleVariant: Int = 0
+    val styleVariant: Int = 0,
+    val titleRu: String = "",
+    val accentColorArgb: Int = 0xFFFFE599.toInt(),
+    val rugColorArgb: Int = 0xFFD96B52.toInt(),
+    val roofStyle: ClassicRoofStyle = ClassicRoofStyle.PITCHED_SHINGLE,
+    val entranceStyle: ClassicEntranceStyle = ClassicEntranceStyle.WOOD_STEPS,
+    val shape: ClassicStructureShape = ClassicStructureShape.RECTANGLE,
+    val backDoorPos: GridPos? = null,
+    val backStepPos: GridPos? = null
 ) {
     val minX: Int
         get() = minOf(

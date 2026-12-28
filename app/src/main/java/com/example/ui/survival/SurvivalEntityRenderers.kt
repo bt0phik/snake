@@ -39,9 +39,15 @@ import com.example.survival.model.SurfaceStructureType
 import com.example.survival.model.SurvivalItemType
 import com.example.survival.model.WorldDropItem
 import com.example.ui.components.drawBambooShootSprout
+import com.example.ui.components.drawClassicStructureExteriorSteps
+import com.example.ui.components.drawClassicStructureInterior
+import com.example.ui.components.drawClassicStructureRoof
 import com.example.ui.components.drawFallenBambooLeaf
 import com.example.ui.components.drawStylizedBambooCluster
 import com.example.ui.components.drawThematicEntranceSteps
+import com.example.world.ClassicEntranceStyle
+import com.example.world.ClassicInteriorPropKind
+import com.example.world.ClassicStructureLayout
 import com.example.world.WorldNoise
 import kotlin.math.PI
 import kotlin.math.abs
@@ -202,26 +208,33 @@ fun DrawScope.drawSeamlessWallTile(
     connectMask: Int,
     baseColor: Color,
     bevelColor: Color,
-    shadowColor: Color
+    shadowColor: Color,
+    floorMask: Int = 0
 ) {
     val hasN = (connectMask and 1) != 0
     val hasE = (connectMask and 2) != 0
     val hasS = (connectMask and 4) != 0
     val hasW = (connectMask and 8) != 0
+    val floorN = (floorMask and 1) != 0
+    val floorE = (floorMask and 2) != 0
+    val floorS = (floorMask and 4) != 0
+    val floorW = (floorMask and 8) != 0
 
-    val hw = cell * 0.455f
-    val seam = cell * 0.506f
-    val l = if (hasW) cx - seam else cx - hw
-    val t = if (hasN) cy - seam else cy - hw
-    val r = if (hasE) cx + seam else cx + hw
-    val b = if (hasS) cy + seam else cy + hw
+    val hw = cell * 0.46f
+    val seam = cell * 0.5f + 1.8f
+    val l = if (hasW || floorW) cx - seam else cx - hw
+    val t = if (hasN || floorN) cy - seam else cy - hw
+    val r = if (hasE || floorE) cx + seam else cx + hw
+    val b = if (hasS || floorS) cy + seam else cy + hw
 
-    // Drop shadow underneath open bottom/right faces
-    drawRect(
-        color = Color.Black.copy(alpha = 0.22f),
-        topLeft = Offset(l + cell * 0.04f, t + cell * 0.07f),
-        size = Size(r - l, b - t)
-    )
+    // Solid shadow underneath open bottom/right faces
+    if (!hasS || !hasE) {
+        drawRect(
+            color = Color.Black.copy(alpha = 0.22f),
+            topLeft = Offset(l + (if (hasW) 0f else cell * 0.04f), t + (if (hasN) 0f else cell * 0.06f)),
+            size = Size(r - l, b - t)
+        )
+    }
 
     // Solid rectangular core & arms: eliminates internal rounded corner cutouts and floor leaks
     drawRect(
@@ -245,19 +258,20 @@ fun DrawScope.drawSeamlessWallTile(
         )
     }
 
-    // Outer perimeter border strokes ONLY along disconnected edges (zero internal seams)
-    val strokeW = (cell * 0.055f).coerceAtLeast(1.2f)
+    // Crisp tree-style outer perimeter border strokes ONLY along disconnected edges (zero internal seams)
+    val outlineCol = Color(0xA60F1419)
+    val strokeW = (cell * 0.056f).coerceAtLeast(1.4f)
     if (!hasN) {
-        drawLine(shadowColor, Offset(l, t), Offset(r, t), strokeW)
+        drawLine(outlineCol, Offset(l, t), Offset(r, t), strokeW, StrokeCap.Round)
     }
     if (!hasS) {
-        drawLine(shadowColor, Offset(l, b), Offset(r, b), strokeW)
+        drawLine(outlineCol, Offset(l, b), Offset(r, b), strokeW, StrokeCap.Round)
     }
     if (!hasW) {
-        drawLine(shadowColor, Offset(l, t), Offset(l, b), strokeW)
+        drawLine(outlineCol, Offset(l, t), Offset(l, b), strokeW, StrokeCap.Round)
     }
     if (!hasE) {
-        drawLine(shadowColor, Offset(r, t), Offset(r, b), strokeW)
+        drawLine(outlineCol, Offset(r, t), Offset(r, b), strokeW, StrokeCap.Round)
     }
 }
 
@@ -892,6 +906,79 @@ fun DrawScope.drawLoopHarvestEffect(
     drawPath(path, col.copy(alpha = 0.85f * alpha), style = Stroke(width = cell * 0.12f, join = StrokeJoin.Round))
 }
 
+private fun SurfaceCabinLayout.toClassicVisualLayout(): ClassicStructureLayout {
+    val (stepDx, stepDy) = when (doorSide) {
+        0 -> 0 to -1
+        1 -> 1 to 0
+        2 -> 0 to 1
+        else -> -1 to 0
+    }
+    val stepPos = GridPos(doorwayPos.x + stepDx, doorwayPos.y + stepDy)
+    val carpetKind = if (entranceStyle == ClassicEntranceStyle.BAMBOO_STEPPING_STONES ||
+        entranceStyle == ClassicEntranceStyle.TORII_STEPS
+    ) {
+        ClassicInteriorPropKind.TATAMI
+    } else {
+        ClassicInteriorPropKind.RUG
+    }
+    val mappedProps = ArrayList<Pair<GridPos, ClassicInteriorPropKind>>(furniture.size + 8)
+    // Add walkable central runner between main doorway and back exit (avoiding chest tile)
+    val horizontalDoor = doorSide == 0 || doorSide == 2
+    if (horizontalDoor) {
+        for (y in (minY + 2)..(maxY - 2)) {
+            val p = GridPos(anchorGx, y)
+            if (p in floorPositions && p != chestPos) mappedProps.add(p to carpetKind)
+        }
+    } else {
+        for (x in (minX + 2)..(maxX - 2)) {
+            val p = GridPos(x, anchorGy)
+            if (p in floorPositions && p != chestPos) mappedProps.add(p to carpetKind)
+        }
+    }
+    for ((pos, kind) in furniture) {
+        if (pos == chestPos) continue
+        val classicKind = when (kind) {
+            CabinFurnitureKind.TABLE -> ClassicInteriorPropKind.TABLE
+            CabinFurnitureKind.BARREL -> ClassicInteriorPropKind.HONEY_JAR
+            CabinFurnitureKind.BEDROLL -> ClassicInteriorPropKind.BED
+            CabinFurnitureKind.BOOKSHELF -> ClassicInteriorPropKind.BOOKSHELF
+            CabinFurnitureKind.ANVIL -> ClassicInteriorPropKind.ANVIL
+            CabinFurnitureKind.LANTERN_STAND -> ClassicInteriorPropKind.LANTERN
+        }
+        mappedProps.add(pos to classicKind)
+    }
+    return ClassicStructureLayout(
+        id = id,
+        titleRu = titleRu,
+        biome = BiomeType.GREEN_PLAINS,
+        anchorGx = anchorGx,
+        anchorGy = anchorGy,
+        minX = minX,
+        maxX = maxX,
+        minY = minY,
+        maxY = maxY,
+        width = width,
+        height = height,
+        doorSide = doorSide,
+        entrancePositions = setOf(doorwayPos),
+        stepPositions = listOf(stepPos),
+        backDoorPos = backDoorPos,
+        backStepPos = backStepPos,
+        wallPositions = wallPositions,
+        floorPositions = floorPositions,
+        props = mappedProps,
+        wallColorArgb = wallColorArgb,
+        floorColorArgb = floorColorArgb,
+        roofColorArgb = roofColorArgb,
+        accentColorArgb = accentColorArgb,
+        rugColorArgb = rugColorArgb,
+        roofStyle = roofStyle,
+        entranceStyle = entranceStyle,
+        shape = shape,
+        footprintPositions = wallPositions + floorPositions
+    )
+}
+
 fun DrawScope.drawEnclosedCabinInterior(
     cabin: SurfaceCabinLayout,
     halfW: Float,
@@ -901,139 +988,9 @@ fun DrawScope.drawEnclosedCabinInterior(
     cell: Float,
     time: Float
 ) {
-    val floorCol = Color(cabin.floorColorArgb)
-    val wallCol = Color(cabin.wallColorArgb)
-    val plankLine = Color.Black.copy(alpha = 0.18f)
-
-    // 1. Cozy plank/stone interior floor + doorway threshold & translucent entrance highlight (< 1 tile)
-    val doorMatMain = lerpRendererColor(wallCol, Color.White, 0.12f)
-    val doorMatAccent = lerpRendererColor(wallCol, floorCol, 0.45f)
-    val doorGlow = 0.65f + 0.35f * sin(time * 3.0f + cabin.anchorGx)
-    for (p in cabin.floorPositions) {
-        val left = halfW + (p.x - camX) * cell - cell * 0.5f
-        val top = halfH + (p.y - camY) * cell - cell * 0.5f
-        drawRect(floorCol, Offset(left, top), Size(cell + 0.8f, cell + 0.8f))
-        drawLine(plankLine, Offset(left, top + cell * 0.34f), Offset(left + cell + 0.8f, top + cell * 0.34f), cell * 0.04f)
-        drawLine(plankLine, Offset(left, top + cell * 0.72f), Offset(left + cell + 0.8f, top + cell * 0.72f), cell * 0.04f)
-        if (p == cabin.doorwayPos) {
-            // Threshold plank/stone matching cabin's primary material + clear translucent rounded entrance pad (< 1 tile)
-            val isHorizontalDoor = cabin.doorSide == 0 || cabin.doorSide == 2
-            val sillLeft = if (isHorizontalDoor) left + cell * 0.06f else left + cell * 0.18f
-            val sillTop = if (isHorizontalDoor) top + cell * 0.18f else top + cell * 0.06f
-            val sillW = if (isHorizontalDoor) cell * 0.88f else cell * 0.64f
-            val sillH = if (isHorizontalDoor) cell * 0.64f else cell * 0.88f
-            drawRoundRect(
-                color = doorMatMain,
-                topLeft = Offset(sillLeft, sillTop),
-                size = Size(sillW, sillH),
-                cornerRadius = CornerRadius(cell * 0.12f)
-            )
-            // Translucent rounded entrance highlight slightly smaller than 1 tile (0.74 tile)
-            drawRoundRect(
-                color = Color(0xFFFFE599).copy(alpha = 0.30f * doorGlow),
-                topLeft = Offset(left + cell * 0.13f, top + cell * 0.13f),
-                size = Size(cell * 0.74f, cell * 0.74f),
-                cornerRadius = CornerRadius(cell * 0.18f)
-            )
-            drawRoundRect(
-                color = doorMatAccent.copy(alpha = 0.70f),
-                topLeft = Offset(left + cell * 0.13f, top + cell * 0.13f),
-                size = Size(cell * 0.74f, cell * 0.74f),
-                cornerRadius = CornerRadius(cell * 0.18f),
-                style = Stroke(width = cell * 0.05f)
-            )
-        }
-    }
-
-    // 1.5. Thematic exterior entrance steps right outside the cabin doorway
-    val (stepDx, stepDy) = when (cabin.doorSide) {
-        0 -> 0 to -1
-        1 -> 1 to 0
-        2 -> 0 to 1
-        else -> -1 to 0
-    }
-    val stepLeft = halfW + (cabin.doorwayPos.x + stepDx - camX) * cell - cell * 0.5f
-    val stepTop = halfH + (cabin.doorwayPos.y + stepDy - camY) * cell - cell * 0.5f
-    drawThematicEntranceSteps(
-        tileLeft = stepLeft,
-        tileTop = stepTop,
-        cell = cell,
-        doorSide = cabin.doorSide,
-        baseColor = lerpRendererColor(wallCol, Color.White, 0.14f),
-        accentColor = Color(0xFFFFE599),
-        time = time,
-        drawGuideChevron = true,
-        isLanternSideLeft = true,
-        isLanternSideRight = true
-    )
-
-    // 2. Interior furniture
-    for ((pos, kind) in cabin.furniture) {
-        val cx = halfW + (pos.x - camX) * cell
-        val cy = halfH + (pos.y - camY) * cell
-        when (kind) {
-            CabinFurnitureKind.TABLE -> {
-                drawRoundRect(Color(0xFF8C5A34), Offset(cx - cell * 0.34f, cy - cell * 0.24f), Size(cell * 0.68f, cell * 0.48f), CornerRadius(cell * 0.10f))
-                drawCircle(Color(0xFFEBD2A4), cell * 0.10f, Offset(cx - cell * 0.10f, cy - cell * 0.02f))
-            }
-            CabinFurnitureKind.BARREL -> {
-                drawCircle(Color(0xFF7D4E2B), cell * 0.28f, Offset(cx, cy))
-                drawCircle(Color(0xFF565E6B), cell * 0.28f, Offset(cx, cy), style = Stroke(width = cell * 0.06f))
-                drawCircle(Color(0xFFA87043), cell * 0.14f, Offset(cx, cy))
-            }
-            CabinFurnitureKind.BEDROLL -> {
-                drawRoundRect(Color(0xFFD65A5A), Offset(cx - cell * 0.28f, cy - cell * 0.34f), Size(cell * 0.56f, cell * 0.68f), CornerRadius(cell * 0.12f))
-                drawRoundRect(Color(0xFFFFF4E4), Offset(cx - cell * 0.20f, cy - cell * 0.28f), Size(cell * 0.40f, cell * 0.18f), CornerRadius(cell * 0.06f))
-            }
-            CabinFurnitureKind.BOOKSHELF -> {
-                drawRoundRect(Color(0xFF6B4428), Offset(cx - cell * 0.38f, cy - cell * 0.22f), Size(cell * 0.76f, cell * 0.44f), CornerRadius(cell * 0.08f))
-                drawRoundRect(Color(0xFFE06D53), Offset(cx - cell * 0.26f, cy - cell * 0.12f), Size(cell * 0.12f, cell * 0.24f), CornerRadius(cell * 0.03f))
-                drawRoundRect(Color(0xFF53A8E0), Offset(cx - cell * 0.08f, cy - cell * 0.12f), Size(cell * 0.12f, cell * 0.24f), CornerRadius(cell * 0.03f))
-                drawRoundRect(Color(0xFF72C978), Offset(cx + cell * 0.10f, cy - cell * 0.12f), Size(cell * 0.14f, cell * 0.24f), CornerRadius(cell * 0.03f))
-            }
-            CabinFurnitureKind.ANVIL -> {
-                drawRoundRect(Color(0xFF3E444F), Offset(cx - cell * 0.30f, cy - cell * 0.18f), Size(cell * 0.60f, cell * 0.36f), CornerRadius(cell * 0.10f))
-                drawRoundRect(Color(0xFF7B8799), Offset(cx - cell * 0.22f, cy - cell * 0.10f), Size(cell * 0.44f, cell * 0.16f), CornerRadius(cell * 0.05f))
-            }
-            CabinFurnitureKind.LANTERN_STAND -> {
-                val flicker = 0.85f + 0.15f * sin(time * 6.5f + pos.x)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(Color(0xFFFFD86B).copy(alpha = 0.42f * flicker), Color.Transparent),
-                        Offset(cx, cy),
-                        cell * 0.90f
-                    ),
-                    radius = cell * 0.90f,
-                    center = Offset(cx, cy)
-                )
-                drawCircle(Color(0xFF474D57), cell * 0.14f, Offset(cx, cy))
-                drawCircle(Color(0xFFFFEB8A), cell * 0.09f * flicker, Offset(cx, cy))
-            }
-        }
-    }
-
-    // 3. Seamless auto-tiled solid collision walls around perimeter (zero L/T/cross corner gaps)
-    val wallBevel = lerpRendererColor(wallCol, Color.White, 0.24f)
-    val wallShadow = lerpRendererColor(wallCol, Color.Black, 0.35f)
-    val wallSet = cabin.wallPositions
-    for (p in wallSet) {
-        val cx = halfW + (p.x - camX) * cell
-        val cy = halfH + (p.y - camY) * cell
-        var mask = 0
-        if (GridPos(p.x, p.y - 1) in wallSet) mask = mask or 1
-        if (GridPos(p.x + 1, p.y) in wallSet) mask = mask or 2
-        if (GridPos(p.x, p.y + 1) in wallSet) mask = mask or 4
-        if (GridPos(p.x - 1, p.y) in wallSet) mask = mask or 8
-        drawSeamlessWallTile(
-            cx = cx,
-            cy = cy,
-            cell = cell,
-            connectMask = mask,
-            baseColor = wallCol,
-            bevelColor = wallBevel.copy(alpha = 0.48f),
-            shadowColor = wallShadow
-        )
-    }
+    val visual = cabin.toClassicVisualLayout()
+    drawClassicStructureExteriorSteps(visual, halfW, halfH, camX, camY, cell, time)
+    drawClassicStructureInterior(visual, halfW, halfH, camX, camY, cell, time)
 }
 
 fun DrawScope.drawEnclosedCabinRoof(
@@ -1043,107 +1000,32 @@ fun DrawScope.drawEnclosedCabinRoof(
     halfH: Float,
     camX: Float,
     camY: Float,
-    cell: Float
+    cell: Float,
+    time: Float = 0f
 ) {
-    val minX = cabin.minX
-    val maxX = cabin.maxX
-    val minY = cabin.minY
-    val maxY = cabin.maxY
     val isInside = snakeHead != null && GridPos(snakeHead.x.roundToInt(), snakeHead.y.roundToInt()) in cabin.floorPositions
-    val doorDist = if (snakeHead != null) hypot(snakeHead.x - cabin.doorwayPos.x, snakeHead.y - cabin.doorwayPos.y) else 99f
+    val doorDist = if (snakeHead != null) {
+        val d1 = hypot(snakeHead.x - cabin.doorwayPos.x, snakeHead.y - cabin.doorwayPos.y)
+        val d2 = cabin.backDoorPos?.let { hypot(snakeHead.x - it.x, snakeHead.y - it.y) } ?: 99f
+        minOf(d1, d2)
+    } else 99f
     val roofAlpha = when {
         isInside -> 0.10f
         doorDist < 1.35f -> {
             val t = ((doorDist - 0.55f) / 0.80f).coerceIn(0f, 1f)
             0.10f + (0.90f - 0.10f) * t
         }
-        else -> 0.90f
+        else -> 0.92f
     }
-    val roofCol = Color(cabin.roofColorArgb)
-    val roofShade = lerpRendererColor(roofCol, Color.Black, 0.24f)
-    val roofHighlight = lerpRendererColor(roofCol, Color.White, 0.18f)
-
-    if (cabin.roofShapeKind in listOf(1, 2, 4, 5)) {
-        // Per-footprint roof shingles matching true L-shape / octagon / portico / cross-wing silhouette
-        val allFootprint = cabin.wallPositions + cabin.floorPositions
-        for (p in allFootprint) {
-            val l = halfW + (p.x - camX) * cell - cell * 0.52f
-            val t = halfH + (p.y - camY) * cell - cell * 0.52f
-            val s = cell * 1.04f
-            drawRoundRect(
-                color = Color.Black.copy(alpha = 0.18f * roofAlpha),
-                topLeft = Offset(l + cell * 0.08f, t + cell * 0.12f),
-                size = Size(s, s),
-                cornerRadius = CornerRadius(cell * 0.16f)
-            )
-            val isUpper = p.y <= (minY + maxY) / 2
-            drawRoundRect(
-                color = (if (isUpper) roofHighlight else roofCol).copy(alpha = roofAlpha),
-                topLeft = Offset(l, t),
-                size = Size(s, s),
-                cornerRadius = CornerRadius(cell * 0.16f)
-            )
-        }
-        val midY = halfH + ((minY + maxY) * 0.5f - camY) * cell
-        val ridgeLeft = halfW + (minX - camX) * cell - cell * 0.35f
-        val ridgeW = (maxX - minX + 1) * cell * 0.72f
-        drawRoundRect(
-            color = roofShade.copy(alpha = 0.85f * roofAlpha),
-            topLeft = Offset(ridgeLeft, midY - cell * 0.10f),
-            size = Size(ridgeW, cell * 0.20f),
-            cornerRadius = CornerRadius(cell * 0.08f)
-        )
-        return
-    }
-
-    val left = halfW + (minX - camX) * cell - cell * 0.56f
-    val top = halfH + (minY - camY) * cell - cell * 0.56f
-    val widthPx = cabin.width * cell + cell * 0.12f
-    val heightPx = cabin.height * cell + cell * 0.12f
-
-    // Roof overhang shadow
-    drawRoundRect(
-        color = Color.Black.copy(alpha = 0.24f * roofAlpha),
-        topLeft = Offset(left + cell * 0.12f, top + cell * 0.18f),
-        size = Size(widthPx, heightPx),
-        cornerRadius = CornerRadius(cell * 0.24f)
-    )
-    // Main roof plane
-    drawRoundRect(
-        color = roofCol.copy(alpha = roofAlpha),
-        topLeft = Offset(left, top),
-        size = Size(widthPx, heightPx),
-        cornerRadius = CornerRadius(cell * 0.24f)
-    )
-    // Upper shingled slope highlight
-    drawRoundRect(
-        color = roofHighlight.copy(alpha = 0.72f * roofAlpha),
-        topLeft = Offset(left + cell * 0.14f, top + cell * 0.14f),
-        size = Size(widthPx - cell * 0.28f, heightPx * 0.42f),
-        cornerRadius = CornerRadius(cell * 0.18f)
-    )
-    // Center ridge timber beam
-    drawRoundRect(
-        color = roofShade.copy(alpha = 0.92f * roofAlpha),
-        topLeft = Offset(left + cell * 0.10f, top + heightPx * 0.47f),
-        size = Size(widthPx - cell * 0.20f, cell * 0.22f),
-        cornerRadius = CornerRadius(cell * 0.08f)
-    )
-    if (cabin.roofShapeKind == 3) {
-        // Cross ridge beam for twin-room sanctuary
-        drawRoundRect(
-            color = roofShade.copy(alpha = 0.92f * roofAlpha),
-            topLeft = Offset(left + widthPx * 0.47f, top + cell * 0.10f),
-            size = Size(cell * 0.22f, heightPx - cell * 0.20f),
-            cornerRadius = CornerRadius(cell * 0.08f)
-        )
-    }
-    drawRoundRect(
-        color = roofShade.copy(alpha = 0.85f * roofAlpha),
-        topLeft = Offset(left, top),
-        size = Size(widthPx, heightPx),
-        cornerRadius = CornerRadius(cell * 0.24f),
-        style = Stroke(width = cell * 0.06f)
+    drawClassicStructureRoof(
+        s = cabin.toClassicVisualLayout(),
+        halfW = halfW,
+        halfH = halfH,
+        camX = camX,
+        camY = camY,
+        cell = cell,
+        roofAlpha = roofAlpha,
+        time = time
     )
 }
 

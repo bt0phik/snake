@@ -44,7 +44,11 @@ enum class ClassicStructureShape {
     CROSS_VILLA,
     TWIN_WING,
     STEPPED_PAVILION,
-    WIDE_MANOR
+    WIDE_MANOR,
+    U_COURTYARD,
+    H_ESTATE,
+    PLUS_TOWER,
+    STAGGERED_TERRACE
 }
 
 enum class ClassicInteriorPropKind(val isSolid: Boolean) {
@@ -123,7 +127,7 @@ data class ClassicStructureLayout(
     }
 }
 
-private data class BiomeStructureTheme(
+internal data class BiomeStructureTheme(
     val titleRu: String,
     val wallArgb: Int,
     val floorArgb: Int,
@@ -185,6 +189,10 @@ object ClassicStructureGenerator {
             ClassicStructureShape.TWIN_WING -> if (horizontalDoor) 13 to 9 else 9 to 13
             ClassicStructureShape.STEPPED_PAVILION -> 11 to 9
             ClassicStructureShape.WIDE_MANOR -> if (horizontalDoor) (11 + sizeBoost * 2) to 9 else 9 to (11 + sizeBoost * 2)
+            ClassicStructureShape.U_COURTYARD -> if (horizontalDoor) 11 to 9 else 9 to 11
+            ClassicStructureShape.H_ESTATE -> if (horizontalDoor) 13 to 9 else 9 to 13
+            ClassicStructureShape.PLUS_TOWER -> 9 to 9
+            ClassicStructureShape.STAGGERED_TERRACE -> if (horizontalDoor) 11 to 9 else 9 to 11
         }
 
         val width = baseW
@@ -450,7 +458,7 @@ object ClassicStructureGenerator {
         )
     }
 
-    private fun buildFootprint(
+    internal fun buildFootprint(
         shape: ClassicStructureShape,
         minX: Int,
         maxX: Int,
@@ -563,6 +571,97 @@ object ClassicStructureGenerator {
                     cells.remove(GridPos(midX, maxY))
                 }
             }
+
+            ClassicStructureShape.U_COURTYARD -> {
+                // U-shaped courtyard house with recessed garden notches flanking the front doorway
+                if (horizontalDoor) {
+                    val frontY = if (doorSide == 2) maxY else minY
+                    val innerY = if (doorSide == 2) maxY - 1 else minY + 1
+                    for (dx in 2..3) {
+                        cells.remove(GridPos(midX - dx, frontY))
+                        cells.remove(GridPos(midX + dx, frontY))
+                        if (dx == 2) {
+                            cells.remove(GridPos(midX - dx, innerY))
+                            cells.remove(GridPos(midX + dx, innerY))
+                        }
+                    }
+                } else {
+                    val frontX = if (doorSide == 1) maxX else minX
+                    val innerX = if (doorSide == 1) maxX - 1 else minX + 1
+                    for (dy in 2..3) {
+                        cells.remove(GridPos(frontX, midY - dy))
+                        cells.remove(GridPos(frontX, midY + dy))
+                        if (dy == 2) {
+                            cells.remove(GridPos(innerX, midY - dy))
+                            cells.remove(GridPos(innerX, midY + dy))
+                        }
+                    }
+                }
+            }
+
+            ClassicStructureShape.H_ESTATE -> {
+                // Grand H-shaped manor with symmetrical side recesses on both long walls
+                if (horizontalDoor) {
+                    for (dy in -1..1) {
+                        cells.remove(GridPos(minX, midY + dy))
+                        cells.remove(GridPos(maxX, midY + dy))
+                    }
+                    for (x in (midX - 3)..(midX + 3)) {
+                        if (abs(x - midX) <= 1) continue
+                        cells.remove(GridPos(x, minY))
+                        cells.remove(GridPos(x, maxY))
+                    }
+                } else {
+                    for (dx in -1..1) {
+                        cells.remove(GridPos(midX + dx, minY))
+                        cells.remove(GridPos(midX + dx, maxY))
+                    }
+                    for (y in (midY - 3)..(midY + 3)) {
+                        if (abs(y - midY) <= 1) continue
+                        cells.remove(GridPos(minX, y))
+                        cells.remove(GridPos(maxX, y))
+                    }
+                }
+            }
+
+            ClassicStructureShape.PLUS_TOWER -> {
+                // Compact fortified tower with 2x2 stepped corners creating a crisp plus bastion
+                for (dy in 0..1) {
+                    for (dx in 0..1) {
+                        cells.remove(GridPos(minX + dx, minY + dy))
+                        cells.remove(GridPos(maxX - dx, minY + dy))
+                        cells.remove(GridPos(minX + dx, maxY - dy))
+                        cells.remove(GridPos(maxX - dx, maxY - dy))
+                    }
+                }
+            }
+
+            ClassicStructureShape.STAGGERED_TERRACE -> {
+                // Charming asymmetrical stepped terrace trimming diagonally opposite outer corners
+                if (horizontalDoor) {
+                    val leftCut = if (flipCorner) maxX else minX
+                    val leftIn = if (flipCorner) maxX - 1 else minX + 1
+                    val rightCut = if (flipCorner) minX else maxX
+                    val rightIn = if (flipCorner) minX + 1 else maxX - 1
+                    for (dy in 0..1) {
+                        cells.remove(GridPos(leftCut, minY + dy))
+                        cells.remove(GridPos(leftIn, minY))
+                        cells.remove(GridPos(rightCut, maxY - dy))
+                        cells.remove(GridPos(rightIn, maxY))
+                    }
+                } else {
+                    val topCut = if (flipCorner) maxY else minY
+                    val topIn = if (flipCorner) maxY - 1 else minY + 1
+                    val botCut = if (flipCorner) minY else maxY
+                    val botIn = if (flipCorner) minY + 1 else maxY - 1
+                    for (dx in 0..1) {
+                        cells.remove(GridPos(minX + dx, topCut))
+                        cells.remove(GridPos(minX, topIn))
+                        cells.remove(GridPos(maxX - dx, botCut))
+                        cells.remove(GridPos(maxX, botIn))
+                    }
+                }
+            }
         }
         return cells
     }
@@ -575,7 +674,7 @@ object ClassicStructureGenerator {
         return intArrayOf(minSx, maxSx, minSy, maxSy)
     }
 
-    private fun themeForBiome(biome: BiomeType, variantHash: Int): BiomeStructureTheme {
+    internal fun themeForBiome(biome: BiomeType, variantHash: Int): BiomeStructureTheme {
         val alt = (variantHash / 13) % 2 == 1
         return when (biome) {
             BiomeType.GREEN_PLAINS -> BiomeStructureTheme(

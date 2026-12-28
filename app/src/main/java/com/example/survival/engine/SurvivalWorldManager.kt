@@ -29,6 +29,8 @@ import com.example.survival.model.SurvivalItemType
 import com.example.survival.model.SurvivalMinimapPoint
 import com.example.survival.model.WalkInDungeonLayout
 import com.example.world.CHUNK_SIZE
+import com.example.world.ClassicStructureGenerator
+import com.example.world.ClassicStructureShape
 import com.example.world.WorldGenerator
 import com.example.world.WorldNoise
 import kotlin.math.PI
@@ -1290,233 +1292,225 @@ class SurvivalWorldManager(
 
         val biome = surfaceBiomeAt(anchorGx, anchorGy)
         val type = pickSurfaceStructureType(biome, h)
-        val shapeVariant = when (biome) {
-            BiomeType.ICE_LANDS, BiomeType.MUSHROOM_WASTES, BiomeType.CRYSTAL_CAVES, BiomeType.CORAL_REEF ->
-                listOf(0, 2, 4, 5)[(h / 7) % 4]
-            BiomeType.ENCHANTED_FOREST, BiomeType.DESERT, BiomeType.HONEY_HIVE, BiomeType.CHERRY_BLOSSOM, BiomeType.BAMBOO_GROVE ->
-                listOf(1, 2, 3, 4, 5)[(h / 11) % 5]
-            else -> (h / 5) % 6
-        }
+        val theme = ClassicStructureGenerator.themeForBiome(biome, h)
+        val shape = ClassicStructureShape.entries[(h / 7) % ClassicStructureShape.entries.size]
+        val sizeBoost = (h / 59) % 2
         val styleVariant = (h / 37) % 4
-        // Door side on any of the 4 walls: 0=North, 1=East, 2=South, 3=West
-        var doorSide = (h / 19) % 4
+        // Door side on any of the 4 walls: 0=North, 1=East, 2=South, 3=West (biased slightly South for iconic top-down view)
+        val doorSide = when (h % 7) {
+            0, 1, 2 -> 2
+            3 -> 0
+            4 -> 1
+            else -> 3
+        }
+        val horizontalDoor = doorSide == 0 || doorSide == 2
 
-        // Build interior floor mask by architectural shape (strictly within anchor +- 4 so sectors never collide)
-        val interiorTiles = LinkedHashSet<GridPos>()
-        val extraPartitionWalls = LinkedHashSet<GridPos>()
-        var doorway: GridPos
-        var chestPos: GridPos
-
-        when (shapeVariant) {
-            1 -> {
-                // L-shaped asymmetric timber lodge / cottage
-                val cutQuad = (h / 17) % 4 // 0=NE, 1=NW, 2=SE, 3=SW
-                for (dy in -3..2) {
-                    for (dx in -4..4) {
-                        val cut = when (cutQuad) {
-                            0 -> dx > 1 && dy < 0
-                            1 -> dx < -1 && dy < 0
-                            2 -> dx > 1 && dy > 0
-                            else -> dx < -1 && dy > 0
-                        }
-                        if (!cut) interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
-                    }
-                }
-                doorway = when (doorSide) {
-                    0 -> GridPos(anchorGx, anchorGy - 3)
-                    1 -> if (cutQuad == 0 || cutQuad == 2) GridPos(anchorGx + 4, anchorGy) else GridPos(anchorGx + 4, anchorGy)
-                    3 -> GridPos(anchorGx - 4, anchorGy)
-                    else -> GridPos(anchorGx, anchorGy + 2)
-                }
-                // If doorway landed in cut corner, snap onto valid wall
-                if (doorway !in interiorTiles) {
-                    doorway = GridPos(anchorGx, anchorGy + 2)
-                    doorSide = 2
-                }
-                chestPos = when (cutQuad) {
-                    0 -> GridPos(anchorGx - 2, anchorGy - 1)
-                    1 -> GridPos(anchorGx + 2, anchorGy - 1)
-                    2 -> GridPos(anchorGx - 2, anchorGy)
-                    else -> GridPos(anchorGx + 2, anchorGy)
-                }
-            }
-            2 -> {
-                // Octagonal watchtower / mushroom dome / ice igloo
-                for (dy in -3..3) {
-                    for (dx in -3..3) {
-                        if (abs(dx) == 3 && abs(dy) == 3) continue
-                        interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
-                    }
-                }
-                doorway = when (doorSide) {
-                    0 -> GridPos(anchorGx, anchorGy - 3)
-                    1 -> GridPos(anchorGx + 3, anchorGy)
-                    3 -> GridPos(anchorGx - 3, anchorGy)
-                    else -> GridPos(anchorGx, anchorGy + 3)
-                }
-                chestPos = when (doorSide) {
-                    0 -> GridPos(anchorGx, anchorGy + 1)
-                    1 -> GridPos(anchorGx - 1, anchorGy)
-                    3 -> GridPos(anchorGx + 1, anchorGy)
-                    else -> GridPos(anchorGx, anchorGy - 1)
-                }
-            }
-            3 -> {
-                // Twin-room sanctuary villa with interior dividing archway
-                for (dy in -3..2) {
-                    for (dx in -4..4) {
-                        interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
-                    }
-                }
-                for (dy in -2..1) {
-                    if (dy != 0) extraPartitionWalls.add(GridPos(anchorGx, anchorGy + dy))
-                }
-                doorway = when (doorSide) {
-                    0 -> GridPos(anchorGx - 2, anchorGy - 3)
-                    1 -> GridPos(anchorGx + 4, anchorGy)
-                    3 -> GridPos(anchorGx - 4, anchorGy)
-                    else -> GridPos(anchorGx - 2, anchorGy + 2)
-                }
-                chestPos = if (doorSide == 1) GridPos(anchorGx - 2, anchorGy - 1) else GridPos(anchorGx + 2, anchorGy - 1)
-            }
-            4 -> {
-                // Recessed portico courtyard cottage (wider hall with alcove entrance on doorSide)
-                for (dy in -3..3) {
-                    for (dx in -4..4) {
-                        val isCornerNotch = abs(dx) == 4 && abs(dy) == 3
-                        if (!isCornerNotch) interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
-                    }
-                }
-                doorway = when (doorSide) {
-                    0 -> GridPos(anchorGx, anchorGy - 3)
-                    1 -> GridPos(anchorGx + 4, anchorGy)
-                    3 -> GridPos(anchorGx - 4, anchorGy)
-                    else -> GridPos(anchorGx, anchorGy + 3)
-                }
-                chestPos = when (doorSide) {
-                    0 -> GridPos(anchorGx + 2, anchorGy + 1)
-                    1 -> GridPos(anchorGx - 2, anchorGy - 1)
-                    3 -> GridPos(anchorGx + 2, anchorGy - 1)
-                    else -> GridPos(anchorGx - 2, anchorGy - 1)
-                }
-            }
-            5 -> {
-                // Cross-wing outpost (9x7 cruciform / winged lodge)
-                for (dy in -3..3) {
-                    for (dx in -4..4) {
-                        if (abs(dx) >= 3 && abs(dy) >= 2) continue
-                        interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
-                    }
-                }
-                doorway = when (doorSide) {
-                    0 -> GridPos(anchorGx, anchorGy - 3)
-                    1 -> GridPos(anchorGx + 4, anchorGy)
-                    3 -> GridPos(anchorGx - 4, anchorGy)
-                    else -> GridPos(anchorGx, anchorGy + 3)
-                }
-                chestPos = when (doorSide) {
-                    0 -> GridPos(anchorGx, anchorGy + 1)
-                    1 -> GridPos(anchorGx - 2, anchorGy)
-                    3 -> GridPos(anchorGx + 2, anchorGy)
-                    else -> GridPos(anchorGx, anchorGy - 1)
-                }
-            }
-            else -> {
-                // Varied wide or compact rectangular cabin (9x5 or 7x5 or 7x7)
-                val rx = if ((h / 13) % 2 == 0) 4 else 3
-                val ry = if ((h / 29) % 3 == 0) 3 else 2
-                for (dy in -ry..ry) {
-                    for (dx in -rx..rx) {
-                        interiorTiles.add(GridPos(anchorGx + dx, anchorGy + dy))
-                    }
-                }
-                doorway = when (doorSide) {
-                    0 -> GridPos(anchorGx, anchorGy - ry)
-                    1 -> GridPos(anchorGx + rx, anchorGy)
-                    3 -> GridPos(anchorGx - rx, anchorGy)
-                    else -> GridPos(anchorGx, anchorGy + ry)
-                }
-                chestPos = when (doorSide) {
-                    0 -> GridPos(anchorGx, anchorGy + 1)
-                    1 -> GridPos(anchorGx - 1, anchorGy)
-                    3 -> GridPos(anchorGx + 1, anchorGy)
-                    else -> GridPos(anchorGx, anchorGy - 1)
-                }
-            }
+        val (width, height) = when (shape) {
+            ClassicStructureShape.RECTANGLE -> (7 + sizeBoost * 2) to (7 + sizeBoost * 2)
+            ClassicStructureShape.LONG_HALL -> if (horizontalDoor) (9 + sizeBoost * 2) to 7 else 7 to (9 + sizeBoost * 2)
+            ClassicStructureShape.L_SHAPE -> (9 + sizeBoost * 2) to 9
+            ClassicStructureShape.T_SHAPE -> if (horizontalDoor) 11 to 9 else 9 to 11
+            ClassicStructureShape.CROSS_VILLA -> 11 to (9 + sizeBoost * 2)
+            ClassicStructureShape.TWIN_WING -> if (horizontalDoor) 13 to 9 else 9 to 13
+            ClassicStructureShape.STEPPED_PAVILION -> 11 to 9
+            ClassicStructureShape.WIDE_MANOR -> if (horizontalDoor) (11 + sizeBoost * 2) to 9 else 9 to (11 + sizeBoost * 2)
+            ClassicStructureShape.U_COURTYARD -> if (horizontalDoor) 11 to 9 else 9 to 11
+            ClassicStructureShape.H_ESTATE -> if (horizontalDoor) 13 to 9 else 9 to 13
+            ClassicStructureShape.PLUS_TOWER -> 9 to 9
+            ClassicStructureShape.STAGGERED_TERRACE -> if (horizontalDoor) 11 to 9 else 9 to 11
         }
 
-        // Compute outer wall perimeter enclosing interiorTiles
+        val minX = anchorGx - width / 2
+        val maxX = minX + width - 1
+        val minY = anchorGy - height / 2
+        val maxY = minY + height - 1
+        val midX = anchorGx
+        val midY = anchorGy
+        val flipCorner = ((h / 131) and 1) == 1
+
+        val footprint = ClassicStructureGenerator.buildFootprint(
+            shape = shape,
+            minX = minX,
+            maxX = maxX,
+            minY = minY,
+            maxY = maxY,
+            midX = midX,
+            midY = midY,
+            doorSide = doorSide,
+            flipCorner = flipCorner
+        )
+
+        // Compute outer wall perimeter via 8-neighbor check so concave corners have zero diagonal gaps
         val walls = LinkedHashSet<GridPos>()
         val floor = LinkedHashSet<GridPos>()
-        for (p in interiorTiles) {
-            val isEdge = listOf(
-                GridPos(p.x + 1, p.y),
-                GridPos(p.x - 1, p.y),
-                GridPos(p.x, p.y + 1),
-                GridPos(p.x, p.y - 1)
-            ).any { it !in interiorTiles }
-            if ((isEdge || p in extraPartitionWalls) && p != doorway) {
+        for (p in footprint) {
+            var isBoundary = false
+            for (dy in -1..1) {
+                for (dx in -1..1) {
+                    if (dx == 0 && dy == 0) continue
+                    if (GridPos(p.x + dx, p.y + dy) !in footprint) {
+                        isBoundary = true
+                        break
+                    }
+                }
+                if (isBoundary) break
+            }
+            if (isBoundary) {
                 walls.add(p)
             } else {
                 floor.add(p)
             }
         }
-        // Guarantee doorway & chest are walkable floor tiles
+
+        // Guarantee strictly 1-tile main entrance + 1-tile opposite back exit
+        val doorway: GridPos
+        val backDoor: GridPos
+        val backStep: GridPos
+        when (doorSide) {
+            0 -> {
+                doorway = GridPos(midX, minY)
+                backDoor = GridPos(midX, maxY)
+                backStep = GridPos(midX, maxY + 1)
+            }
+            1 -> {
+                doorway = GridPos(maxX, midY)
+                backDoor = GridPos(minX, midY)
+                backStep = GridPos(minX - 1, midY)
+            }
+            2 -> {
+                doorway = GridPos(midX, maxY)
+                backDoor = GridPos(midX, minY)
+                backStep = GridPos(midX, minY - 1)
+            }
+            else -> {
+                doorway = GridPos(minX, midY)
+                backDoor = GridPos(maxX, midY)
+                backStep = GridPos(maxX + 1, midY)
+            }
+        }
         walls.remove(doorway)
         floor.add(doorway)
+        walls.remove(backDoor)
+        floor.add(backDoor)
+
+        // Protected straight central walkway between entrance and opposite exit + entry turn buffer
+        val walkway = LinkedHashSet<GridPos>()
+        if (horizontalDoor) {
+            for (y in minY..maxY) walkway.add(GridPos(midX, y))
+            for (dx in -1..1) {
+                walkway.add(GridPos(midX + dx, minY + 1))
+                walkway.add(GridPos(midX + dx, maxY - 1))
+            }
+        } else {
+            for (x in minX..maxX) walkway.add(GridPos(x, midY))
+            for (dy in -1..1) {
+                walkway.add(GridPos(minX + 1, midY + dy))
+                walkway.add(GridPos(maxX - 1, midY + dy))
+            }
+        }
+
+        fun wallNeighborCount(p: GridPos): Int {
+            var c = 0
+            if (GridPos(p.x + 1, p.y) in walls) c++
+            if (GridPos(p.x - 1, p.y) in walls) c++
+            if (GridPos(p.x, p.y + 1) in walls) c++
+            if (GridPos(p.x, p.y - 1) in walls) c++
+            return c
+        }
+
+        // Place chest in a safe reachable side/alcove slot off the straight walkway
+        val chestCandidates = floor.filter {
+            it != doorway && it != backDoor && it !in walkway &&
+                abs(it.x - doorway.x) + abs(it.y - doorway.y) >= 2 &&
+                abs(it.x - backDoor.x) + abs(it.y - backDoor.y) >= 2
+        }.sortedWith(
+            compareByDescending<GridPos> { abs(it.x - doorway.x) + abs(it.y - doorway.y) }
+                .thenByDescending { wallNeighborCount(it) }
+                .thenBy { ((it.x * 31 + it.y * 17 + h) and 0x7FFF) }
+        )
+        val chestPos = chestCandidates.firstOrNull()
+            ?: floor.firstOrNull { it != doorway && it != backDoor }
+            ?: GridPos(anchorGx, anchorGy)
         walls.remove(chestPos)
         floor.add(chestPos)
 
-        // Pick open interior tiles away from doorway and chest for bespoke furniture
-        val candidates = floor.filter {
-            it != doorway && it != chestPos && hypot((it.x - doorway.x).toFloat(), (it.y - doorway.y).toFloat()) > 1.35f
-        }
+        // Place furniture strictly along side walls/corners (always include LANTERN_STAND for night lighting cutouts)
+        val furnSlots = floor.filter {
+            it != doorway && it != backDoor && it != chestPos && it !in walkway &&
+                wallNeighborCount(it) >= 1 &&
+                abs(it.x - doorway.x) + abs(it.y - doorway.y) > 2 &&
+                abs(it.x - backDoor.x) + abs(it.y - backDoor.y) > 2 &&
+                abs(it.x - chestPos.x) + abs(it.y - chestPos.y) >= 2 &&
+                (if (horizontalDoor) abs(it.x - midX) >= 2 else abs(it.y - midY) >= 2)
+        }.sortedWith(
+            compareByDescending<GridPos> { wallNeighborCount(it) }
+                .thenByDescending { if (horizontalDoor) abs(it.x - midX) else abs(it.y - midY) }
+                .thenBy { ((it.x * 31 + it.y * 17 + h) and 0x7FFF) }
+        )
         val furnKinds = listOf(
+            CabinFurnitureKind.LANTERN_STAND,
             when (type) {
-                SurfaceStructureType.SHRINE -> CabinFurnitureKind.LANTERN_STAND
                 SurfaceStructureType.MINER_POST -> CabinFurnitureKind.ANVIL
                 SurfaceStructureType.RUINED_HOUSE -> CabinFurnitureKind.BOOKSHELF
+                SurfaceStructureType.SHRINE -> CabinFurnitureKind.LANTERN_STAND
                 else -> CabinFurnitureKind.BEDROLL
             },
             when (type) {
                 SurfaceStructureType.WATCHTOWER, SurfaceStructureType.RUINED_HOUSE -> CabinFurnitureKind.TABLE
                 else -> CabinFurnitureKind.BARREL
             },
+            CabinFurnitureKind.BOOKSHELF,
+            CabinFurnitureKind.TABLE,
             CabinFurnitureKind.LANTERN_STAND
         )
-        val furniture = ArrayList<Pair<GridPos, CabinFurnitureKind>>(3)
-        for ((idx, pos) in candidates.withIndex()) {
-            if (furniture.size >= 3) break
-            if (idx % 2 == 0 || candidates.size <= 3) {
-                furniture.add(pos to furnKinds[(furniture.size + styleVariant) % furnKinds.size])
+        val maxFurniture = if (floor.size >= 48) 5 else 4
+        val furniture = ArrayList<Pair<GridPos, CabinFurnitureKind>>(maxFurniture)
+        val usedFurn = HashSet<GridPos>()
+        for (pos in furnSlots) {
+            if (furniture.size >= maxFurniture) break
+            if (usedFurn.any { abs(it.x - pos.x) + abs(it.y - pos.y) < 2 }) continue
+            val kind = if (furniture.isEmpty()) {
+                CabinFurnitureKind.LANTERN_STAND
+            } else {
+                furnKinds[(furniture.size + styleVariant) % furnKinds.size]
             }
+            furniture.add(pos to kind)
+            usedFurn.add(pos)
+        }
+        // Fallback so every cabin still keeps at least one warm lantern stand if space is tight
+        if (furniture.none { it.second == CabinFurnitureKind.LANTERN_STAND }) {
+            val lanternPos = floor.firstOrNull {
+                it != doorway && it != backDoor && it != chestPos && it !in walkway && it !in usedFurn
+            }
+            if (lanternPos != null) furniture.add(lanternPos to CabinFurnitureKind.LANTERN_STAND)
         }
 
-        val allPoints = walls + floor
-        val minX = allPoints.minOf { it.x }
-        val maxX = allPoints.maxOf { it.x }
-        val minY = allPoints.minOf { it.y }
-        val maxY = allPoints.maxOf { it.y }
-
-        val (wallCol, roofCol, floorCol) = cabinPaletteFor(biome, type, styleVariant)
         val layout = SurfaceCabinLayout(
             id = "cab_${anchorGx}_$anchorGy",
             anchorGx = anchorGx,
             anchorGy = anchorGy,
             styleType = type,
-            width = (maxX - minX + 1),
-            height = (maxY - minY + 1),
+            width = width,
+            height = height,
             wallPositions = walls,
             doorwayPos = doorway,
             floorPositions = floor,
             chestPos = chestPos,
             furniture = furniture,
-            wallColorArgb = wallCol,
-            roofColorArgb = roofCol,
-            floorColorArgb = floorCol,
-            roofShapeKind = shapeVariant,
+            wallColorArgb = theme.wallArgb,
+            roofColorArgb = theme.roofArgb,
+            floorColorArgb = theme.floorArgb,
+            roofShapeKind = shape.ordinal % 6,
             doorSide = doorSide,
-            styleVariant = styleVariant
+            styleVariant = styleVariant,
+            titleRu = theme.titleRu,
+            accentColorArgb = theme.accentArgb,
+            rugColorArgb = theme.rugArgb,
+            roofStyle = theme.roofStyle,
+            entranceStyle = theme.entranceStyle,
+            shape = shape,
+            backDoorPos = backDoor,
+            backStepPos = backStep
         )
         synchronized(terrainLock) { cabinSectorCache[key] = layout }
         return layout
@@ -1536,15 +1530,15 @@ class SurvivalWorldManager(
         val sy = Math.floorDiv(gy + CABIN_HALF_SECTOR, CABIN_SECTOR_SIZE)
         val anchor = cabinSectorAnchor(sx, sy)
         val cabin = getSurfaceCabinByAnchor(anchor.x, anchor.y) ?: return false
-        return gx in (cabin.minX - 1)..(cabin.maxX + 1) &&
-            gy in (cabin.minY - 1)..(cabin.maxY + 1)
+        return gx in (cabin.minX - 2)..(cabin.maxX + 2) &&
+            gy in (cabin.minY - 2)..(cabin.maxY + 2)
     }
 
     fun getVisibleCabinsInArea(minGx: Int, maxGx: Int, minGy: Int, maxGy: Int): List<SurfaceCabinLayout> {
-        val startSx = Math.floorDiv(minGx + CABIN_HALF_SECTOR - 8, CABIN_SECTOR_SIZE)
-        val endSx = Math.floorDiv(maxGx + CABIN_HALF_SECTOR + 8, CABIN_SECTOR_SIZE)
-        val startSy = Math.floorDiv(minGy + CABIN_HALF_SECTOR - 8, CABIN_SECTOR_SIZE)
-        val endSy = Math.floorDiv(maxGy + CABIN_HALF_SECTOR + 8, CABIN_SECTOR_SIZE)
+        val startSx = Math.floorDiv(minGx + CABIN_HALF_SECTOR - 10, CABIN_SECTOR_SIZE)
+        val endSx = Math.floorDiv(maxGx + CABIN_HALF_SECTOR + 10, CABIN_SECTOR_SIZE)
+        val startSy = Math.floorDiv(minGy + CABIN_HALF_SECTOR - 10, CABIN_SECTOR_SIZE)
+        val endSy = Math.floorDiv(maxGy + CABIN_HALF_SECTOR + 10, CABIN_SECTOR_SIZE)
         val list = ArrayList<SurfaceCabinLayout>(8)
         for (sy in startSy..endSy) {
             for (sx in startSx..endSx) {
@@ -1744,18 +1738,37 @@ class SurvivalWorldManager(
         val dx = toX - fromX
         val dy = toY - fromY
         val dist = hypot(dx, dy)
-        if (dist <= 0.35f) return true
+        if (dist <= 0.28f) return true
         val startGx = fromX.roundToInt()
         val startGy = fromY.roundToInt()
         val targetGx = toX.roundToInt()
         val targetGy = toY.roundToInt()
-        val steps = (dist * 6f).roundToInt().coerceIn(6, 36)
+        val steps = (dist * 10f).roundToInt().coerceIn(8, 80)
+        var prevGx = startGx
+        var prevGy = startGy
         for (s in 1 until steps) {
             val t = s.toFloat() / steps.toFloat()
             val gx = (fromX + dx * t).roundToInt()
             val gy = (fromY + dy * t).roundToInt()
+            if (gx != prevGx && gy != prevGy) {
+                // Prevent sight/attacks slipping through two walls touching diagonally at a corner
+                if (isWallBlockingSightAt(prevGx, gy, isUnderground, activeDungeon) &&
+                    isWallBlockingSightAt(gx, prevGy, isUnderground, activeDungeon)
+                ) {
+                    return false
+                }
+            }
+            prevGx = gx
+            prevGy = gy
             if ((gx == startGx && gy == startGy) || (gx == targetGx && gy == targetGy)) continue
             if (isWallBlockingSightAt(gx, gy, isUnderground, activeDungeon)) {
+                return false
+            }
+        }
+        if (targetGx != prevGx && targetGy != prevGy) {
+            if (isWallBlockingSightAt(prevGx, targetGy, isUnderground, activeDungeon) &&
+                isWallBlockingSightAt(targetGx, prevGy, isUnderground, activeDungeon)
+            ) {
                 return false
             }
         }

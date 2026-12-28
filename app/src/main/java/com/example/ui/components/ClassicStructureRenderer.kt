@@ -311,10 +311,10 @@ fun DrawScope.drawClassicStructureInterior(
         val left = halfW + (p.x - camX) * cell - cell * 0.5f
         val top = halfH + (p.y - camY) * cell - cell * 0.5f
         val altTint = if (((p.x + p.y) and 1) == 0) floorCol else blendCol(floorCol, Color.Black, 0.08f)
-        drawRect(altTint, Offset(left, top), Size(cell + 0.8f, cell + 0.8f))
-        drawLine(plankShade, Offset(left, top + cell * 0.34f), Offset(left + cell + 0.8f, top + cell * 0.34f), cell * 0.032f)
-        drawLine(plankShade, Offset(left, top + cell * 0.70f), Offset(left + cell + 0.8f, top + cell * 0.70f), cell * 0.032f)
-        drawLine(plankLight, Offset(left, top + cell * 0.37f), Offset(left + cell + 0.8f, top + cell * 0.37f), cell * 0.02f)
+        drawRect(altTint, Offset(left - 1.5f, top - 1.5f), Size(cell + 3.0f, cell + 3.0f))
+        drawLine(plankShade, Offset(left - 1.5f, top + cell * 0.34f), Offset(left + cell + 1.5f, top + cell * 0.34f), cell * 0.032f)
+        drawLine(plankShade, Offset(left - 1.5f, top + cell * 0.70f), Offset(left + cell + 1.5f, top + cell * 0.70f), cell * 0.032f)
+        drawLine(plankLight, Offset(left - 1.5f, top + cell * 0.37f), Offset(left + cell + 1.5f, top + cell * 0.37f), cell * 0.02f)
 
         if (p in s.entrancePositions || (s.backDoorPos != null && p == s.backDoorPos)) {
             val isMain = p in s.entrancePositions
@@ -464,6 +464,7 @@ fun DrawScope.drawClassicStructureInterior(
     val wallBevel = blendCol(wallCol, Color.White, 0.24f)
     val wallShadow = blendCol(wallCol, Color.Black, 0.36f)
     val wallSet = s.wallPositions
+    val floorSet = s.floorPositions
     val edgeStrokeW = (cell * 0.056f).coerceAtLeast(1.4f)
     for (p in wallSet) {
         val left = halfW + (p.x - camX) * cell - cell * 0.5f
@@ -472,11 +473,15 @@ fun DrawScope.drawClassicStructureInterior(
         val connectE = GridPos(p.x + 1, p.y) in wallSet
         val connectS = GridPos(p.x, p.y + 1) in wallSet
         val connectW = GridPos(p.x - 1, p.y) in wallSet
+        val touchFloorN = GridPos(p.x, p.y - 1) in floorSet
+        val touchFloorE = GridPos(p.x + 1, p.y) in floorSet
+        val touchFloorS = GridPos(p.x, p.y + 1) in floorSet
+        val touchFloorW = GridPos(p.x - 1, p.y) in floorSet
 
-        val padN = if (connectN) -0.5f else cell * 0.06f
-        val padE = if (connectE) -0.5f else cell * 0.06f
-        val padS = if (connectS) -0.5f else cell * 0.06f
-        val padW = if (connectW) -0.5f else cell * 0.06f
+        val padN = if (connectN) -2.0f else if (touchFloorN) -1.5f else cell * 0.06f
+        val padE = if (connectE) -2.0f else if (touchFloorE) -1.5f else cell * 0.06f
+        val padS = if (connectS) -2.0f else if (touchFloorS) -1.5f else cell * 0.06f
+        val padW = if (connectW) -2.0f else if (touchFloorW) -1.5f else cell * 0.06f
 
         val rx = left + padW
         val ry = top + padN
@@ -556,10 +561,10 @@ fun DrawScope.drawClassicStructureRoof(
         val hasE = GridPos(p.x + 1, p.y) in footprint
         val hasS = GridPos(p.x, p.y + 1) in footprint
         val hasW = GridPos(p.x - 1, p.y) in footprint
-        val l = halfW + (p.x - camX) * cell - cell * 0.5f - (if (hasW) 0.5f else overhang)
-        val t = halfH + (p.y - camY) * cell - cell * 0.5f - (if (hasN) 0.5f else overhang)
-        val r = halfW + (p.x - camX) * cell + cell * 0.5f + (if (hasE) 0.5f else overhang)
-        val b = halfH + (p.y - camY) * cell + cell * 0.5f + (if (hasS) 0.5f else overhang)
+        val l = halfW + (p.x - camX) * cell - cell * 0.5f - (if (hasW) 1.8f else overhang)
+        val t = halfH + (p.y - camY) * cell - cell * 0.5f - (if (hasN) 1.8f else overhang)
+        val r = halfW + (p.x - camX) * cell + cell * 0.5f + (if (hasE) 1.8f else overhang)
+        val b = halfH + (p.y - camY) * cell + cell * 0.5f + (if (hasS) 1.8f else overhang)
         return Offset(l, t) to Size(r - l, b - t)
     }
 

@@ -901,7 +901,10 @@ class SurvivalViewModel(
                 bossTelegraphs.removeAt(i)
                 soundEngine.playBossAttack()
                 spawnBurst(tg.x, tg.y, Color(tg.colorArgb), 14)
-                if (curHead != null && hypot(curHead.x - tg.x, curHead.y - tg.y) <= tg.radius) {
+                if (curHead != null &&
+                    hypot(curHead.x - tg.x, curHead.y - tg.y) <= tg.radius &&
+                    world.hasLineOfSight(tg.x, tg.y, curHead.x, curHead.y, isUnderground, activeDungeon)
+                ) {
                     damageSnake(tg.damage * worldDifficulty.enemyDamageMult, isMagicAttack = tg.isMagic, sourceLabel = "Удар босса")
                 }
             } else {
@@ -1242,7 +1245,9 @@ class SurvivalViewModel(
                 val flash = (en.hurtFlashSec - dt).coerceAtLeast(0f)
                 val pulse = (en.pulseAlpha - dt * 1.6f).coerceAtLeast(0f)
                 val dist = hypot(en.x - head.x, en.y - head.y)
-                if (dist <= (if (en.kind.isBoss) 0.92f else 0.68f)) {
+                if (dist <= (if (en.kind.isBoss) 0.92f else 0.68f) &&
+                    world.hasLineOfSight(en.x, en.y, head.x, head.y, true, dungeon)
+                ) {
                     damageSnake(en.kind.damage * worldDifficulty.enemyDamageMult, isMagicAttack = false, sourceLabel = en.kind.titleRu)
                 }
                 dungeon.enemies[i] = en.copy(hurtFlashSec = flash, pulseAlpha = pulse)
@@ -1361,8 +1366,9 @@ class SurvivalViewModel(
             var specCd = en.specialCooldown - dt
 
             val aggroRange = if (en.kind.isBoss) 10.5f else if (en.isMiniBoss) 8.5f else 7.2f
+            val canSeePlayer = dist <= 0.25f || world.hasLineOfSight(en.x, en.y, head.x, head.y, true, dungeon)
             val phaseMult = if (phase >= 2) 1.28f else 1f
-            if (dist < aggroRange && dist > 0.25f) {
+            if (canSeePlayer && dist < aggroRange && dist > 0.25f) {
                 val lunge = if ((en.kind.isBoss || en.isMiniBoss) && actTimer < 0.7f) 1.48f else 1f
                 val spd = en.kind.moveSpeed * phaseMult * lunge
                 nvx = ((head.x - en.x) / dist) * spd
@@ -1387,8 +1393,8 @@ class SurvivalViewModel(
 
             var pulse = (en.pulseAlpha - dt * 1.6f).coerceAtLeast(0f)
 
-            // Boss & Mini-Boss telegraphed AoE special attack
-            if ((en.kind.isBoss || en.isMiniBoss) && targetPlayerIsHost && dist <= aggroRange && specCd <= 0f && bossTelegraphs.size < 4) {
+            // Boss & Mini-Boss telegraphed AoE special attack (requires line of sight)
+            if (canSeePlayer && (en.kind.isBoss || en.isMiniBoss) && targetPlayerIsHost && dist <= aggroRange && specCd <= 0f && bossTelegraphs.size < 4) {
                 specCd = if (phase >= 2) 2.9f else 4.4f
                 pulse = 1f
                 bossTelegraphs.add(
@@ -1414,7 +1420,7 @@ class SurvivalViewModel(
                     en.kind == EnemyKind.BOSS_CRYSTAL_DRAGON ||
                     en.kind == EnemyKind.BOSS_MUSHROOM_WARDEN ||
                     en.kind == EnemyKind.BOSS_INFERNO_TITAN
-                if ((en.kind.isBoss || en.isMiniBoss || isMagicRanged) && dist <= 2.9f) {
+                if (canSeePlayer && (en.kind.isBoss || en.isMiniBoss || isMagicRanged) && dist <= 2.9f) {
                     pulse = 1f
                     if (targetPlayerIsHost) {
                         damageSnake(en.kind.damage * 0.85f * worldDifficulty.enemyDamageMult, isMagicAttack = isMagicRanged, sourceLabel = en.kind.titleRu)
@@ -1422,7 +1428,10 @@ class SurvivalViewModel(
                 }
             }
 
-            if (targetPlayerIsHost && hypot(nx - head.x, ny - head.y) <= (if (en.kind.isBoss) 0.92f else 0.68f)) {
+            if (targetPlayerIsHost &&
+                hypot(nx - head.x, ny - head.y) <= (if (en.kind.isBoss) 0.92f else 0.68f) &&
+                world.hasLineOfSight(nx, ny, head.x, head.y, true, dungeon)
+            ) {
                 damageSnake(en.kind.damage * worldDifficulty.enemyDamageMult, isMagicAttack = false, sourceLabel = en.kind.titleRu)
             }
 
@@ -2912,11 +2921,12 @@ class SurvivalViewModel(
                 var actTimer = en.actionTimer - dt
                 var specCd = en.specialCooldown - dt
 
+                val canSeePlayer = playerInside && (dist <= 0.25f || world.hasLineOfSight(en.x, en.y, head.x, head.y, false, null))
                 // Stunned bosses freeze in place and don't attack during vulnerability window!
                 if (en.stunRemainingSec <= 0f) {
                     val aggroRange = if (en.kind.isBoss) 12.5f else 8.5f
                     val phaseMult = if (phase >= 2) 1.28f else 1f
-                    if (playerInside && dist < aggroRange && dist > 0.25f) {
+                    if (canSeePlayer && dist < aggroRange && dist > 0.25f) {
                         val lunge = if (en.kind.isBoss && actTimer < 0.7f) 1.48f else 1f
                         val spd = en.kind.moveSpeed * phaseMult * lunge
                         nvx = ((head.x - en.x) / dist) * spd
@@ -2950,7 +2960,7 @@ class SurvivalViewModel(
 
                 var pulse = (en.pulseAlpha - dt * 1.6f).coerceAtLeast(0f)
 
-                if (en.stunRemainingSec <= 0f && playerInside && en.kind.isBoss && targetPlayerIsHost && dist <= 12.5f && specCd <= 0f && bossTelegraphs.size < 4) {
+                if (en.stunRemainingSec <= 0f && canSeePlayer && en.kind.isBoss && targetPlayerIsHost && dist <= 12.5f && specCd <= 0f && bossTelegraphs.size < 4) {
                     specCd = if (phase >= 2) 2.9f else 4.4f
                     pulse = 1f
                     bossTelegraphs.add(
@@ -2968,7 +2978,7 @@ class SurvivalViewModel(
                     )
                 }
 
-                if (en.stunRemainingSec <= 0f && playerInside && actTimer <= 0f) {
+                if (en.stunRemainingSec <= 0f && canSeePlayer && actTimer <= 0f) {
                     actTimer = if (en.kind.isBoss) 3.1f else 2.7f
                     val isMagicRanged = en.kind == EnemyKind.GLOW_SHROOM_FIEND ||
                         en.kind == EnemyKind.CRYSTAL_GUARD ||
@@ -2984,7 +2994,11 @@ class SurvivalViewModel(
                     }
                 }
 
-                if (en.stunRemainingSec <= 0f && targetPlayerIsHost && hypot(nx - head.x, ny - head.y) <= (if (en.kind.isBoss) 0.96f else 0.68f)) {
+                if (en.stunRemainingSec <= 0f &&
+                    targetPlayerIsHost &&
+                    hypot(nx - head.x, ny - head.y) <= (if (en.kind.isBoss) 0.96f else 0.68f) &&
+                    world.hasLineOfSight(nx, ny, head.x, head.y, false, null)
+                ) {
                     damageSnake(en.kind.damage * worldDifficulty.enemyDamageMult, isMagicAttack = false, sourceLabel = en.kind.titleRu)
                 }
 

@@ -597,7 +597,7 @@ fun SurvivalCanvas(
         if (!renderState.isUnderground) {
             val headPt = renderState.snakePoints.firstOrNull()
             for (cabin in renderState.visibleCabins) {
-                drawEnclosedCabinRoof(cabin, headPt, halfW, halfH, camX, camY, cellSize)
+                drawEnclosedCabinRoof(cabin, headPt, halfW, halfH, camX, camY, cellSize, renderState.elapsedTime)
             }
             for (dun in renderState.visibleDungeons) {
                 drawWalkInDungeonRoof(dun, headPt, halfW, halfH, camX, camY, cellSize, renderState.elapsedTime)
